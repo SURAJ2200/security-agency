@@ -1,0 +1,19 @@
+{
+  "name": "sentricore",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter @sentricore/web --filter @sentricore/api run dev",
+    "build": "pnpm --filter @sentricore/shared build && pnpm -r --filter @sentricore/api --filter @sentricore/web run build",
+    "test": "pnpm --filter @sentricore/api test",
+    "smoke": "bash scripts/smoke.sh",
+    "lint": "pnpm -r run lint"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "toast": "^0.5.4"
+  }
+}

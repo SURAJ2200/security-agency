@@ -1,0 +1,122 @@
+import {
+  hasModulePermission,
+  PORTAL_BY_ROLE,
+  type AdminModule,
+  type ModulePermissionMap,
+  type PermissionAction,
+  type Role,
+} from "@sentricore/shared";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { api, getToken, setToken } from "./api";
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  full_name: string;
+  phone?: string | null;
+  role: Role;
+  organization_id: string | null;
+  branch_id: string | null;
+  client_id: string | null;
+  employee_id: string | null;
+  locale: string;
+  permissions?: ModulePermissionMap;
+  scope?: string;
+};
+
+type AuthContextValue = {
+  user: AuthUser | null;
+  loading: boolean;
+  login: (email: string, password: string) => Promise<AuthUser>;
+  logout: () => Promise<void>;
+  portalPath: string;
+  refresh: () => Promise<void>;
+  can: (module: AdminModule, action?: PermissionAction) => boolean;
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    if (!getToken()) {
+      setUser(null);
+      setLoading(false);
+      return;
+    }
+    try {
+      const data = await api<{ user: AuthUser | null }>("/auth/session");
+      setUser(data.user);
+    } catch {
+      setToken(null);
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const login = useCallback(async (email: string, password: string) => {
+    const data = await api<{ token: string; user: AuthUser }>("/auth/login", {
+      method: "POST",
+      json: { email, password },
+    });
+    setToken(data.token);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await api("/auth/logout", { method: "POST" });
+    } finally {
+      setToken(null);
+      setUser(null);
+    }
+  }, []);
+
+  const portalPath = useMemo(() => {
+    if (!user) return "/login/client";
+    const portal = PORTAL_BY_ROLE[user.role];
+    if (portal === "admin") return "/app/admin";
+    if (portal === "client") return "/app/client";
+    if (portal === "supervisor") return "/app/supervisor";
+    if (portal === "employee") return "/app/employee";
+    return "/careers";
+  }, [user]);
+
+  const can = useCallback(
+    (module: AdminModule, action: PermissionAction = "view") => {
+      if (!user) return false;
+      if (user.role === "super_admin") return true;
+      return hasModulePermission(user.permissions, module, action);
+    },
+    [user],
+  );
+
+  const value = useMemo(
+    () => ({ user, loading, login, logout, portalPath, refresh, can }),
+    [user, loading, login, logout, portalPath, refresh, can],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error("useAuth must be used within AuthProvider");
+  return ctx;
+}

@@ -1,0 +1,60 @@
+import type { Context, Next } from "hono";
+import { getBearer, loadUserByToken } from "./auth.js";
+
+/**
+ * Deny-by-default auth gate.
+ * Only explicitly listed public routes may be called without a valid session.
+ */
+function isPublicPath(method: string, path: string): boolean {
+  if (method === "OPTIONS") return true;
+
+  const normalized = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+
+  const rules: Array<{ method: string; match: RegExp | string }> = [
+    { method: "GET", match: "/api/health" },
+    { method: "POST", match: "/api/auth/login" },
+    { method: "GET", match: "/api/auth/session" },
+    { method: "POST", match: "/api/auth/password-reset-request" },
+    { method: "POST", match: "/api/auth/password-reset-confirm" },
+    { method: "POST", match: "/api/auth/accept-invitation" },
+    { method: "GET", match: "/api/cms/blocks" },
+    { method: "GET", match: "/api/cms/services" },
+    { method: "GET", match: /^\/api\/cms\/services\/[^/]+$/ },
+    { method: "POST", match: "/api/leads" },
+    // Deployment requests require login (removed from public allowlist)
+    { method: "GET", match: "/api/public/jobs" },
+    { method: "POST", match: /^\/api\/public\/jobs\/[^/]+\/apply$/ },
+    { method: "GET", match: "/api/public/settings/branding" },
+    // Signature-authenticated demo upload sink (validated in route)
+    { method: "PUT", match: "/api/uploads/demo-put" },
+  ];
+
+  return rules.some((rule) => {
+    if (rule.method !== method) return false;
+    if (typeof rule.match === "string") return normalized === rule.match;
+    return rule.match.test(normalized);
+  });
+}
+
+export async function requireAuthByDefault(c: Context, next: Next) {
+  const path = new URL(c.req.url).pathname;
+  const method = c.req.method.toUpperCase();
+
+  if (isPublicPath(method, path)) {
+    await next();
+    return;
+  }
+
+  const token = getBearer(c);
+  if (!token) {
+    return c.json({ error: "Unauthorized", message: "Login required" }, 401);
+  }
+
+  const user = loadUserByToken(token);
+  if (!user) {
+    return c.json({ error: "Unauthorized", message: "Invalid or expired session" }, 401);
+  }
+
+  c.set("user", user);
+  await next();
+}

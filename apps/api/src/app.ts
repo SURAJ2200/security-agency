@@ -1,0 +1,97 @@
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { logger } from "hono/logger";
+import { seedIfEmpty } from "./db/seed.js";
+import { seedStage1Foundation } from "./db/seed-foundation.js";
+import { rateLimit } from "./middleware/rate-limit.js";
+import { requireAuthByDefault } from "./middleware/require-auth-default.js";
+import { adminRoutes } from "./routes/admin.js";
+import { attendanceRoutes } from "./routes/attendance.js";
+import { authRoutes } from "./routes/auth.js";
+import { clientRoutes } from "./routes/clients.js";
+import { cmsRoutes } from "./routes/cms.js";
+import { cmsAdminRoutes, commAdminRoutes } from "./routes/cms-comm-admin.js";
+import { commandRoutes, reportsAdminRoutes } from "./routes/command-reports.js";
+import { crmRoutes } from "./routes/crm.js";
+import { deploymentRoutes, rosterRoutes } from "./routes/deployments.js";
+import { deploymentRequestRoutes } from "./routes/deployment-requests.js";
+import { employeeRoutes } from "./routes/employees.js";
+import { financeRoutes } from "./routes/finance.js";
+import { hrAdminRoutes } from "./routes/hr-admin.js";
+import { complianceAdminRoutes, inventoryAdminRoutes } from "./routes/inventory-compliance.js";
+import { incidentRoutes } from "./routes/incidents.js";
+import { leadRoutes } from "./routes/leads.js";
+import { leaveRoutes } from "./routes/leave.js";
+import { notificationRoutes } from "./routes/notifications.js";
+import { operationsAdminRoutes } from "./routes/operations-admin.js";
+import { organizationRoutes } from "./routes/organization.js";
+import { payrollRoutes } from "./routes/payroll.js";
+import { publicRoutes } from "./routes/public.js";
+import { recruitmentRoutes } from "./routes/recruitment.js";
+import { replacementRoutes } from "./routes/replacements.js";
+import { reportRoutes } from "./routes/reports.js";
+import { supervisorRoutes } from "./routes/supervisor.js";
+import { uploadRoutes } from "./routes/uploads.js";
+
+const seedResult = seedIfEmpty();
+seedStage1Foundation();
+
+export const app = new Hono().basePath("/api");
+
+app.use("*", logger());
+app.use(
+  "*",
+  cors({
+    origin: [
+      "http://localhost:5173",
+      "http://127.0.0.1:5173",
+      process.env.WEB_ORIGIN || "http://localhost:5173",
+    ],
+    allowHeaders: ["Content-Type", "Authorization"],
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  }),
+);
+app.use("*", rateLimit({ limit: 300, windowMs: 60_000 }));
+app.use("*", requireAuthByDefault);
+
+app.get("/health", (c) =>
+  c.json({
+    ok: true,
+    service: "sentricore-api",
+    time: new Date().toISOString(),
+  }),
+);
+
+app.route("/auth", authRoutes);
+app.route("/cms", cmsRoutes);
+app.route("/cms/admin", cmsAdminRoutes);
+app.route("/communications/admin", commAdminRoutes);
+app.route("/leads", leadRoutes);
+app.route("/deployment-requests", deploymentRequestRoutes);
+app.route("/crm", crmRoutes);
+app.route("/clients", clientRoutes);
+app.route("/employees", employeeRoutes);
+app.route("/recruitment", recruitmentRoutes);
+app.route("/deployments", deploymentRoutes);
+app.route("/rosters", rosterRoutes);
+app.route("/attendance", attendanceRoutes);
+app.route("/leave", leaveRoutes);
+app.route("/hr/admin", hrAdminRoutes);
+app.route("/inventory/admin", inventoryAdminRoutes);
+app.route("/compliance/admin", complianceAdminRoutes);
+app.route("/replacements", replacementRoutes);
+app.route("/incidents", incidentRoutes);
+app.route("/operations/admin", operationsAdminRoutes);
+app.route("/supervisor", supervisorRoutes);
+app.route("/payroll", payrollRoutes);
+app.route("/finance", financeRoutes);
+app.route("/admin", adminRoutes);
+app.route("/", organizationRoutes);
+app.route("/notifications", notificationRoutes);
+app.route("/reports", reportRoutes);
+app.route("/command", commandRoutes);
+app.route("/reports/admin", reportsAdminRoutes);
+app.route("/public", publicRoutes);
+app.route("/uploads", uploadRoutes);
+
+export default app;

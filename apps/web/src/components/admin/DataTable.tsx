@@ -1,0 +1,210 @@
+import {
+  flexRender,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+  type ColumnDef,
+  type SortingState,
+  type VisibilityState,
+} from "@tanstack/react-table";
+import { ArrowUpDown, Columns3, Download, Search } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+
+export function DataTable<T extends object>({
+  data,
+  columns,
+  loading = false,
+  error = null,
+  searchPlaceholder = "Search records...",
+  emptyMessage = "No records found.",
+  exportFilename,
+  toolbarExtra,
+}: {
+  data: T[];
+  columns: ColumnDef<T, any>[];
+  loading?: boolean;
+  error?: string | null;
+  searchPlaceholder?: string;
+  emptyMessage?: string;
+  exportFilename?: string;
+  toolbarExtra?: React.ReactNode;
+}) {
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [globalFilter, setGlobalFilter] = useState("");
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [showCols, setShowCols] = useState(false);
+
+  const table = useReactTable({
+    data,
+    columns,
+    state: { sorting, globalFilter, columnVisibility },
+    onSortingChange: setSorting,
+    onGlobalFilterChange: setGlobalFilter,
+    onColumnVisibilityChange: setColumnVisibility,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    initialState: { pagination: { pageSize: 10 } },
+  });
+
+  const handleExportCsv = () => {
+    const visibleCols = table.getVisibleLeafColumns().filter((c) => c.id !== "actions");
+    const headers = visibleCols.map((c) =>
+      typeof c.columnDef.header === "string" ? c.columnDef.header : c.id,
+    );
+    const rows = table.getFilteredRowModel().rows.map((row) =>
+      visibleCols
+        .map((col) => {
+          const val = row.getValue(col.id);
+          const str = val === null || val === undefined ? "" : String(val);
+          return `"${str.replaceAll('"', '""')}"`;
+        })
+        .join(","),
+    );
+    const csv = [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = exportFilename || "export.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="relative w-full max-w-xs">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slategray" />
+          <Input
+            value={globalFilter}
+            onChange={(e) => setGlobalFilter(e.target.value)}
+            placeholder={searchPlaceholder}
+            className="pl-9"
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {toolbarExtra}
+          <div className="relative">
+            <Button variant="outline" size="sm" onClick={() => setShowCols((v) => !v)} className="gap-1.5">
+              <Columns3 className="h-4 w-4" /> Columns
+            </Button>
+            {showCols && (
+              <div className="absolute right-0 z-30 mt-1 w-48 rounded-lg border border-navy/15 bg-white p-2 shadow-lg">
+                {table
+                  .getAllLeafColumns()
+                  .filter((col) => col.getCanHide())
+                  .map((col) => (
+                    <label key={col.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-navy/5">
+                      <input
+                        type="checkbox"
+                        checked={col.getIsVisible()}
+                        onChange={col.getToggleVisibilityHandler()}
+                      />
+                      <span>{typeof col.columnDef.header === "string" ? col.columnDef.header : col.id}</span>
+                    </label>
+                  ))}
+              </div>
+            )}
+          </div>
+          {exportFilename && (
+            <Button variant="outline" size="sm" onClick={handleExportCsv} className="gap-1.5">
+              <Download className="h-4 w-4" /> CSV
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
+      <div className="overflow-x-auto rounded-xl border border-navy/10 bg-white">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-navy/10 bg-cloud/70 text-xs uppercase tracking-wider text-slategray">
+            {table.getHeaderGroups().map((hg) => (
+              <tr key={hg.id}>
+                {hg.headers.map((header) => (
+                  <th key={header.id} className="px-4 py-3 font-semibold">
+                    {header.isPlaceholder ? null : header.column.getCanSort() ? (
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 hover:text-navy"
+                        onClick={header.column.getToggleSortingHandler()}
+                      >
+                        {flexRender(header.column.columnDef.header, header.getContext())}
+                        <ArrowUpDown className="h-3 w-3" />
+                      </button>
+                    ) : (
+                      flexRender(header.column.columnDef.header, header.getContext())
+                    )}
+                  </th>
+                ))}
+              </tr>
+            ))}
+          </thead>
+          <tbody className="divide-y divide-navy/10">
+            {loading ? (
+              Array.from({ length: 5 }).map((_, idx) => (
+                <tr key={idx}>
+                  <td colSpan={columns.length} className="px-4 py-3">
+                    <Skeleton className="h-5 w-full" />
+                  </td>
+                </tr>
+              ))
+            ) : table.getRowModel().rows.length === 0 ? (
+              <tr>
+                <td colSpan={columns.length} className="px-4 py-10 text-center text-sm text-slategray">
+                  {emptyMessage}
+                </td>
+              </tr>
+            ) : (
+              table.getRowModel().rows.map((row) => (
+                <tr key={row.id} className="hover:bg-cloud/50">
+                  {row.getVisibleCells().map((cell) => (
+                    <td key={cell.id} className="px-4 py-3 align-middle">
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </td>
+                  ))}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="flex items-center justify-between text-xs text-slategray">
+        <span>
+          Page {table.getState().pagination.pageIndex + 1} of {Math.max(1, table.getPageCount())} ·{" "}
+          {table.getFilteredRowModel().rows.length} records
+        </span>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => table.previousPage()}
+            disabled={!table.getCanPreviousPage()}
+          >
+            Previous
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => table.nextPage()}
+            disabled={!table.getCanNextPage()}
+          >
+            Next
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

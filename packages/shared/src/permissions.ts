@@ -1,0 +1,458 @@
+import type { Role } from "./roles.js";
+
+export const PERMISSION_ACTIONS = [
+  "view",
+  "create",
+  "edit",
+  "archive",
+  "approve",
+  "reject",
+  "assign",
+  "publish",
+  "export",
+  "finalize",
+  "reopen",
+  "manage_confidential",
+  "manage_permissions",
+] as const;
+
+export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
+
+export const RESOURCE_SCOPES = [
+  "organization",
+  "branch",
+  "client",
+  "site",
+  "assigned",
+  "own",
+] as const;
+
+export type ResourceScope = (typeof RESOURCE_SCOPES)[number];
+
+export const ADMIN_MODULES = [
+  "command_center",
+  "organization",
+  "crm",
+  "clients",
+  "employees",
+  "recruitment",
+  "deployments",
+  "rosters",
+  "attendance",
+  "replacements",
+  "hr",
+  "operations",
+  "incidents",
+  "payroll",
+  "finance",
+  "inventory",
+  "compliance",
+  "reports",
+  "cms",
+  "communications",
+  "administration",
+] as const;
+
+export type AdminModule = (typeof ADMIN_MODULES)[number];
+
+export type ModulePermissionMap = Partial<Record<AdminModule, PermissionAction[]>>;
+
+export const ADMIN_MODULE_LABELS: Record<AdminModule, string> = {
+  command_center: "Command Center",
+  organization: "Organization",
+  crm: "Sales & CRM",
+  clients: "Client Management",
+  employees: "Employee Management",
+  recruitment: "Recruitment",
+  deployments: "Deployment Management",
+  rosters: "Shift & Roster",
+  attendance: "Attendance",
+  replacements: "Replacement Management",
+  hr: "HR & Leave",
+  operations: "Field Operations",
+  incidents: "Incidents & Support",
+  payroll: "Payroll",
+  finance: "Finance",
+  inventory: "Inventory",
+  compliance: "Compliance",
+  reports: "Reports & Analytics",
+  cms: "Website CMS",
+  communications: "Communications",
+  administration: "Administration",
+};
+
+export type AdminNavPage = {
+  label: string;
+  to: string;
+  module: AdminModule;
+  action?: PermissionAction;
+};
+
+export type AdminNavGroup = {
+  id: AdminModule;
+  label: string;
+  icon: string;
+  pages: AdminNavPage[];
+};
+
+export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
+  {
+    id: "command_center",
+    label: "Command Center",
+    icon: "LayoutDashboard",
+    pages: [
+      { label: "Overview", to: "/app/admin/dashboard", module: "command_center" },
+      { label: "Live Operations", to: "/app/admin/dashboard/live", module: "command_center" },
+      { label: "My Tasks", to: "/app/admin/dashboard/tasks", module: "command_center" },
+      { label: "Approval Center", to: "/app/admin/dashboard/approvals", module: "command_center" },
+      { label: "Activity Feed", to: "/app/admin/dashboard/activity", module: "command_center" },
+    ],
+  },
+  {
+    id: "organization",
+    label: "Organization",
+    icon: "Building2",
+    pages: [
+      { label: "Company Profile", to: "/app/admin/organization", module: "organization" },
+      { label: "Branches", to: "/app/admin/organization/branches", module: "organization" },
+      { label: "Departments", to: "/app/admin/organization/departments", module: "organization" },
+      { label: "Designations", to: "/app/admin/organization/designations", module: "organization" },
+    ],
+  },
+  {
+    id: "crm",
+    label: "Sales & CRM",
+    icon: "Handshake",
+    pages: [
+      { label: "Leads", to: "/app/admin/crm", module: "crm" },
+      { label: "Deployment Requests", to: "/app/admin/crm/deployment-requests", module: "crm" },
+      { label: "Site Surveys", to: "/app/admin/crm/surveys", module: "crm" },
+      { label: "Quotations", to: "/app/admin/crm/quotations", module: "crm" },
+      { label: "Sales Pipeline", to: "/app/admin/crm/pipeline", module: "crm" },
+      { label: "Follow-ups", to: "/app/admin/crm/follow-ups", module: "crm" },
+    ],
+  },
+  {
+    id: "clients",
+    label: "Client Management",
+    icon: "Briefcase",
+    pages: [
+      { label: "All Clients", to: "/app/admin/clients", module: "clients" },
+      { label: "Client Contacts", to: "/app/admin/clients/contacts", module: "clients" },
+      { label: "Client Sites", to: "/app/admin/clients/sites", module: "clients" },
+      { label: "Client Accounts", to: "/app/admin/clients/accounts", module: "clients" },
+      { label: "Service Requests", to: "/app/admin/clients/service-requests", module: "clients" },
+      { label: "Contracts", to: "/app/admin/clients/contracts", module: "clients" },
+      { label: "Renewals", to: "/app/admin/clients/renewals", module: "clients" },
+    ],
+  },
+  {
+    id: "employees",
+    label: "Employee Management",
+    icon: "Users",
+    pages: [
+      { label: "All Employees", to: "/app/admin/employees", module: "employees" },
+      { label: "Add Employee", to: "/app/admin/employees/new", module: "employees", action: "create" },
+      { label: "Employee Documents", to: "/app/admin/employees/documents", module: "employees" },
+      { label: "Verification", to: "/app/admin/employees/verification", module: "employees" },
+      { label: "Training", to: "/app/admin/employees/training", module: "employees" },
+      { label: "Digital ID Cards", to: "/app/admin/employees/id-cards", module: "employees" },
+      { label: "Deployment History", to: "/app/admin/employees/deployments", module: "employees" },
+      { label: "Employee Exit", to: "/app/admin/employees/exit", module: "employees" },
+    ],
+  },
+  {
+    id: "recruitment",
+    label: "Recruitment",
+    icon: "UserPlus",
+    pages: [
+      { label: "Job Listings", to: "/app/admin/recruitment", module: "recruitment" },
+      { label: "Applications", to: "/app/admin/recruitment/applications", module: "recruitment" },
+      { label: "Candidate Pipeline", to: "/app/admin/recruitment/pipeline", module: "recruitment" },
+      { label: "Interviews", to: "/app/admin/recruitment/interviews", module: "recruitment" },
+      { label: "Onboarding", to: "/app/admin/recruitment/onboarding", module: "recruitment" },
+    ],
+  },
+  {
+    id: "deployments",
+    label: "Deployment Management",
+    icon: "MapPin",
+    pages: [
+      { label: "All Deployments", to: "/app/admin/deployments", module: "deployments" },
+      { label: "Create Deployment", to: "/app/admin/deployments/new", module: "deployments", action: "create" },
+      { label: "Site Assignments", to: "/app/admin/deployments/assignments", module: "deployments" },
+      { label: "Workforce Availability", to: "/app/admin/deployments/availability", module: "deployments" },
+      { label: "Deployment Changes", to: "/app/admin/deployments/changes", module: "deployments" },
+    ],
+  },
+  {
+    id: "rosters",
+    label: "Shift & Roster",
+    icon: "CalendarClock",
+    pages: [
+      { label: "Shift Templates", to: "/app/admin/rosters/templates", module: "rosters" },
+      { label: "Duty Roster", to: "/app/admin/rosters", module: "rosters" },
+      { label: "Shift Assignments", to: "/app/admin/rosters/assignments", module: "rosters" },
+      { label: "Uncovered Shifts", to: "/app/admin/rosters/uncovered", module: "rosters" },
+      { label: "Shift Changes", to: "/app/admin/rosters/changes", module: "rosters" },
+    ],
+  },
+  {
+    id: "attendance",
+    label: "Attendance",
+    icon: "CalendarCheck",
+    pages: [
+      { label: "Live Attendance", to: "/app/admin/attendance", module: "attendance" },
+      { label: "Daily Attendance", to: "/app/admin/attendance/daily", module: "attendance" },
+      { label: "Monthly Attendance", to: "/app/admin/attendance/monthly", module: "attendance" },
+      { label: "Attendance Corrections", to: "/app/admin/attendance/corrections", module: "attendance" },
+      { label: "Overtime", to: "/app/admin/attendance/overtime", module: "attendance" },
+      { label: "Attendance Finalization", to: "/app/admin/attendance/finalization", module: "attendance" },
+    ],
+  },
+  {
+    id: "replacements",
+    label: "Replacement Management",
+    icon: "RefreshCw",
+    pages: [
+      { label: "Replacement Requests", to: "/app/admin/replacements", module: "replacements" },
+      { label: "Available Workforce", to: "/app/admin/replacements/available", module: "replacements" },
+      { label: "Replacement Approval", to: "/app/admin/replacements/approvals", module: "replacements" },
+      { label: "Replacement History", to: "/app/admin/replacements/history", module: "replacements" },
+    ],
+  },
+  {
+    id: "hr",
+    label: "HR & Leave",
+    icon: "ClipboardList",
+    pages: [
+      { label: "Leave Requests", to: "/app/admin/hr", module: "hr" },
+      { label: "Leave Balances", to: "/app/admin/hr/balances", module: "hr" },
+      { label: "Leave Policies", to: "/app/admin/hr/policies", module: "hr" },
+      { label: "Holiday Calendar", to: "/app/admin/hr/holidays", module: "hr" },
+      { label: "Grievances", to: "/app/admin/hr/grievances", module: "hr" },
+    ],
+  },
+  {
+    id: "operations",
+    label: "Field Operations",
+    icon: "ShieldCheck",
+    pages: [
+      { label: "Supervisors", to: "/app/admin/operations", module: "operations" },
+      { label: "Patrol Checkpoints", to: "/app/admin/operations/checkpoints", module: "operations" },
+      { label: "Patrol Logs", to: "/app/admin/operations/patrols", module: "operations" },
+      { label: "Site Inspections", to: "/app/admin/operations/inspections", module: "operations" },
+      { label: "Corrective Actions", to: "/app/admin/operations/corrective-actions", module: "operations" },
+    ],
+  },
+  {
+    id: "incidents",
+    label: "Incidents & Support",
+    icon: "Siren",
+    pages: [
+      { label: "All Incidents", to: "/app/admin/incidents", module: "incidents" },
+      { label: "Emergency Alerts", to: "/app/admin/incidents/emergencies", module: "incidents" },
+      { label: "Client Complaints", to: "/app/admin/incidents/complaints", module: "incidents" },
+      { label: "Support Tickets", to: "/app/admin/incidents/tickets", module: "incidents" },
+      { label: "Escalation Rules", to: "/app/admin/incidents/escalation-rules", module: "incidents" },
+    ],
+  },
+  {
+    id: "payroll",
+    label: "Payroll",
+    icon: "Wallet",
+    pages: [
+      { label: "Salary Structures", to: "/app/admin/payroll/structures", module: "payroll" },
+      { label: "Payroll Runs", to: "/app/admin/payroll", module: "payroll" },
+      { label: "Salary Adjustments", to: "/app/admin/payroll/adjustments", module: "payroll" },
+      { label: "Statutory Components", to: "/app/admin/payroll/statutory", module: "payroll" },
+      { label: "Payroll Approval", to: "/app/admin/payroll/approval", module: "payroll" },
+      { label: "Payslips", to: "/app/admin/payroll/payslips", module: "payroll" },
+      { label: "Salary Payment Records", to: "/app/admin/payroll/payments", module: "payroll" },
+    ],
+  },
+  {
+    id: "finance",
+    label: "Finance",
+    icon: "Receipt",
+    pages: [
+      { label: "Finance Overview", to: "/app/admin/finance/overview", module: "finance" },
+      { label: "Invoices", to: "/app/admin/finance", module: "finance" },
+      { label: "Payments", to: "/app/admin/finance/payments", module: "finance" },
+      { label: "Outstanding Balances", to: "/app/admin/finance/outstanding", module: "finance" },
+      { label: "Credit Notes", to: "/app/admin/finance/credit-notes", module: "finance" },
+      { label: "Financial Reports", to: "/app/admin/finance/reports", module: "finance" },
+    ],
+  },
+  {
+    id: "inventory",
+    label: "Inventory",
+    icon: "Package",
+    pages: [
+      { label: "Inventory Items", to: "/app/admin/inventory", module: "inventory" },
+      { label: "Stock Movements", to: "/app/admin/inventory/movements", module: "inventory" },
+      { label: "Equipment Issuance", to: "/app/admin/inventory/issuance", module: "inventory" },
+      { label: "Returns", to: "/app/admin/inventory/returns", module: "inventory" },
+      { label: "Stock Alerts", to: "/app/admin/inventory/alerts", module: "inventory" },
+    ],
+  },
+  {
+    id: "compliance",
+    label: "Compliance",
+    icon: "FileCheck2",
+    pages: [
+      { label: "Agency Licenses", to: "/app/admin/compliance", module: "compliance" },
+      { label: "PSARA Records", to: "/app/admin/compliance/psara", module: "compliance" },
+      { label: "Employee Compliance", to: "/app/admin/compliance/employees", module: "compliance" },
+      { label: "Insurance", to: "/app/admin/compliance/insurance", module: "compliance" },
+      { label: "Expiring Documents", to: "/app/admin/compliance/expiring", module: "compliance" },
+    ],
+  },
+  {
+    id: "reports",
+    label: "Reports & Analytics",
+    icon: "BarChart3",
+    pages: [
+      { label: "Attendance Reports", to: "/app/admin/reports", module: "reports" },
+      { label: "Deployment Reports", to: "/app/admin/reports/deployments", module: "reports" },
+      { label: "Employee Reports", to: "/app/admin/reports/employees", module: "reports" },
+      { label: "Client Reports", to: "/app/admin/reports/clients", module: "reports" },
+      { label: "Financial Reports", to: "/app/admin/reports/financial", module: "reports" },
+      { label: "Branch Performance", to: "/app/admin/reports/branches", module: "reports" },
+      { label: "Export History", to: "/app/admin/reports/exports", module: "reports" },
+    ],
+  },
+  {
+    id: "cms",
+    label: "Website CMS",
+    icon: "Globe",
+    pages: [
+      { label: "Homepage", to: "/app/admin/cms", module: "cms" },
+      { label: "Company Pages", to: "/app/admin/cms/pages", module: "cms" },
+      { label: "Services", to: "/app/admin/cms/services", module: "cms" },
+      { label: "Industries", to: "/app/admin/cms/industries", module: "cms" },
+      { label: "Statistics", to: "/app/admin/cms/statistics", module: "cms" },
+      { label: "Testimonials", to: "/app/admin/cms/testimonials", module: "cms" },
+      { label: "Case Studies", to: "/app/admin/cms/case-studies", module: "cms" },
+      { label: "Certifications", to: "/app/admin/cms/certifications", module: "cms" },
+      { label: "Blog", to: "/app/admin/cms/blog", module: "cms" },
+      { label: "FAQs", to: "/app/admin/cms/faqs", module: "cms" },
+      { label: "Media Library", to: "/app/admin/cms/media", module: "cms" },
+      { label: "SEO Settings", to: "/app/admin/cms/seo", module: "cms" },
+    ],
+  },
+  {
+    id: "communications",
+    label: "Communications",
+    icon: "Bell",
+    pages: [
+      { label: "Notifications", to: "/app/admin/communications", module: "communications" },
+      { label: "Announcements", to: "/app/admin/communications/announcements", module: "communications" },
+      { label: "Message Templates", to: "/app/admin/communications/templates", module: "communications" },
+      { label: "Delivery Logs", to: "/app/admin/communications/delivery-logs", module: "communications" },
+    ],
+  },
+  {
+    id: "administration",
+    label: "Administration",
+    icon: "Settings",
+    pages: [
+      { label: "Admin Users", to: "/app/admin/settings/users", module: "administration" },
+      { label: "Roles & Permissions", to: "/app/admin/settings/roles", module: "administration" },
+      { label: "System Settings", to: "/app/admin/settings", module: "administration" },
+      { label: "Integrations", to: "/app/admin/settings/integrations", module: "administration" },
+      { label: "Audit Logs", to: "/app/admin/settings/audit-logs", module: "administration" },
+      { label: "Security", to: "/app/admin/settings/security", module: "administration" },
+      { label: "Backup & Recovery", to: "/app/admin/settings/backup", module: "administration" },
+    ],
+  },
+];
+
+const ALL_ACTIONS: PermissionAction[] = [...PERMISSION_ACTIONS];
+
+export const DEFAULT_ROLE_PERMISSIONS: Partial<Record<Role, ModulePermissionMap>> = {
+  super_admin: Object.fromEntries(ADMIN_MODULES.map((m) => [m, ALL_ACTIONS])) as ModulePermissionMap,
+  branch_admin: {
+    command_center: ["view", "create", "edit", "approve", "reject", "assign", "export"],
+    organization: ["view", "edit"],
+    crm: ["view", "create", "edit", "assign", "approve", "export"],
+    clients: ["view", "create", "edit", "assign", "export"],
+    employees: ["view", "create", "edit", "assign", "export"],
+    recruitment: ["view", "create", "edit", "assign", "approve"],
+    deployments: ["view", "create", "edit", "assign", "approve", "export"],
+    rosters: ["view", "create", "edit", "assign", "publish", "export"],
+    attendance: ["view", "create", "edit", "approve", "reject", "export"],
+    replacements: ["view", "create", "edit", "assign", "approve", "reject"],
+    hr: ["view", "create", "edit", "approve", "reject", "export"],
+    operations: ["view", "create", "edit", "assign", "approve"],
+    incidents: ["view", "create", "edit", "assign", "approve", "export"],
+    payroll: ["view", "export"],
+    finance: ["view", "export"],
+    inventory: ["view", "create", "edit", "assign", "export"],
+    compliance: ["view", "create", "edit", "export"],
+    reports: ["view", "export"],
+    communications: ["view", "create", "publish"],
+    administration: ["view"],
+  },
+  sales_manager: {
+    command_center: ["view", "create", "edit"],
+    organization: ["view"],
+    crm: ["view", "create", "edit", "archive", "approve", "reject", "assign", "export"],
+    clients: ["view", "create", "edit", "assign", "export"],
+    deployments: ["view"],
+    reports: ["view", "export"],
+    communications: ["view", "create"],
+  },
+  operations_manager: {
+    command_center: ["view", "create", "edit", "approve", "reject", "assign"],
+    organization: ["view"],
+    clients: ["view", "edit"],
+    employees: ["view", "assign"],
+    deployments: ["view", "create", "edit", "archive", "approve", "reject", "assign", "export"],
+    rosters: ["view", "create", "edit", "assign", "publish", "export"],
+    attendance: ["view", "create", "edit", "approve", "reject", "export"],
+    replacements: ["view", "create", "edit", "assign", "approve", "reject", "export"],
+    hr: ["view", "approve", "reject"],
+    operations: ["view", "create", "edit", "assign", "approve", "export"],
+    incidents: ["view", "create", "edit", "assign", "approve", "reopen", "export"],
+    inventory: ["view", "create", "edit", "assign"],
+    compliance: ["view"],
+    reports: ["view", "export"],
+    communications: ["view", "create"],
+  },
+  hr_manager: {
+    command_center: ["view", "create", "edit", "approve", "reject"],
+    organization: ["view", "create", "edit"],
+    employees: ["view", "create", "edit", "archive", "approve", "reject", "manage_confidential", "export"],
+    recruitment: ["view", "create", "edit", "archive", "approve", "reject", "assign", "publish", "export"],
+    attendance: ["view", "create", "edit", "approve", "reject", "finalize", "reopen", "export"],
+    replacements: ["view", "create", "assign"],
+    hr: ["view", "create", "edit", "approve", "reject", "manage_confidential", "export"],
+    payroll: ["view", "create", "edit", "export"],
+    compliance: ["view", "create", "edit", "export"],
+    reports: ["view", "export"],
+    communications: ["view", "create"],
+  },
+  finance_manager: {
+    command_center: ["view", "create", "edit", "approve", "reject"],
+    organization: ["view"],
+    clients: ["view"],
+    employees: ["view"],
+    attendance: ["view"],
+    payroll: ["view", "create", "edit", "approve", "reject", "finalize", "reopen", "manage_confidential", "export"],
+    finance: ["view", "create", "edit", "archive", "approve", "reject", "finalize", "reopen", "export"],
+    reports: ["view", "export"],
+    communications: ["view", "create"],
+  },
+};
+
+export function hasModulePermission(
+  permissions: ModulePermissionMap | undefined,
+  module: AdminModule,
+  action: PermissionAction = "view",
+): boolean {
+  if (!permissions) return false;
+  const list = permissions[module];
+  if (!list) return false;
+  return list.includes(action);
+}

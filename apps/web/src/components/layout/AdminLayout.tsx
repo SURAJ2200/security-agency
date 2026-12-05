@@ -1,0 +1,492 @@
+import {
+  ADMIN_NAV_GROUPS,
+  ROLE_LABELS,
+  type AdminNavGroup,
+  type Role,
+} from "@sentricore/shared";
+import { useQuery } from "@tanstack/react-query";
+import {
+  BarChart3,
+  Bell,
+  Briefcase,
+  Building2,
+  CalendarCheck,
+  CalendarClock,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  FileCheck2,
+  Globe,
+  Handshake,
+  LayoutDashboard,
+  LogOut,
+  MapPin,
+  Menu,
+  Moon,
+  Package,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Receipt,
+  RefreshCw,
+  Search,
+  Settings,
+  Shield,
+  ShieldCheck,
+  Siren,
+  Sun,
+  UserCircle,
+  UserPlus,
+  Users,
+  Wallet,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { cn } from "@/lib/utils";
+
+const ICON_MAP: Record<string, ComponentType<{ className?: string }>> = {
+  LayoutDashboard,
+  Building2,
+  Handshake,
+  Briefcase,
+  Users,
+  UserPlus,
+  MapPin,
+  CalendarClock,
+  CalendarCheck,
+  RefreshCw,
+  ClipboardList,
+  ShieldCheck,
+  Siren,
+  Wallet,
+  Receipt,
+  Package,
+  FileCheck2,
+  BarChart3,
+  Globe,
+  Bell,
+  Settings,
+};
+
+export function AdminLayout() {
+  const { user, logout, can } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [collapsed, setCollapsed] = useState<boolean>(() => localStorage.getItem("sc_admin_collapsed") === "1");
+  const [dark, setDark] = useState<boolean>(() => localStorage.getItem("sc_admin_dark") === "1");
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [navSearch, setNavSearch] = useState("");
+  const [globalQuery, setGlobalQuery] = useState("");
+  const [selectedBranch, setSelectedBranch] = useState<string>(() => localStorage.getItem("sc_admin_branch") || "all");
+  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    command_center: true,
+    organization: true,
+    administration: true,
+  });
+
+  useEffect(() => {
+    localStorage.setItem("sc_admin_collapsed", collapsed ? "1" : "0");
+  }, [collapsed]);
+
+  useEffect(() => {
+    localStorage.setItem("sc_admin_dark", dark ? "1" : "0");
+  }, [dark]);
+
+  useEffect(() => {
+    localStorage.setItem("sc_admin_branch", selectedBranch);
+  }, [selectedBranch]);
+
+  // Auto-expand the group containing the active route
+  useEffect(() => {
+    for (const grp of ADMIN_NAV_GROUPS) {
+      if (grp.pages.some((p) => location.pathname === p.to || location.pathname.startsWith(`${p.to}/`))) {
+        setExpandedGroups((prev) => (prev[grp.id] ? prev : { ...prev, [grp.id]: true }));
+      }
+    }
+  }, [location.pathname]);
+
+  const { data: brandingData } = useQuery({
+    queryKey: ["public-branding"],
+    queryFn: () => api<{ branding: { name?: string; tagline?: string; logoUrl?: string | null } | null }>("/public/settings/branding"),
+  });
+  const brandName = brandingData?.branding?.name || "SentriCore";
+  const brandLogoUrl = brandingData?.branding?.logoUrl || null;
+
+  const { data: branchesData } = useQuery({
+    queryKey: ["admin-branches-selector"],
+    queryFn: () => api<{ branches: Array<{ id: string; name: string; code: string | null }> }>("/branches"),
+    enabled: Boolean(user),
+  });
+
+  const { data: notifData } = useQuery({
+    queryKey: ["admin-notifications-count"],
+    queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>("/notifications"),
+    enabled: Boolean(user),
+  });
+
+  const { data: searchData } = useQuery({
+    queryKey: ["admin-global-search", globalQuery],
+    queryFn: () =>
+      api<{ results: Array<{ type: string; id: string; title: string; subtitle: string; to: string }> }>(
+        `/admin/search?q=${encodeURIComponent(globalQuery)}`,
+      ),
+    enabled: globalQuery.trim().length >= 2,
+  });
+
+  const unreadCount = useMemo(
+    () => (notifData?.notifications ?? []).filter((n) => !n.read_at).length,
+    [notifData],
+  );
+
+  const visibleGroups: AdminNavGroup[] = useMemo(() => {
+    const q = navSearch.trim().toLowerCase();
+    return ADMIN_NAV_GROUPS.map((g) => {
+      const permittedPages = g.pages.filter((p) => can(p.module, p.action || "view"));
+      const filteredPages = q
+        ? permittedPages.filter(
+            (p) => p.label.toLowerCase().includes(q) || g.label.toLowerCase().includes(q),
+          )
+        : permittedPages;
+      return { ...g, pages: filteredPages };
+    }).filter((g) => g.pages.length > 0);
+  }, [can, navSearch]);
+
+  const quickCreateItems = useMemo(
+    () =>
+      [
+        { label: "New Branch", to: "/app/admin/organization/branches", module: "organization" as const, action: "create" as const },
+        { label: "Invite Admin User", to: "/app/admin/settings/users", module: "administration" as const, action: "create" as const },
+        { label: "New Lead", to: "/app/admin/crm", module: "crm" as const, action: "create" as const },
+        { label: "Add Employee", to: "/app/admin/employees/new", module: "employees" as const, action: "create" as const },
+        { label: "Create Deployment", to: "/app/admin/deployments/new", module: "deployments" as const, action: "create" as const },
+      ].filter((item) => can(item.module, item.action)),
+    [can],
+  );
+
+  const toggleGroup = (id: string) => {
+    setExpandedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const renderSidebarContent = (isMobile = false) => (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
+        <Link to="/app/admin/dashboard" className="flex items-center gap-2.5">
+          {brandLogoUrl ? (
+            <img
+              src={brandLogoUrl}
+              alt={brandName}
+              className="h-8 w-8 shrink-0 rounded-lg bg-white object-contain p-0.5 shadow-sm"
+            />
+          ) : (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-royal text-white shadow-sm">
+              <Shield className="h-4 w-4" />
+            </div>
+          )}
+          {(!collapsed || isMobile) && (
+            <div className="min-w-0 leading-tight">
+              <span className="block truncate font-display text-sm font-bold tracking-tight text-white">
+                {brandName}
+              </span>
+              <p className="text-[10px] uppercase tracking-widest text-slate-400">Admin Command</p>
+            </div>
+          )}
+        </Link>
+        {isMobile ? (
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            className="rounded p-1 text-slate-400 hover:text-white"
+            aria-label="Close navigation"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setCollapsed((v) => !v)}
+            className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
+        )}
+      </div>
+
+      {(!collapsed || isMobile) && (
+        <div className="border-b border-white/10 p-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              type="text"
+              value={navSearch}
+              onChange={(e) => setNavSearch(e.target.value)}
+              placeholder="Search 21 modules..."
+              aria-label="Search navigation"
+              className="w-full rounded-lg border border-white/10 bg-white/5 py-1.5 pl-8 pr-2.5 text-xs text-white placeholder:text-slate-400 focus:border-royal focus:outline-none"
+            />
+          </div>
+        </div>
+      )}
+
+      <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3" aria-label="Admin sidebar navigation">
+        {visibleGroups.map((group) => {
+          const Icon = ICON_MAP[group.icon] || LayoutDashboard;
+          const isOpen = navSearch.trim().length > 0 || Boolean(expandedGroups[group.id]);
+
+          if (collapsed && !isMobile) {
+            const firstRoute = group.pages[0]?.to || "/app/admin/dashboard";
+            return (
+              <NavLink
+                key={group.id}
+                to={firstRoute}
+                title={group.label}
+                className={({ isActive }) =>
+                  cn(
+                    "flex items-center justify-center rounded-lg p-2.5 transition-colors",
+                    isActive ? "bg-royal text-white" : "text-slate-300 hover:bg-white/10 hover:text-white",
+                  )
+                }
+              >
+                <Icon className="h-4 w-4" />
+              </NavLink>
+            );
+          }
+
+          return (
+            <div key={group.id} className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => toggleGroup(group.id)}
+                className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-200 transition-colors hover:bg-white/5 hover:text-white"
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <Icon className="h-4 w-4 shrink-0 text-slate-400" />
+                  <span className="truncate">{group.label}</span>
+                </span>
+                <span className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                  <span>{group.pages.length}</span>
+                  {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                </span>
+              </button>
+              {isOpen && (
+                <div className="ml-4 space-y-0.5 border-l border-white/10 pl-2.5">
+                  {group.pages.map((page) => (
+                    <NavLink
+                      key={page.to}
+                      to={page.to}
+                      end
+                      onClick={() => isMobile && setMobileOpen(false)}
+                      className={({ isActive }) =>
+                        cn(
+                          "block rounded-md px-2.5 py-1.5 text-xs transition-colors",
+                          isActive
+                            ? "bg-royal font-medium text-white"
+                            : "text-slate-300 hover:bg-white/5 hover:text-white",
+                        )
+                      }
+                    >
+                      {page.label}
+                    </NavLink>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+    </div>
+  );
+
+  return (
+    <div className={cn("flex min-h-screen", dark ? "dark bg-slate-950 text-slate-100" : "bg-cloud text-navy")}>
+      {/* Desktop Sidebar */}
+      <aside
+        className={cn(
+          "sticky top-0 hidden h-screen shrink-0 bg-navy text-white transition-all duration-200 md:block",
+          collapsed ? "w-16" : "w-68",
+        )}
+      >
+        {renderSidebarContent(false)}
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setMobileOpen(false)} />
+          <aside className="relative z-10 h-full w-72 bg-navy text-white shadow-xl">
+            {renderSidebarContent(true)}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header
+          className={cn(
+            "sticky top-0 z-30 flex w-full items-center justify-between gap-4 border-b px-4 py-2.5 backdrop-blur md:px-6",
+            dark ? "border-white/10 bg-slate-900/90" : "border-navy/10 bg-white/90",
+          )}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <button
+              type="button"
+              className="rounded-lg p-1.5 hover:bg-navy/5 md:hidden"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open menu"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+
+            {/* Global Search */}
+            <div className="relative hidden w-full max-w-md sm:block">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slategray" />
+              <Input
+                value={globalQuery}
+                onChange={(e) => setGlobalQuery(e.target.value)}
+                placeholder="Global search (branches, employees, clients)..."
+                className="h-9 pl-8 text-xs"
+              />
+              {globalQuery.trim().length >= 2 && searchData?.results && (
+                <div className="absolute left-0 right-0 z-40 mt-1 max-h-72 overflow-y-auto rounded-lg border border-navy/15 bg-white p-1.5 text-navy shadow-xl">
+                  {searchData.results.length === 0 ? (
+                    <p className="px-3 py-2 text-xs text-slategray">No authorized records matched.</p>
+                  ) : (
+                    searchData.results.map((r) => (
+                      <button
+                        key={`${r.type}-${r.id}`}
+                        type="button"
+                        onClick={() => {
+                          setGlobalQuery("");
+                          navigate(r.to);
+                        }}
+                        className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs hover:bg-cloud"
+                      >
+                        <div>
+                          <p className="font-medium">{r.title}</p>
+                          <p className="text-[11px] text-slategray">{r.subtitle}</p>
+                        </div>
+                        <span className="rounded bg-royal/10 px-1.5 py-0.5 text-[10px] font-medium text-royal">
+                          {r.type}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2.5 lg:gap-3">
+            {/* Branch Selector */}
+            <select
+              aria-label="Branch scope selector"
+              value={selectedBranch}
+              onChange={(e) => setSelectedBranch(e.target.value)}
+              className={cn(
+                "h-9 max-w-[210px] truncate rounded-lg border px-3 text-xs font-medium",
+                dark ? "border-white/15 bg-slate-800 text-white" : "border-navy/15 bg-white text-navy",
+              )}
+            >
+              <option value="all">All Authorized Branches</option>
+              {(branchesData?.branches ?? []).map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.code ? `${b.code} — ` : ""}
+                  {b.name}
+                </option>
+              ))}
+            </select>
+
+            {/* Quick Create */}
+            {quickCreateItems.length > 0 && (
+              <div className="relative">
+                <Button
+                  size="sm"
+                  onClick={() => setQuickCreateOpen((v) => !v)}
+                  className="h-9 gap-1 text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Quick Create
+                </Button>
+                {quickCreateOpen && (
+                  <div className="absolute right-0 z-40 mt-1 w-48 rounded-lg border border-navy/15 bg-white p-1 text-navy shadow-xl">
+                    {quickCreateItems.map((item) => (
+                      <button
+                        key={item.to}
+                        type="button"
+                        onClick={() => {
+                          setQuickCreateOpen(false);
+                          navigate(item.to);
+                        }}
+                        className="block w-full rounded-md px-3 py-1.5 text-left text-xs hover:bg-cloud"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Notifications */}
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 gap-1.5 text-xs"
+              onClick={() => navigate("/app/admin/communications")}
+              aria-label="Notifications"
+            >
+              <Bell className="h-3.5 w-3.5" />
+              <span>{unreadCount}</span>
+            </Button>
+
+            {/* Theme Switcher */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9"
+              onClick={() => setDark((v) => !v)}
+              aria-label="Toggle theme"
+            >
+              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
+
+            {/* User Profile */}
+            <Link
+              to="/app/admin/profile"
+              className="hidden items-center gap-2 rounded-lg border border-navy/10 px-2.5 py-1.5 text-xs hover:bg-navy/5 lg:flex"
+            >
+              <UserCircle className="h-4 w-4 text-royal" />
+              <div className="text-left leading-tight">
+                <p className="font-semibold">{user?.full_name}</p>
+                <p className="text-[10px] text-slategray">{user ? ROLE_LABELS[user.role as Role] : ""}</p>
+              </div>
+            </Link>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-9 gap-1 text-xs"
+              onClick={async () => {
+                await logout();
+                navigate("/login/admin");
+              }}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Logout</span>
+            </Button>
+          </div>
+        </header>
+
+        <main className="w-full flex-1 p-4 md:p-6">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

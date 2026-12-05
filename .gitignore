@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-ssr
+*.local
+.env
+.env.*.local
+.DS_Store
+coverage
+playwright-report
+test-results
+apps/api/data/*.db
+apps/api/data/*.db-*
+*.log
+.turbo
