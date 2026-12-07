@@ -133,7 +133,7 @@ export function DataTable<T extends object>({
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id}>
                 {hg.headers.map((header) => (
-                  <th key={header.id} className="px-4 py-3 font-semibold">
+                  <th key={header.id} className="px-3 py-3 font-semibold">
                     {header.isPlaceholder ? null : header.column.getCanSort() ? (
                       <button
                         type="button"
@@ -170,7 +170,7 @@ export function DataTable<T extends object>({
               table.getRowModel().rows.map((row) => (
                 <tr key={row.id} className="hover:bg-cloud/50">
                   {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id} className="px-4 py-3 align-middle">
+                    <td key={cell.id} className="px-3 py-3 align-middle">
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>
                   ))}

@@ -1,8 +1,10 @@
 import { Hono } from "hono";
+import { contractSchema } from "@sentricore/shared";
 import { z } from "zod";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAdmin, requirePermission } from "../middleware/auth.js";
 import { auditExtended } from "../services/audit.js";
+import { notifyRole } from "../services/notifications.js";
 
 export const clientAdminRoutes = new Hono();
 
@@ -260,14 +262,465 @@ clientAdminRoutes.post("/service-requests/:id/resolve", requirePermission("clien
 clientAdminRoutes.get("/contracts", requirePermission("clients", "view"), (c) => {
   const contracts = db
     .prepare(
-      `SELECT ctr.*, c.name as client_name, q.quote_code
+      `SELECT ctr.*,
+              COALESCE(c.name, ctr.company_name, dr.organization_name) as client_name,
+              COALESCE(ctr.quotation_code, q.quote_code) as quote_code,
+              dr.request_code,
+              l.lead_code,
+              s.survey_code,
+              exec.full_name as sales_executive_name,
+              ab.full_name as approved_by_name,
+              cb.full_name as created_by_name
        FROM contracts ctr
-       JOIN clients c ON c.id = ctr.client_id
+       LEFT JOIN clients c ON c.id = ctr.client_id
        LEFT JOIN quotations q ON q.id = ctr.quotation_id
+       LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
+       LEFT JOIN leads l ON l.id = ctr.lead_id
+       LEFT JOIN site_surveys s ON s.id = ctr.site_survey_id
+       LEFT JOIN users exec ON exec.id = ctr.sales_executive_id
+       LEFT JOIN users ab ON ab.id = ctr.approved_by
+       LEFT JOIN users cb ON cb.id = ctr.created_by
        ORDER BY ctr.created_at DESC`,
     )
-    .all();
-  return c.json({ contracts });
+    .all() as Array<Record<string, unknown>>;
+
+  return c.json({
+    contracts: contracts.map((ctr) => ({
+      ...ctr,
+      line_items: JSON.parse(String(ctr.line_items || "[]")),
+      approval_history: JSON.parse(String(ctr.approval_history || "[]")),
+    })),
+  });
+});
+
+clientAdminRoutes.patch("/contracts/:id", requirePermission("clients", "edit"), async (c) => {
+  const actor = c.get("user");
+  const contractId = c.req.param("id");
+  const existing = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as
+    | Record<string, any>
+    | undefined;
+  if (!existing) return c.json({ error: "Contract not found" }, 404);
+  if (!["draft", "rejected"].includes(existing.status)) {
+    return c.json({ error: "Only draft or rejected contracts can be edited" }, 400);
+  }
+
+  const parsed = contractSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+  const d = parsed.data;
+  const now = nowIso();
+  const isDraft = d.mode === "draft";
+  const nextStatus = isDraft ? "draft" : "pending_approval";
+  const nextApprovalStatus = isDraft ? "pending" : "pending_approval";
+  const history = JSON.parse(String(existing.approval_history || "[]")) as any[];
+  history.push({
+    action: isDraft ? "draft_updated" : "submitted_for_approval",
+    by: actor.full_name,
+    byId: actor.id,
+    at: now,
+    remarks: isDraft ? "Draft updated" : "Submitted for management approval",
+  });
+
+  db.prepare(
+    `UPDATE contracts SET
+       contract_title = ?, contract_type = ?, contract_date = ?, start_date = ?, end_date = ?, contract_months = ?,
+       service_type = ?, billing_cycle = ?, billing_frequency = ?, notice_period_days = ?, renewal_terms = ?,
+       payment_terms = ?, payment_due_days = ?, scope_of_services = ?, duty_hours = ?, attendance_requirements = ?,
+       replacement_policy = ?, client_responsibilities = ?, agency_responsibilities = ?, sla_requirements = ?,
+       termination_conditions = ?, renewal_conditions = ?, additional_terms = ?, internal_remarks = ?,
+       customer_rep_name = ?, customer_rep_designation = ?, company_rep_name = ?, company_rep_designation = ?,
+       supporting_document = ?, signed_document = ?, customer_signed_at = ?, company_signed_at = ?,
+       status = ?, approval_status = ?, approval_history = ?, updated_at = ?
+     WHERE id = ?`,
+  ).run(
+    d.contractTitle,
+    d.contractType,
+    d.contractDate,
+    d.startDate,
+    d.endDate,
+    d.contractMonths,
+    d.serviceType,
+    d.billingCycle,
+    d.billingFrequency,
+    d.noticePeriodDays,
+    d.renewalTerms || null,
+    d.paymentTerms,
+    d.paymentDueDays,
+    d.scopeOfServices,
+    d.dutyHours || null,
+    d.attendanceRequirements || null,
+    d.replacementPolicy || null,
+    d.clientResponsibilities || null,
+    d.agencyResponsibilities || null,
+    d.slaRequirements || null,
+    d.terminationConditions || null,
+    d.renewalConditions || null,
+    d.additionalTerms || null,
+    d.internalRemarks || null,
+    d.customerRepName || null,
+    d.customerRepDesignation || null,
+    d.companyRepName || null,
+    d.companyRepDesignation || null,
+    d.supportingDocument ?? existing.supporting_document ?? null,
+    d.signedDocument ?? existing.signed_document ?? null,
+    d.customerSignedAt || null,
+    d.companySignedAt || null,
+    nextStatus,
+    nextApprovalStatus,
+    JSON.stringify(history),
+    now,
+    contractId,
+  );
+
+  auditExtended({
+    actorUserId: actor.id,
+    action: isDraft ? "contract_updated" : "contract_submitted_for_approval",
+    entityType: "contract",
+    entityId: contractId,
+    organizationId: actor.organization_id,
+    newValue: { status: nextStatus },
+  });
+
+  return c.json({ ok: true, status: nextStatus });
+});
+
+clientAdminRoutes.post("/contracts/:id/submit", requirePermission("clients", "edit"), (c) => {
+  const actor = c.get("user");
+  const contractId = c.req.param("id");
+  const existing = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  if (!existing) return c.json({ error: "Contract not found" }, 404);
+  if (existing.status !== "draft") return c.json({ error: "Only draft contracts can be submitted" }, 400);
+
+  const now = nowIso();
+  const history = JSON.parse(String(existing.approval_history || "[]")) as any[];
+  history.push({ action: "submitted_for_approval", by: actor.full_name, byId: actor.id, at: now, remarks: "Submitted for approval" });
+
+  db.prepare(
+    `UPDATE contracts SET status = 'pending_approval', approval_status = 'pending_approval', approval_history = ?, updated_at = ? WHERE id = ?`,
+  ).run(JSON.stringify(history), now, contractId);
+  auditExtended({
+    actorUserId: actor.id,
+    action: "contract_submitted_for_approval",
+    entityType: "contract",
+    entityId: contractId,
+    organizationId: actor.organization_id,
+  });
+  return c.json({ ok: true, status: "pending_approval" });
+});
+
+clientAdminRoutes.post("/contracts/:id/approve", requirePermission("clients", "approve"), async (c) => {
+  const actor = c.get("user");
+  const contractId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as {
+    decision?: "approve" | "reject";
+    remarks?: string;
+  };
+  if (!body.decision || !["approve", "reject"].includes(body.decision)) {
+    return c.json({ error: "Decision must be approve or reject" }, 400);
+  }
+  const existing = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  if (!existing) return c.json({ error: "Contract not found" }, 404);
+  if (existing.status !== "pending_approval") {
+    return c.json({ error: "Only contracts pending approval can be reviewed" }, 400);
+  }
+  if (body.decision === "reject" && !body.remarks?.trim()) {
+    return c.json({ error: "Rejection reason / requested changes remarks are required" }, 400);
+  }
+
+  const now = nowIso();
+  const approved = body.decision === "approve";
+  const nextStatus = approved ? "approved" : "draft";
+  const nextApprovalStatus = approved ? "approved" : "rejected";
+  const history = JSON.parse(String(existing.approval_history || "[]")) as any[];
+  history.push({
+    action: approved ? "approved" : "rejected",
+    by: actor.full_name,
+    byId: actor.id,
+    at: now,
+    remarks: body.remarks?.trim() || (approved ? "Approved by management" : "Changes requested"),
+  });
+
+  db.prepare(
+    `UPDATE contracts SET
+       status = ?,
+       approval_status = ?,
+       approved_by = CASE WHEN ? = 1 THEN ? ELSE approved_by END,
+       approved_at = CASE WHEN ? = 1 THEN ? ELSE approved_at END,
+       approval_remarks = CASE WHEN ? = 1 THEN ? ELSE approval_remarks END,
+       rejection_reason = CASE WHEN ? = 0 THEN ? ELSE NULL END,
+       approval_history = ?,
+       updated_at = ?
+     WHERE id = ?`,
+  ).run(
+    nextStatus,
+    nextApprovalStatus,
+    approved ? 1 : 0,
+    actor.id,
+    approved ? 1 : 0,
+    now,
+    approved ? 1 : 0,
+    body.remarks?.trim() || null,
+    approved ? 1 : 0,
+    body.remarks?.trim() || null,
+    JSON.stringify(history),
+    now,
+    contractId,
+  );
+
+  auditExtended({
+    actorUserId: actor.id,
+    action: approved ? "contract_approved" : "contract_rejected",
+    entityType: "contract",
+    entityId: contractId,
+    organizationId: actor.organization_id,
+    newValue: { status: nextStatus, approvalStatus: nextApprovalStatus, remarks: body.remarks ?? null },
+  });
+  return c.json({ ok: true, status: nextStatus, approvalStatus: nextApprovalStatus });
+});
+
+clientAdminRoutes.post("/contracts/:id/send-signature", requirePermission("clients", "edit"), (c) => {
+  const actor = c.get("user");
+  const contractId = c.req.param("id");
+  const existing = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  if (!existing) return c.json({ error: "Contract not found" }, 404);
+  if (existing.status !== "approved" || existing.approval_status !== "approved") {
+    return c.json({ error: "Contract must be approved before sending for signature" }, 400);
+  }
+  const now = nowIso();
+  const history = JSON.parse(String(existing.approval_history || "[]")) as any[];
+  history.push({ action: "sent_for_signature", by: actor.full_name, byId: actor.id, at: now, remarks: "Sent for customer & company signatures" });
+  db.prepare(
+    `UPDATE contracts SET status = 'sent_for_signature', signing_status = 'sent_for_signature', approval_history = ?, updated_at = ? WHERE id = ?`,
+  ).run(JSON.stringify(history), now, contractId);
+  auditExtended({
+    actorUserId: actor.id,
+    action: "contract_sent_for_signature",
+    entityType: "contract",
+    entityId: contractId,
+    organizationId: actor.organization_id,
+  });
+  return c.json({ ok: true, status: "sent_for_signature" });
+});
+
+clientAdminRoutes.post("/contracts/:id/sign", requirePermission("clients", "edit"), async (c) => {
+  const actor = c.get("user");
+  const contractId = c.req.param("id");
+  const existing = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  if (!existing) return c.json({ error: "Contract not found" }, 404);
+  if (!["approved", "sent_for_signature", "signed"].includes(existing.status)) {
+    return c.json({ error: "Contract must be approved before recording signatures" }, 400);
+  }
+
+  const body = (await c.req.json().catch(() => ({}))) as {
+    customerRepName?: string;
+    customerRepDesignation?: string;
+    companyRepName?: string;
+    companyRepDesignation?: string;
+    customerSignedAt?: string;
+    companySignedAt?: string;
+    signedDocument?: string | null;
+  };
+
+  const customerSignedAt = body.customerSignedAt?.trim() || existing.customer_signed_at || null;
+  const companySignedAt = body.companySignedAt?.trim() || existing.company_signed_at || null;
+  const bothSigned = Boolean(customerSignedAt && companySignedAt);
+  const signingStatus = bothSigned ? "signed" : customerSignedAt || companySignedAt ? "partially_signed" : existing.signing_status;
+  const nextStatus = bothSigned ? "signed" : existing.status;
+  const now = nowIso();
+  const history = JSON.parse(String(existing.approval_history || "[]")) as any[];
+  history.push({
+    action: bothSigned ? "fully_signed" : "signature_recorded",
+    by: actor.full_name,
+    byId: actor.id,
+    at: now,
+    remarks: bothSigned ? "Signed by both customer and company" : "Partial signature recorded",
+  });
+
+  db.prepare(
+    `UPDATE contracts SET
+       customer_rep_name = COALESCE(?, customer_rep_name),
+       customer_rep_designation = COALESCE(?, customer_rep_designation),
+       company_rep_name = COALESCE(?, company_rep_name),
+       company_rep_designation = COALESCE(?, company_rep_designation),
+       customer_signed_at = ?,
+       company_signed_at = ?,
+       signed_document = COALESCE(?, signed_document),
+       signing_status = ?,
+       status = ?,
+       signed_at = CASE WHEN ? = 1 THEN ? ELSE signed_at END,
+       approval_history = ?,
+       updated_at = ?
+     WHERE id = ?`,
+  ).run(
+    body.customerRepName?.trim() || null,
+    body.customerRepDesignation?.trim() || null,
+    body.companyRepName?.trim() || null,
+    body.companyRepDesignation?.trim() || null,
+    customerSignedAt,
+    companySignedAt,
+    body.signedDocument || null,
+    signingStatus,
+    nextStatus,
+    bothSigned ? 1 : 0,
+    now,
+    JSON.stringify(history),
+    now,
+    contractId,
+  );
+
+  auditExtended({
+    actorUserId: actor.id,
+    action: bothSigned ? "contract_signed" : "contract_partially_signed",
+    entityType: "contract",
+    entityId: contractId,
+    organizationId: actor.organization_id,
+    newValue: { signingStatus, status: nextStatus },
+  });
+  return c.json({ ok: true, status: nextStatus, signingStatus });
+});
+
+clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "approve"), (c) => {
+  const actor = c.get("user");
+  const contractId = c.req.param("id");
+  const ctr = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  if (!ctr) return c.json({ error: "Contract not found" }, 404);
+  if (ctr.approval_status !== "approved") {
+    return c.json({ error: "Contract must be approved before activation" }, 400);
+  }
+  if (ctr.signing_status !== "signed" && ctr.status !== "signed") {
+    return c.json({ error: "Contract must be signed by both parties before activation" }, 400);
+  }
+  if (ctr.status === "active") {
+    return c.json({ error: "Contract is already active" }, 409);
+  }
+
+  const req = ctr.deployment_request_id
+    ? (db.prepare(`SELECT * FROM deployment_requests WHERE id = ?`).get(ctr.deployment_request_id) as Record<string, any> | undefined)
+    : undefined;
+  const companyName = String(ctr.company_name || req?.organization_name || "Client");
+  const now = nowIso();
+
+  let clientId = ctr.client_id as string | null;
+  db.transaction(() => {
+    if (!clientId) {
+      const existingClient = db
+        .prepare(`SELECT id FROM clients WHERE LOWER(name) = LOWER(?) LIMIT 1`)
+        .get(companyName) as { id: string } | undefined;
+      if (existingClient) {
+        clientId = existingClient.id;
+      } else {
+        clientId = id("cli_");
+        const org = db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
+        const clientCode = `CL-${id("").slice(0, 6).toUpperCase()}`;
+        db.prepare(
+          `INSERT INTO clients (id, organization_id, client_code, name, industry, billing_address, payment_terms, account_manager_id, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+        ).run(
+          clientId,
+          org.id,
+          clientCode,
+          companyName,
+          req?.industry_type || "Commercial",
+          ctr.billing_address || ctr.service_location || null,
+          ctr.payment_terms || "Net 15",
+          ctr.sales_executive_id || null,
+        );
+      }
+    }
+
+    const existingSite = db
+      .prepare(`SELECT id FROM client_sites WHERE client_id = ? LIMIT 1`)
+      .get(clientId) as { id: string } | undefined;
+    if (!existingSite) {
+      const siteId = id("site_");
+      db.prepare(
+        `INSERT INTO client_sites (
+           id, client_id, site_code, name, address, city, state, pincode,
+           required_guards, required_supervisors, qr_token, status
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+      ).run(
+        siteId,
+        clientId,
+        `ST-${id("").slice(0, 6).toUpperCase()}`,
+        `${companyName} Site`,
+        req?.location_address || ctr.service_location || "",
+        req?.city || "",
+        req?.state || "",
+        req?.pincode || "",
+        Number(ctr.guards_count || req?.guards_required || 0),
+        Number(ctr.supervisors_count || req?.supervisors_required || 0),
+        `SITE-${id("").slice(0, 8).toUpperCase()}`,
+      );
+    }
+
+    const history = JSON.parse(String(ctr.approval_history || "[]")) as any[];
+    history.push({ action: "activated", by: actor.full_name, byId: actor.id, at: now, remarks: "Contract activated and client linked" });
+
+    db.prepare(`UPDATE contracts SET client_id = ?, status = 'active', approval_history = ?, updated_at = ? WHERE id = ?`).run(
+      clientId,
+      JSON.stringify(history),
+      now,
+      contractId,
+    );
+
+    if (ctr.deployment_request_id) {
+      db.prepare(`UPDATE deployment_requests SET status = 'contract_approved', client_id = ?, updated_at = ? WHERE id = ?`).run(
+        clientId,
+        now,
+        ctr.deployment_request_id,
+      );
+      db.prepare(`UPDATE leads SET status = 'won', updated_at = ? WHERE converted_request_id = ?`).run(
+        now,
+        ctr.deployment_request_id,
+      );
+    } else if (ctr.lead_id) {
+      db.prepare(`UPDATE leads SET status = 'won', updated_at = ? WHERE id = ?`).run(now, ctr.lead_id);
+    }
+  })();
+
+  notifyRole("operations_manager", {
+    title: "Contract activated — deployment planning ready",
+    body: `${ctr.contract_code} (${companyName}) is active (${ctr.guards_count || 0}G / ${ctr.supervisors_count || 0}S).`,
+    category: "contract",
+    meta: { contractId, clientId },
+  });
+  auditExtended({
+    actorUserId: actor.id,
+    action: "contract_activated",
+    entityType: "contract",
+    entityId: contractId,
+    organizationId: actor.organization_id,
+    newValue: { clientId, status: "active" },
+  });
+
+  return c.json({ ok: true, status: "active", clientId });
+});
+
+clientAdminRoutes.post("/contracts/:id/terminate", requirePermission("clients", "approve"), async (c) => {
+  const actor = c.get("user");
+  const contractId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { status?: "terminated" | "cancelled"; reason?: string };
+  const targetStatus = body.status === "cancelled" ? "cancelled" : "terminated";
+  const ctr = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  if (!ctr) return c.json({ error: "Contract not found" }, 404);
+
+  const now = nowIso();
+  const history = JSON.parse(String(ctr.approval_history || "[]")) as any[];
+  history.push({ action: targetStatus, by: actor.full_name, byId: actor.id, at: now, remarks: body.reason || targetStatus });
+  db.prepare(`UPDATE contracts SET status = ?, approval_history = ?, updated_at = ? WHERE id = ?`).run(
+    targetStatus,
+    JSON.stringify(history),
+    now,
+    contractId,
+  );
+  auditExtended({
+    actorUserId: actor.id,
+    action: `contract_${targetStatus}`,
+    entityType: "contract",
+    entityId: contractId,
+    organizationId: actor.organization_id,
+    newValue: { status: targetStatus, reason: body.reason ?? null },
+  });
+  return c.json({ ok: true, status: targetStatus });
 });
 
 clientAdminRoutes.get("/renewals", requirePermission("clients", "view"), (c) => {
@@ -341,4 +794,94 @@ clientAdminRoutes.get("/detail/:id", requirePermission("clients", "view"), (c) =
     .all(cid);
 
   return c.json({ client, contacts, sites, contracts, workforce, invoices, incidents, serviceRequests });
+});
+
+clientAdminRoutes.get("/site-requests", (c) => {
+  const requests = db
+    .prepare(
+      `SELECT r.*, c.name as client_name, u.full_name as requested_by_name
+       FROM client_site_requests r
+       JOIN clients c ON c.id = r.client_id
+       LEFT JOIN users u ON u.id = r.requested_by
+       ORDER BY r.created_at DESC`,
+    )
+    .all();
+  return c.json({ requests });
+});
+
+clientAdminRoutes.patch("/site-requests/:id/review", requirePermission("clients", "edit"), async (c) => {
+  const actor = c.get("user");
+  const reqId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { status?: "approved" | "rejected"; admin_notes?: string };
+  if (!body.status || !["approved", "rejected"].includes(body.status)) {
+    return c.json({ error: "status must be 'approved' or 'rejected'" }, 400);
+  }
+  const req = db.prepare(`SELECT * FROM client_site_requests WHERE id = ?`).get(reqId) as any;
+  if (!req) return c.json({ error: "Site request not found" }, 404);
+
+  let createdOrUpdatedSiteId = req.site_id || null;
+  if (body.status === "approved") {
+    if (req.request_type === "new_site") {
+      createdOrUpdatedSiteId = id("site_");
+      const siteCode = `SITE-${Date.now().toString(36).toUpperCase().slice(-5)}`;
+      const qrToken = `qr_${createdOrUpdatedSiteId}_${Math.random().toString(36).slice(2, 10)}`;
+      db.prepare(
+        `INSERT INTO client_sites (
+           id, client_id, site_code, name, address, city, state, pincode,
+           required_guards, required_supervisors, security_instructions, status, qr_token
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+      ).run(
+        createdOrUpdatedSiteId,
+        req.client_id,
+        siteCode,
+        req.site_name,
+        req.address,
+        req.city || "Bengaluru",
+        req.state || "Karnataka",
+        req.pincode || null,
+        req.estimated_guards || 0,
+        req.estimated_supervisors || 0,
+        req.special_instructions || null,
+        qrToken,
+      );
+    } else if (req.request_type === "update_site" && req.site_id) {
+      db.prepare(
+        `UPDATE client_sites SET
+           name = COALESCE(?, name),
+           address = COALESCE(?, address),
+           city = COALESCE(?, city),
+           state = COALESCE(?, state),
+           pincode = COALESCE(?, pincode),
+           required_guards = COALESCE(?, required_guards),
+           required_supervisors = COALESCE(?, required_supervisors),
+           security_instructions = COALESCE(?, security_instructions)
+         WHERE id = ? AND client_id = ?`,
+      ).run(
+        req.site_name,
+        req.address,
+        req.city || null,
+        req.state || null,
+        req.pincode || null,
+        req.estimated_guards,
+        req.estimated_supervisors,
+        req.special_instructions || null,
+        req.site_id,
+        req.client_id,
+      );
+    }
+  }
+
+  db.prepare(
+    `UPDATE client_site_requests SET status = ?, admin_notes = ?, reviewed_by = ?, reviewed_at = ?, site_id = COALESCE(?, site_id) WHERE id = ?`,
+  ).run(body.status, body.admin_notes?.trim() || null, actor.id, nowIso(), createdOrUpdatedSiteId, reqId);
+
+  auditExtended({
+    actorUserId: actor.id,
+    action: `admin_site_request_${body.status}`,
+    entityType: "client_site_request",
+    entityId: reqId,
+    newValue: { status: body.status, siteId: createdOrUpdatedSiteId },
+  });
+
+  return c.json({ ok: true, status: body.status, siteId: createdOrUpdatedSiteId });
 });

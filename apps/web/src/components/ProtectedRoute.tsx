@@ -3,7 +3,13 @@ import type { Role } from "@sentricore/shared";
 import { useAuth } from "@/lib/auth";
 import { Skeleton } from "@/components/ui/skeleton";
 
-export function ProtectedRoute({ roles }: { roles?: Role[] }) {
+export function ProtectedRoute({
+  roles,
+  allowPortal,
+}: {
+  roles?: Role[];
+  allowPortal?: "admin" | "client" | "employee" | "supervisor";
+}) {
   const { user, loading } = useAuth();
   const location = useLocation();
 
@@ -31,7 +37,13 @@ export function ProtectedRoute({ roles }: { roles?: Role[] }) {
     );
   }
 
-  if (roles && !roles.includes(user.role)) {
+  if (allowPortal) {
+    const portalOk =
+      user.portalAccess === allowPortal ||
+      user.role === "super_admin" ||
+      (roles ? roles.includes(user.role) : false);
+    if (!portalOk) return <Navigate to="/" replace />;
+  } else if (roles && !roles.includes(user.role)) {
     return <Navigate to="/" replace />;
   }
 

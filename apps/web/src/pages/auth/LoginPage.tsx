@@ -57,9 +57,16 @@ export function LoginPage({
               else if (portal === "client") navigate("/app/client", { replace: true });
               else if (portal === "supervisor") navigate("/app/supervisor", { replace: true });
               else navigate("/app/employee", { replace: true });
-            } catch {
-              toast({ title: "Invalid credentials", type: "error" });
-              setError("Invalid credentials");
+            } catch (err) {
+              const status = (err as { status?: number })?.status;
+              const msg =
+                status && status >= 500
+                  ? "Server unavailable (check that the API server is running on port 8787)."
+                  : err instanceof Error && err.message && err.message !== "Request failed"
+                    ? err.message
+                    : "Invalid credentials";
+              toast({ title: msg, type: "error" });
+              setError(msg);
             }
           }}
         >

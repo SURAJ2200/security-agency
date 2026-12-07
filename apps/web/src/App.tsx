@@ -1,6 +1,9 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AdminLayout } from "@/components/layout/AdminLayout";
+import { ClientLayout } from "@/components/layout/ClientLayout";
+import { EmployeeLayout } from "@/components/layout/EmployeeLayout";
 import { PortalShell } from "@/components/layout/PortalShell";
+import { useAuth } from "@/lib/auth";
 import { PublicShell } from "@/components/layout/PublicShell";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { LoginPage } from "@/pages/auth/LoginPage";
@@ -20,6 +23,7 @@ import {
   SecurityPage,
   SystemSettingsPage,
 } from "@/pages/admin/foundation/AdministrationPages";
+import { AccessManagementPage } from "@/pages/admin/foundation/AccessManagementPage";
 import {
   BranchDetailPage,
   BranchesPage,
@@ -162,6 +166,63 @@ import {
   ReportViewPage,
 } from "@/pages/admin/reports/ReportsPages";
 import {
+  ClientOrganizationPage,
+  ClientSettingsPage,
+} from "@/pages/client/ClientStage1Pages";
+import {
+  ClientContractsPage,
+  ClientDeploymentRequestsPage,
+  ClientQuotationsPage,
+  ClientSiteDetailPage,
+  ClientSitesPage as ClientPortalSitesPage,
+} from "@/pages/client/ClientStage2Pages";
+import {
+  ClientDeploymentsPage,
+  ClientRostersPage,
+  ClientWorkforcePage,
+} from "@/pages/client/ClientStage3Pages";
+import {
+  ClientAttendancePage,
+  ClientReplacementsPage,
+  ClientServiceRequestsPage,
+} from "@/pages/client/ClientStage4Pages";
+import {
+  ClientIncidentsPage,
+  ClientOperationsPage,
+} from "@/pages/client/ClientStage5Pages";
+import {
+  ClientBillingPage,
+  ClientDocumentsPage,
+} from "@/pages/client/ClientStage6Pages";
+import {
+  ClientNotificationsPage,
+  ClientSupportPage,
+} from "@/pages/client/ClientStage7Pages";
+import {
+  ClientDashboardPage,
+  ClientLiveOperationsPage,
+  ClientReportsPage,
+} from "@/pages/client/ClientStage8Pages";
+import {
+  DynamicEmployeeDashboard,
+  DynamicEmployeeModulePage,
+  EmployeeProfilePage,
+} from "@/pages/employee/DynamicEmployeePortal";
+import {
+  SimpleEmployeeAttendancePage,
+  SimpleEmployeeDutyPage,
+  SimpleEmployeeHomePage,
+  SimpleEmployeeLeavePage,
+  SimpleEmployeeSalaryPage,
+} from "@/pages/employee/SimpleEmployeeCorePages";
+import {
+  SimpleEmployeeHelpPage,
+  SimpleEmployeeIdCardPage,
+  SimpleEmployeeMessagesPage,
+  SimpleEmployeeProfilePage,
+  SimpleEmployeeTasksPage,
+} from "@/pages/employee/SimpleEmployeeSupportPages";
+import {
   ClientAttendance,
   ClientBilling,
   ClientDashboard,
@@ -197,6 +258,18 @@ import {
   SupervisorInspections,
   SupervisorLeaveReview,
 } from "@/pages/supervisor/SupervisorPages";
+
+function EmployeePortalShell() {
+  return <EmployeeLayout />;
+}
+
+function EmployeeIndexRouter() {
+  return <DynamicEmployeeDashboard />;
+}
+
+function EmployeeProfileRouter() {
+  return <EmployeeProfilePage />;
+}
 
 export default function App() {
   return (
@@ -301,58 +374,56 @@ export default function App() {
           />
         }
       >
-        <Route
-          path="/app/client"
-          element={
-            <PortalShell
-              title="Client portal"
-              nav={[
-                { to: "/app/client", label: "Overview" },
-                { to: "/app/client/workforce", label: "Workforce" },
-                { to: "/app/client/attendance", label: "Attendance" },
-                { to: "/app/client/deployments", label: "Deployments" },
-                { to: "/app/client/incidents", label: "Incidents" },
-                { to: "/app/client/billing", label: "Billing" },
-                { to: "/app/client/tickets", label: "Tickets" },
-              ]}
-            />
-          }
-        >
-          <Route index element={<ClientDashboard />} />
-          <Route path="workforce" element={<ClientWorkforce />} />
-          <Route path="attendance" element={<ClientAttendance />} />
-          <Route path="deployments" element={<ClientDeployments />} />
-          <Route path="incidents" element={<ClientIncidents />} />
-          <Route path="billing" element={<ClientBilling />} />
-          <Route path="tickets" element={<ClientTickets />} />
+        <Route path="/app/client" element={<ClientLayout />}>
+          <Route index element={<ClientDashboardPage />} />
+          <Route path="dashboard" element={<ClientDashboardPage />} />
+          <Route path="dashboard/live" element={<ClientLiveOperationsPage />} />
+          <Route path="reports" element={<ClientReportsPage />} />
+          <Route path="organization" element={<ClientOrganizationPage />} />
+          <Route path="settings" element={<ClientSettingsPage />} />
+          <Route path="sites" element={<ClientPortalSitesPage />} />
+          <Route path="sites/:siteId" element={<ClientSiteDetailPage />} />
+          <Route path="deployment-requests" element={<ClientDeploymentRequestsPage />} />
+          <Route path="quotations" element={<ClientQuotationsPage />} />
+          <Route path="contracts" element={<ClientContractsPage />} />
+          <Route path="workforce" element={<ClientWorkforcePage />} />
+          <Route path="attendance" element={<ClientAttendancePage />} />
+          <Route path="service-requests" element={<ClientServiceRequestsPage />} />
+          <Route path="replacements" element={<ClientReplacementsPage />} />
+          <Route path="deployments" element={<ClientDeploymentsPage />} />
+          <Route path="rosters" element={<ClientRostersPage />} />
+          <Route path="operations" element={<ClientOperationsPage />} />
+          <Route path="incidents" element={<ClientIncidentsPage />} />
+          <Route path="billing" element={<ClientBillingPage />} />
+          <Route path="documents" element={<ClientDocumentsPage />} />
+          <Route path="support" element={<ClientSupportPage />} />
+          <Route path="tickets" element={<ClientSupportPage />} />
+          <Route path="notifications" element={<ClientNotificationsPage />} />
         </Route>
       </Route>
       <Route
         element={
           <ProtectedRoute
+            allowPortal="employee"
             roles={["security_guard", "workforce_employee"]}
           />
         }
       >
-        <Route
-          path="/app/employee"
-          element={
-            <PortalShell
-              title="Employee portal"
-              themeable={false}
-              nav={[
-                { to: "/app/employee", label: "Dashboard" },
-                { to: "/app/employee/attendance", label: "Attendance" },
-                { to: "/app/employee/leave", label: "Leave" },
-                { to: "/app/employee/payslips", label: "Payslips & ID" },
-              ]}
-            />
-          }
-        >
-          <Route index element={<EmployeeDashboard />} />
-          <Route path="attendance" element={<EmployeeAttendanceHistory />} />
-          <Route path="leave" element={<EmployeeLeave />} />
-          <Route path="payslips" element={<EmployeePayslips />} />
+        <Route path="/app/employee" element={<EmployeePortalShell />}>
+          <Route index element={<EmployeeIndexRouter />} />
+          <Route path="dashboard" element={<DynamicEmployeeDashboard />} />
+          <Route path="attendance" element={<SimpleEmployeeAttendancePage />} />
+          <Route path="duty" element={<SimpleEmployeeDutyPage />} />
+          <Route path="salary" element={<SimpleEmployeeSalaryPage />} />
+          <Route path="payslips" element={<SimpleEmployeeSalaryPage />} />
+          <Route path="leave" element={<SimpleEmployeeLeavePage />} />
+          <Route path="id-card" element={<SimpleEmployeeIdCardPage />} />
+          <Route path="tasks" element={<SimpleEmployeeTasksPage />} />
+          <Route path="messages" element={<SimpleEmployeeMessagesPage />} />
+          <Route path="help" element={<SimpleEmployeeHelpPage />} />
+          <Route path="profile" element={<EmployeeProfileRouter />} />
+          <Route path="m/:moduleKey" element={<DynamicEmployeeModulePage />} />
+          <Route path="legacy-checkin" element={<SimpleEmployeeAttendancePage />} />
         </Route>
       </Route>
 
@@ -418,7 +489,8 @@ export default function App() {
           {/* Stage 1: System Administration */}
           <Route path="settings" element={<SystemSettingsPage />} />
           <Route path="settings/users" element={<AdminUsersPage />} />
-          <Route path="settings/roles" element={<RolesPermissionsPage />} />
+          <Route path="settings/roles" element={<AccessManagementPage />} />
+          <Route path="settings/access-control" element={<AccessManagementPage />} />
           <Route path="settings/integrations" element={<IntegrationsPage />} />
           <Route path="settings/audit-logs" element={<AuditLogsPage />} />
           <Route path="settings/security" element={<SecurityPage />} />

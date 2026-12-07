@@ -1,0 +1,135 @@
+import type { ClientPermission } from "@sentricore/shared";
+import { hasClientPermission } from "@sentricore/shared";
+import type { Context, Next } from "hono";
+import { db } from "../db/index.js";
+
+export type ClientContext = {
+  clientId: string;
+  role: string;
+  isAdminPreview: boolean;
+  allowedSiteIds: string[] | null; // null means all sites in clientId
+  delegatedPermissions: string[];
+};
+
+const ADMIN_PREVIEW_ROLES = [
+  "super_admin",
+  "branch_admin",
+  "operations_manager",
+  "sales_manager",
+  "finance_manager",
+];
+
+export function resolveClientContext(c: Context): ClientContext | { error: string; status: 400 | 403 } {
+  const user = c.get("user");
+  if (!user || user.is_active !== 1) {
+    return { error: "Account is inactive", status: 403 };
+  }
+
+  const isAdminPreview = ADMIN_PREVIEW_ROLES.includes(user.role);
+  const requestedClientId = c.req.header("x-client-id") || c.req.query("clientId") || null;
+
+  if (isAdminPreview) {
+    const cid =
+      requestedClientId ||
+      user.client_id ||
+      (db.prepare(`SELECT id FROM clients ORDER BY created_at ASC LIMIT 1`).get() as { id: string } | undefined)?.id;
+    if (!cid) return { error: "No client organization found", status: 400 };
+    return {
+      clientId: cid,
+      role: user.role,
+      isAdminPreview: true,
+      allowedSiteIds: null,
+      delegatedPermissions: [],
+    };
+  }
+
+  if (!["client_org_admin", "client_site_manager"].includes(user.role)) {
+    return { error: "Forbidden: client access required", status: 403 };
+  }
+
+  const memberships = db
+    .prepare(
+      `SELECT client_id, role, delegated_permissions
+       FROM client_account_memberships
+       WHERE user_id = ? AND status = 'active'`,
+    )
+    .all(user.id) as Array<{ client_id: string; role: string; delegated_permissions: string }>;
+
+  let activeClientId: string | null = null;
+  let activeRole = user.role;
+  let delegatedPermissions: string[] = [];
+
+  if (requestedClientId) {
+    const match = memberships.find((m) => m.client_id === requestedClientId);
+    if (match) {
+      activeClientId = match.client_id;
+      activeRole = match.role;
+      delegatedPermissions = JSON.parse(match.delegated_permissions || "[]");
+    } else if (user.client_id === requestedClientId) {
+      activeClientId = user.client_id;
+    } else {
+      return { error: "Forbidden: unauthorized client organization", status: 403 };
+    }
+  } else if (memberships.length > 0) {
+    const primary = memberships.find((m) => m.client_id === user.client_id) || memberships[0];
+    activeClientId = primary.client_id;
+    activeRole = primary.role;
+    delegatedPermissions = JSON.parse(primary.delegated_permissions || "[]");
+  } else if (user.client_id) {
+    activeClientId = user.client_id;
+  }
+
+  if (!activeClientId) {
+    return { error: "No client organization linked to this account", status: 403 };
+  }
+
+  let allowedSiteIds: string[] | null = null;
+  if (activeRole === "client_site_manager") {
+    const scopes = db
+      .prepare(`SELECT site_id FROM user_site_scopes WHERE user_id = ? AND client_id = ?`)
+      .all(user.id, activeClientId) as Array<{ site_id: string }>;
+    allowedSiteIds = scopes.map((s) => s.site_id);
+  }
+
+  return {
+    clientId: activeClientId,
+    role: activeRole,
+    isAdminPreview: false,
+    allowedSiteIds,
+    delegatedPermissions,
+  };
+}
+
+export function requireClientPerm(permission: ClientPermission) {
+  return async (c: Context, next: Next) => {
+    const ctx = resolveClientContext(c);
+    if ("error" in ctx) {
+      return c.json({ error: ctx.error }, ctx.status);
+    }
+    if (!hasClientPermission(ctx.role, permission, ctx.delegatedPermissions)) {
+      return c.json({ error: `Forbidden: missing permission ${permission}` }, 403);
+    }
+    c.set("clientCtx", ctx);
+    await next();
+  };
+}
+
+export function assertSiteAllowed(ctx: ClientContext, siteId: string): boolean {
+  const site = db
+    .prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`)
+    .get(siteId, ctx.clientId) as { id: string } | undefined;
+  if (!site) return false;
+  if (ctx.allowedSiteIds === null) return true;
+  return ctx.allowedSiteIds.includes(siteId);
+}
+
+export function siteFilterSql(ctx: ClientContext, columnAlias = "site_id"): { clause: string; params: unknown[] } {
+  if (ctx.allowedSiteIds === null) {
+    return { clause: "", params: [] };
+  }
+  if (ctx.allowedSiteIds.length === 0) {
+    return { clause: ` AND 1 = 0`, params: [] };
+  }
+  const placeholders = ctx.allowedSiteIds.map(() => "?").join(", ");
+  return { clause: ` AND ${columnAlias} IN (${placeholders})`, params: [...ctx.allowedSiteIds] };
+}

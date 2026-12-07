@@ -152,38 +152,75 @@ CREATE TABLE IF NOT EXISTS deployment_requests (
 
 CREATE TABLE IF NOT EXISTS site_surveys (
   id TEXT PRIMARY KEY,
+  survey_code TEXT,
   deployment_request_id TEXT NOT NULL REFERENCES deployment_requests(id),
+  surveyor_id TEXT REFERENCES users(id),
   scheduled_at TEXT,
+  survey_instructions TEXT,
   completed_at TEXT,
+  completed_by TEXT REFERENCES users(id),
   findings TEXT,
+  entry_exit_observations TEXT,
+  existing_arrangements TEXT,
+  risk_observations TEXT,
+  recommended_guards INTEGER DEFAULT 0,
+  recommended_supervisors INTEGER DEFAULT 0,
+  equipment_requirements TEXT,
+  recommendations TEXT,
   status TEXT NOT NULL DEFAULT 'scheduled',
+  review_status TEXT NOT NULL DEFAULT 'pending',
+  reviewed_by TEXT REFERENCES users(id),
+  reviewed_at TEXT,
+  updated_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS quotations (
   id TEXT PRIMARY KEY,
   deployment_request_id TEXT NOT NULL REFERENCES deployment_requests(id),
+  lead_id TEXT REFERENCES leads(id),
+  site_survey_id TEXT REFERENCES site_surveys(id),
+  sales_executive_id TEXT REFERENCES users(id),
   quote_code TEXT NOT NULL UNIQUE,
+  quotation_date TEXT,
+  service_title TEXT,
+  service_start_date TEXT,
+  contract_months INTEGER DEFAULT 12,
+  billing_cycle TEXT DEFAULT 'monthly',
+  discount_type TEXT DEFAULT 'fixed',
+  discount_value REAL DEFAULT 0,
+  taxable_amount REAL DEFAULT 0,
+  tax_treatment TEXT DEFAULT 'gst_18',
+  monthly_total REAL DEFAULT 0,
+  contract_total REAL DEFAULT 0,
   amount REAL NOT NULL,
   currency TEXT NOT NULL DEFAULT 'INR',
   valid_until TEXT NOT NULL,
   notes TEXT,
+  internal_remarks TEXT,
+  manpower_override_reason TEXT,
+  customer_response_notes TEXT,
+  parent_quote_id TEXT,
   line_items TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'sent',
   created_by TEXT REFERENCES users(id),
+  updated_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS contracts (
   id TEXT PRIMARY KEY,
-  client_id TEXT NOT NULL REFERENCES clients(id),
+  client_id TEXT REFERENCES clients(id),
   quotation_id TEXT REFERENCES quotations(id),
   deployment_request_id TEXT REFERENCES deployment_requests(id),
+  lead_id TEXT REFERENCES leads(id),
+  site_survey_id TEXT REFERENCES site_surveys(id),
+  sales_executive_id TEXT REFERENCES users(id),
   contract_code TEXT NOT NULL UNIQUE,
   start_date TEXT NOT NULL,
   end_date TEXT NOT NULL,
   amount REAL NOT NULL,
-  status TEXT NOT NULL DEFAULT 'approved',
+  status TEXT NOT NULL DEFAULT 'draft',
   document_path TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -621,9 +658,15 @@ CREATE TABLE IF NOT EXISTS lead_followups (
   scheduled_at TEXT NOT NULL,
   priority TEXT NOT NULL DEFAULT 'medium',
   notes TEXT,
+  conversation_notes TEXT,
   outcome TEXT,
+  next_action TEXT,
+  interaction_at TEXT,
+  call_duration_minutes INTEGER,
   status TEXT NOT NULL DEFAULT 'scheduled',
+  completed_by TEXT REFERENCES users(id),
   completed_at TEXT,
+  updated_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -1043,9 +1086,205 @@ CREATE TABLE IF NOT EXISTS export_history (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Client Portal Supporting Tables (Stages 1–8)
+CREATE TABLE IF NOT EXISTS client_account_memberships (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK(role IN ('client_org_admin', 'client_site_manager')),
+  delegated_permissions TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(user_id, client_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_site_scopes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  site_id TEXT NOT NULL REFERENCES client_sites(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(user_id, site_id)
+);
+
+CREATE TABLE IF NOT EXISTS client_site_requests (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  requested_by TEXT REFERENCES users(id),
+  request_type TEXT NOT NULL DEFAULT 'new_site',
+  site_id TEXT REFERENCES client_sites(id),
+  site_name TEXT NOT NULL,
+  address TEXT NOT NULL,
+  city TEXT,
+  state TEXT,
+  pincode TEXT,
+  site_type TEXT,
+  contact_person TEXT,
+  contact_phone TEXT,
+  required_service TEXT,
+  estimated_guards INTEGER DEFAULT 0,
+  estimated_supervisors INTEGER DEFAULT 0,
+  required_start_date TEXT,
+  special_instructions TEXT,
+  requested_changes TEXT,
+  status TEXT NOT NULL DEFAULT 'submitted',
+  admin_notes TEXT,
+  reviewed_by TEXT REFERENCES users(id),
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS client_payment_submissions (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  invoice_id TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+  submitted_by TEXT REFERENCES users(id),
+  amount REAL NOT NULL,
+  payment_date TEXT NOT NULL,
+  payment_method TEXT NOT NULL DEFAULT 'neft',
+  utr_reference TEXT NOT NULL,
+  receipt_document TEXT,
+  notes TEXT,
+  verification_status TEXT NOT NULL DEFAULT 'pending',
+  verified_by TEXT REFERENCES users(id),
+  verified_at TEXT,
+  admin_notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS client_attendance_disputes (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  site_id TEXT NOT NULL REFERENCES client_sites(id),
+  attendance_id TEXT REFERENCES attendance(id),
+  employee_id TEXT NOT NULL REFERENCES employees(id),
+  shift_date TEXT NOT NULL,
+  discrepancy_type TEXT NOT NULL,
+  description TEXT NOT NULL,
+  evidence_url TEXT,
+  reported_by TEXT REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'open',
+  resolution_notes TEXT,
+  resolved_by TEXT REFERENCES users(id),
+  resolved_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS client_inspection_requests (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  site_id TEXT NOT NULL REFERENCES client_sites(id),
+  requested_by TEXT REFERENCES users(id),
+  reason TEXT NOT NULL,
+  preferred_date TEXT,
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'submitted',
+  inspection_id TEXT REFERENCES site_inspections(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS client_notification_preferences (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  in_app INTEGER NOT NULL DEFAULT 1,
+  email INTEGER NOT NULL DEFAULT 1,
+  sms INTEGER NOT NULL DEFAULT 0,
+  whatsapp INTEGER NOT NULL DEFAULT 0,
+  billing_reminders INTEGER NOT NULL DEFAULT 1,
+  service_updates INTEGER NOT NULL DEFAULT 1,
+  attendance_summaries INTEGER NOT NULL DEFAULT 1,
+  operational_alerts INTEGER NOT NULL DEFAULT 1,
+  date_format TEXT NOT NULL DEFAULT 'dd/MM/yyyy',
+  theme TEXT NOT NULL DEFAULT 'system',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS client_workforce_feedback (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  site_id TEXT REFERENCES client_sites(id),
+  employee_id TEXT NOT NULL REFERENCES employees(id),
+  deployment_id TEXT REFERENCES deployments(id),
+  rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+  comments TEXT NOT NULL,
+  submitted_by TEXT REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'submitted',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_deployments_site ON deployments(site_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_employee ON attendance(employee_id, recorded_at);
 CREATE INDEX IF NOT EXISTS idx_shifts_date ON shifts(shift_date, status);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_incidents_site ON incidents(site_id, status);
+
+-- Dynamic Centralized RBAC & Dashboard Management
+CREATE TABLE IF NOT EXISTS user_roles (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role_code TEXT NOT NULL,
+  is_primary INTEGER NOT NULL DEFAULT 0,
+  assigned_by TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(user_id, role_code)
+);
+
+CREATE TABLE IF NOT EXISTS user_permission_overrides (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  module_key TEXT NOT NULL,
+  actions_json TEXT NOT NULL DEFAULT '[]',
+  scope TEXT NOT NULL DEFAULT 'own',
+  effect TEXT NOT NULL DEFAULT 'allow',
+  reason TEXT,
+  granted_by TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(user_id, module_key, effect)
+);
+
+CREATE TABLE IF NOT EXISTS role_dashboard_configs (
+  id TEXT PRIMARY KEY,
+  role_code TEXT NOT NULL UNIQUE,
+  widgets_json TEXT NOT NULL DEFAULT '[]',
+  updated_by TEXT REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Simple Employee Portal Supporting Tables
+CREATE TABLE IF NOT EXISTS employee_profile_change_requests (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  requested_fields_json TEXT NOT NULL DEFAULT '{}',
+  reason TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  reviewed_by TEXT REFERENCES users(id),
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS employee_tasks (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  site_id TEXT REFERENCES client_sites(id),
+  title TEXT NOT NULL,
+  instructions TEXT,
+  due_time TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  evidence_notes TEXT,
+  completed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS employee_attendance_sync (
+  id TEXT PRIMARY KEY,
+  client_sync_id TEXT NOT NULL UNIQUE,
+  employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  site_id TEXT NOT NULL REFERENCES client_sites(id),
+  type TEXT NOT NULL,
+  offline_recorded_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'needs_review',
+  attendance_id TEXT REFERENCES attendance(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

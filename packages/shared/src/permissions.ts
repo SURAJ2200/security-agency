@@ -456,3 +456,108 @@ export function hasModulePermission(
   if (!list) return false;
   return list.includes(action);
 }
+
+// Client Portal Permissions & Navigation (20 Modules)
+export const CLIENT_PERMISSIONS = [
+  "client.organization.read",
+  "client.organization.update",
+  "client.users.manage",
+  "client.sites.read",
+  "client.sites.request_update",
+  "client.requests.create",
+  "client.requests.read",
+  "client.quotations.read",
+  "client.quotations.respond",
+  "client.contracts.read",
+  "client.contracts.respond",
+  "client.deployments.read",
+  "client.workforce.read",
+  "client.rosters.read",
+  "client.attendance.read",
+  "client.attendance.dispute",
+  "client.services.request",
+  "client.replacements.request",
+  "client.operations.read",
+  "client.incidents.read",
+  "client.incidents.create",
+  "client.billing.read",
+  "client.payments.submit",
+  "client.documents.download",
+  "client.reports.export",
+  "client.support.manage",
+  "client.notifications.manage",
+] as const;
+
+export type ClientPermission = (typeof CLIENT_PERMISSIONS)[number];
+
+export const CLIENT_ROLE_PERMISSIONS: Record<string, readonly ClientPermission[]> = {
+  client_org_admin: CLIENT_PERMISSIONS,
+  client_site_manager: [
+    "client.organization.read",
+    "client.sites.read",
+    "client.sites.request_update",
+    "client.requests.create",
+    "client.requests.read",
+    "client.deployments.read",
+    "client.workforce.read",
+    "client.rosters.read",
+    "client.attendance.read",
+    "client.attendance.dispute",
+    "client.services.request",
+    "client.replacements.request",
+    "client.operations.read",
+    "client.incidents.read",
+    "client.incidents.create",
+    "client.documents.download",
+    "client.reports.export",
+    "client.support.manage",
+    "client.notifications.manage",
+  ],
+};
+
+export function hasClientPermission(
+  role: string | undefined,
+  permission: ClientPermission,
+  delegated?: readonly string[],
+): boolean {
+  if (!role) return false;
+  if (
+    ["super_admin", "branch_admin", "operations_manager", "sales_manager", "finance_manager"].includes(role)
+  ) {
+    return true;
+  }
+  const base = CLIENT_ROLE_PERMISSIONS[role] ?? [];
+  if (base.includes(permission)) return true;
+  return Boolean(delegated?.includes(permission));
+}
+
+export type ClientNavItem = {
+  id: string;
+  label: string;
+  to: string;
+  icon: string;
+  permission?: ClientPermission;
+};
+
+export const CLIENT_NAV_ITEMS: ClientNavItem[] = [
+  { id: "dashboard", label: "Dashboard", to: "/app/client/dashboard", icon: "LayoutDashboard" },
+  { id: "organization", label: "My Organization", to: "/app/client/organization", icon: "Building2", permission: "client.organization.read" },
+  { id: "sites", label: "My Sites", to: "/app/client/sites", icon: "MapPin", permission: "client.sites.read" },
+  { id: "deployment_requests", label: "Deployment Requests", to: "/app/client/deployment-requests", icon: "ClipboardList", permission: "client.requests.read" },
+  { id: "quotations", label: "Quotations", to: "/app/client/quotations", icon: "FileSpreadsheet", permission: "client.quotations.read" },
+  { id: "contracts", label: "Contracts", to: "/app/client/contracts", icon: "FileSignature", permission: "client.contracts.read" },
+  { id: "deployments", label: "Deployments", to: "/app/client/deployments", icon: "ShieldCheck", permission: "client.deployments.read" },
+  { id: "workforce", label: "Security Workforce", to: "/app/client/workforce", icon: "Users", permission: "client.workforce.read" },
+  { id: "rosters", label: "Duty Roster", to: "/app/client/rosters", icon: "CalendarDays", permission: "client.rosters.read" },
+  { id: "attendance", label: "Attendance", to: "/app/client/attendance", icon: "Clock", permission: "client.attendance.read" },
+  { id: "service_requests", label: "Service Requests", to: "/app/client/service-requests", icon: "Wrench", permission: "client.services.request" },
+  { id: "replacements", label: "Replacements", to: "/app/client/replacements", icon: "RefreshCw", permission: "client.replacements.request" },
+  { id: "operations", label: "Patrols & Inspections", to: "/app/client/operations", icon: "Route", permission: "client.operations.read" },
+  { id: "incidents", label: "Incidents & Emergencies", to: "/app/client/incidents", icon: "AlertTriangle", permission: "client.incidents.read" },
+  { id: "billing", label: "Billing & Payments", to: "/app/client/billing", icon: "CreditCard", permission: "client.billing.read" },
+  { id: "support", label: "Complaints & Support", to: "/app/client/support", icon: "LifeBuoy", permission: "client.support.manage" },
+  { id: "documents", label: "Documents", to: "/app/client/documents", icon: "FolderOpen", permission: "client.documents.download" },
+  { id: "reports", label: "Reports & Analytics", to: "/app/client/reports", icon: "BarChart3", permission: "client.reports.export" },
+  { id: "notifications", label: "Notifications", to: "/app/client/notifications", icon: "Bell", permission: "client.notifications.manage" },
+  { id: "settings", label: "Account Settings", to: "/app/client/settings", icon: "Settings" },
+];

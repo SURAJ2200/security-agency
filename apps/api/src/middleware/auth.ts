@@ -4,17 +4,23 @@ import {
   DEFAULT_ROLE_PERMISSIONS,
   hasModulePermission,
   type AdminModule,
+  type EmployeeModuleKey,
   type ModulePermissionMap,
   type PermissionAction,
+  type RbacAction,
   type Role,
 } from "@sentricore/shared";
 import { db, hashToken, type DbUser } from "../db/index.js";
+import type { ClientContext } from "./client-scope.js";
+import { computeEffectiveAccess, hasEmployeePerm, type EffectiveAccess } from "../services/rbac.js";
 
 export type AppUser = Omit<DbUser, "password_hash">;
 
 declare module "hono" {
   interface ContextVariableMap {
     user: AppUser;
+    clientCtx: ClientContext;
+    access: EffectiveAccess;
   }
 }
 
@@ -68,7 +74,10 @@ export async function requireAuth(c: Context, next: Next) {
   if (!token) return c.json({ error: "Unauthorized" }, 401);
   const user = loadUserByToken(token);
   if (!user) return c.json({ error: "Unauthorized" }, 401);
+  const access = computeEffectiveAccess(user.id);
+  if (!access) return c.json({ error: "Unauthorized" }, 401);
   c.set("user", user);
+  c.set("access", access);
   await next();
 }
 
@@ -86,14 +95,31 @@ export function requirePermission(module: AdminModule, action: PermissionAction 
   return async (c: Context, next: Next) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "Unauthorized" }, 401);
-    if (user.role === "super_admin") {
+    const access = c.get("access") ?? computeEffectiveAccess(user.id);
+    if (!access) return c.json({ error: "Unauthorized" }, 401);
+    if (access.isSuperAdmin) {
       await next();
       return;
     }
-    const roleRec = getRoleRecord(user.role);
-    if (!hasModulePermission(roleRec.permissions, module, action)) {
+    if (!hasModulePermission(access.adminPermissions, module, action)) {
       return c.json(
         { error: "Forbidden", message: `Missing ${module}:${action} permission` },
+        403,
+      );
+    }
+    await next();
+  };
+}
+
+export function requireEmployeePerm(moduleKey: EmployeeModuleKey, action: RbacAction = "view") {
+  return async (c: Context, next: Next) => {
+    const user = c.get("user");
+    if (!user) return c.json({ error: "Unauthorized" }, 401);
+    const access = c.get("access") ?? computeEffectiveAccess(user.id);
+    if (!access) return c.json({ error: "Unauthorized" }, 401);
+    if (!hasEmployeePerm(access, moduleKey, action)) {
+      return c.json(
+        { error: "Forbidden", message: `Missing employee module permission ${moduleKey}:${action}` },
         403,
       );
     }

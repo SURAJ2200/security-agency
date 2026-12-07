@@ -2,8 +2,11 @@ import {
   hasModulePermission,
   PORTAL_BY_ROLE,
   type AdminModule,
+  type DashboardWidgetKey,
+  type EmployeeModulePermissionMap,
   type ModulePermissionMap,
   type PermissionAction,
+  type PortalAccessType,
   type Role,
 } from "@sentricore/shared";
 import {
@@ -30,6 +33,10 @@ export type AuthUser = {
   locale: string;
   permissions?: ModulePermissionMap;
   scope?: string;
+  roles?: string[];
+  portalAccess?: PortalAccessType;
+  employeeModules?: EmployeeModulePermissionMap;
+  dashboardWidgets?: DashboardWidgetKey[];
 };
 
 type AuthContextValue = {
@@ -90,7 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const portalPath = useMemo(() => {
     if (!user) return "/login/client";
-    const portal = PORTAL_BY_ROLE[user.role];
+    const portal = user.portalAccess || PORTAL_BY_ROLE[user.role] || "employee";
     if (portal === "admin") return "/app/admin";
     if (portal === "client") return "/app/client";
     if (portal === "supervisor") return "/app/supervisor";

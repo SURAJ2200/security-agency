@@ -16,6 +16,9 @@ import { crmRoutes } from "./routes/crm.js";
 import { deploymentRoutes, rosterRoutes } from "./routes/deployments.js";
 import { deploymentRequestRoutes } from "./routes/deployment-requests.js";
 import { employeeRoutes } from "./routes/employees.js";
+import { employeePortalRoutes } from "./routes/employee-portal.js";
+import { rbacAdminRoutes } from "./routes/rbac-admin.js";
+import { ensureDefaultRbacRoles } from "./services/rbac.js";
 import { financeRoutes } from "./routes/finance.js";
 import { hrAdminRoutes } from "./routes/hr-admin.js";
 import { complianceAdminRoutes, inventoryAdminRoutes } from "./routes/inventory-compliance.js";
@@ -35,6 +38,7 @@ import { uploadRoutes } from "./routes/uploads.js";
 
 const seedResult = seedIfEmpty();
 seedStage1Foundation();
+ensureDefaultRbacRoles();
 
 export const app = new Hono().basePath("/api");
 
@@ -70,6 +74,7 @@ app.route("/leads", leadRoutes);
 app.route("/deployment-requests", deploymentRequestRoutes);
 app.route("/crm", crmRoutes);
 app.route("/clients", clientRoutes);
+app.route("/client", clientRoutes);
 app.route("/employees", employeeRoutes);
 app.route("/recruitment", recruitmentRoutes);
 app.route("/deployments", deploymentRoutes);
@@ -85,6 +90,8 @@ app.route("/operations/admin", operationsAdminRoutes);
 app.route("/supervisor", supervisorRoutes);
 app.route("/payroll", payrollRoutes);
 app.route("/finance", financeRoutes);
+app.route("/admin/rbac", rbacAdminRoutes);
+app.route("/employee", employeePortalRoutes);
 app.route("/admin", adminRoutes);
 app.route("/", organizationRoutes);
 app.route("/notifications", notificationRoutes);

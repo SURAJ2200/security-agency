@@ -1,0 +1,320 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import { db, id } from "../../db/index.js";
+import { assertSiteAllowed, requireClientPerm, resolveClientContext, siteFilterSql } from "../../middleware/client-scope.js";
+
+export const clientStage8Routes = new Hono();
+
+// ─── Module 01: Client Dashboard & Live Operations ───────────────────────────
+
+clientStage8Routes.get("/dashboard", (c) => {
+  const ctx = resolveClientContext(c);
+  if ("error" in ctx) return c.json({ error: ctx.error }, ctx.status);
+
+  const siteId = c.req.query("siteId");
+  if (siteId && siteId !== "all" && !assertSiteAllowed(ctx, siteId)) {
+    return c.json({ error: "Forbidden for this site" }, 403);
+  }
+  const effectiveSiteId = siteId && siteId !== "all" ? siteId : undefined;
+
+  const sFilter = siteFilterSql(ctx, "id");
+  const dFilter = siteFilterSql(ctx, "d.site_id");
+  const aFilter = siteFilterSql(ctx, "a.site_id");
+  const iFilter = siteFilterSql(ctx, "i.site_id");
+  const rrFilter = siteFilterSql(ctx, "rr.site_id");
+
+  const sExtra = effectiveSiteId ? " AND id = ?" : "";
+  const dExtra = effectiveSiteId ? " AND d.site_id = ?" : "";
+  const aExtra = effectiveSiteId ? " AND a.site_id = ?" : "";
+  const iExtra = effectiveSiteId ? " AND i.site_id = ?" : "";
+  const rrExtra = effectiveSiteId ? " AND rr.site_id = ?" : "";
+
+  const activeSites = (
+    db
+      .prepare(`SELECT COUNT(*) as c FROM client_sites WHERE client_id = ? AND status = 'active'${sFilter.clause}${sExtra}`)
+      .get(ctx.clientId, ...sFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
+  ).c;
+
+  const assigned = (
+    db
+      .prepare(`SELECT COUNT(*) as c FROM deployments d WHERE d.client_id = ? AND d.status = 'active'${dFilter.clause}${dExtra}`)
+      .get(ctx.clientId, ...dFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
+  ).c;
+
+  const today = new Date().toISOString().slice(0, 10);
+  const present = (
+    db
+      .prepare(
+        `SELECT COUNT(DISTINCT a.employee_id) as c FROM attendance a
+         JOIN client_sites s ON s.id = a.site_id
+         WHERE s.client_id = ? AND date(a.recorded_at) = ? AND a.type = 'check_in' AND a.validation_status = 'validated'${aFilter.clause}${aExtra}`,
+      )
+      .get(ctx.clientId, today, ...aFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
+  ).c;
+
+  const openIncidents = (
+    db
+      .prepare(
+        `SELECT COUNT(*) as c FROM incidents i
+         JOIN client_sites s ON s.id = i.site_id
+         WHERE s.client_id = ? AND COALESCE(i.client_visible, 1) = 1 AND i.status NOT IN ('resolved', 'closed')${iFilter.clause}${iExtra}`,
+      )
+      .get(ctx.clientId, ...iFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
+  ).c;
+
+  const pendingReplacements = (
+    db
+      .prepare(
+        `SELECT COUNT(*) as c FROM replacement_requests rr
+         JOIN client_sites s ON s.id = rr.site_id
+         WHERE s.client_id = ? AND rr.status = 'open'${rrFilter.clause}${rrExtra}`,
+      )
+      .get(ctx.clientId, ...rrFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
+  ).c;
+
+  const pendingQuotations =
+    ctx.role === "client_org_admin" || ctx.isAdminPreview
+      ? (
+          db
+            .prepare(
+              `SELECT COUNT(*) as c FROM quotations q
+               JOIN deployment_requests dr ON dr.id = q.deployment_request_id
+               WHERE dr.client_id = ? AND q.status = 'sent' AND q.approval_status = 'approved'`,
+            )
+            .get(ctx.clientId) as { c: number }
+        ).c
+      : 0;
+
+  let outstandingAmount = 0;
+  let unpaidInvoicesCount = 0;
+  if (ctx.role === "client_org_admin" || ctx.isAdminPreview) {
+    const invs = db
+      .prepare(
+        `SELECT i.id, i.amount, i.gst_amount, i.status,
+                COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_id = i.id), 0) as paid
+         FROM invoices i WHERE i.client_id = ? AND i.status != 'draft'`,
+      )
+      .all(ctx.clientId) as any[];
+    for (const inv of invs) {
+      const due = Math.max(0, Number(inv.amount || 0) + Number(inv.gst_amount || 0) - Number(inv.paid || 0));
+      if (due > 0) {
+        outstandingAmount += due;
+        unpaidInvoicesCount += 1;
+      }
+    }
+  }
+
+  const attendanceTrend = db
+    .prepare(
+      `SELECT date(a.recorded_at) as day, COUNT(DISTINCT a.employee_id) as present
+       FROM attendance a
+       JOIN client_sites s ON s.id = a.site_id
+       WHERE s.client_id = ? AND a.type = 'check_in' AND date(a.recorded_at) >= date('now', '-6 days')${aFilter.clause}${aExtra}
+       GROUP BY date(a.recorded_at)
+       ORDER BY day ASC`,
+    )
+    .all(ctx.clientId, ...aFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
+
+  const recentIncidents = db
+    .prepare(
+      `SELECT i.id, i.incident_code, i.category, i.severity, i.status, i.created_at, s.name as site_name
+       FROM incidents i
+       JOIN client_sites s ON s.id = i.site_id
+       WHERE s.client_id = ? AND COALESCE(i.client_visible, 1) = 1${iFilter.clause}${iExtra}
+       ORDER BY i.created_at DESC
+       LIMIT 5`,
+    )
+    .all(ctx.clientId, ...iFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
+
+  return c.json({
+    metrics: {
+      activeDeploymentLocations: activeSites,
+      totalAssignedPersonnel: assigned,
+      currentlyOnDuty: present,
+      absentEmployees: Math.max(assigned - present, 0),
+      attendancePercentage: assigned ? Math.round((present / assigned) * 100) : 0,
+      openIncidents,
+      pendingReplacements,
+      pendingQuotations,
+      unpaidInvoicesCount,
+      outstandingAmount,
+    },
+    attendanceTrend,
+    recentIncidents,
+  });
+});
+
+clientStage8Routes.get("/dashboard/live", requireClientPerm("client.operations.read"), (c) => {
+  const ctx = c.get("clientCtx");
+  const siteId = c.req.query("siteId");
+  if (siteId && siteId !== "all" && !assertSiteAllowed(ctx, siteId)) {
+    return c.json({ error: "Forbidden for this site" }, 403);
+  }
+  const effectiveSiteId = siteId && siteId !== "all" ? siteId : undefined;
+  const today = new Date().toISOString().slice(0, 10);
+
+  const shFilter = siteFilterSql(ctx, "sh.site_id");
+  const plFilter = siteFilterSql(ctx, "pc.site_id");
+  const iFilter = siteFilterSql(ctx, "i.site_id");
+
+  const activeShifts = db
+    .prepare(
+      `SELECT sh.id, sh.shift_date, sh.start_time, sh.end_time, sh.status, sh.uncovered,
+              s.name as site_name, e.full_name as employee_name, e.employee_code
+       FROM shifts sh
+       JOIN client_sites s ON s.id = sh.site_id
+       LEFT JOIN employees e ON e.id = sh.employee_id
+       WHERE s.client_id = ? AND sh.shift_date = ? AND sh.status != 'draft'${shFilter.clause}${effectiveSiteId ? " AND sh.site_id = ?" : ""}
+       ORDER BY sh.start_time ASC`,
+    )
+    .all(ctx.clientId, today, ...shFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
+
+  const recentPatrols = db
+    .prepare(
+      `SELECT pl.id, pl.scanned_at, pc.name as checkpoint_name, s.name as site_name, e.full_name as employee_name
+       FROM patrol_logs pl
+       JOIN patrol_checkpoints pc ON pc.id = pl.checkpoint_id
+       JOIN client_sites s ON s.id = pc.site_id
+       JOIN employees e ON e.id = pl.employee_id
+       WHERE s.client_id = ?${plFilter.clause}${effectiveSiteId ? " AND pc.site_id = ?" : ""}
+       ORDER BY pl.scanned_at DESC
+       LIMIT 20`,
+    )
+    .all(ctx.clientId, ...plFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
+
+  const activeIncidents = db
+    .prepare(
+      `SELECT i.id, i.incident_code, i.category, i.severity, i.status, i.is_emergency, i.created_at, s.name as site_name
+       FROM incidents i
+       JOIN client_sites s ON s.id = i.site_id
+       WHERE s.client_id = ? AND COALESCE(i.client_visible, 1) = 1 AND i.status NOT IN ('resolved', 'closed')${iFilter.clause}${effectiveSiteId ? " AND i.site_id = ?" : ""}
+       ORDER BY i.is_emergency DESC, i.created_at DESC`,
+    )
+    .all(ctx.clientId, ...iFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
+
+  return c.json({ activeShifts, recentPatrols, activeIncidents });
+});
+
+// ─── Module 18: Reports & Analytics ──────────────────────────────────────────
+
+clientStage8Routes.get("/reports", requireClientPerm("client.reports.export"), (c) => {
+  const ctx = c.get("clientCtx");
+  const type = c.req.query("type") || "attendance";
+  const siteId = c.req.query("siteId");
+  if (siteId && siteId !== "all" && !assertSiteAllowed(ctx, siteId)) {
+    return c.json({ error: "Forbidden for this site" }, 403);
+  }
+  const effectiveSiteId = siteId && siteId !== "all" ? siteId : undefined;
+
+  let rows: any[] = [];
+  if (type === "attendance") {
+    const f = siteFilterSql(ctx, "a.site_id");
+    rows = db
+      .prepare(
+        `SELECT date(a.recorded_at) as date, s.name as site_name, e.employee_code, e.full_name, a.type, a.validation_status, a.late_minutes
+         FROM attendance a
+         JOIN client_sites s ON s.id = a.site_id
+         JOIN employees e ON e.id = a.employee_id
+         WHERE s.client_id = ?${f.clause}${effectiveSiteId ? " AND a.site_id = ?" : ""}
+         ORDER BY a.recorded_at DESC LIMIT 200`,
+      )
+      .all(ctx.clientId, ...f.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
+  } else if (type === "workforce") {
+    const f = siteFilterSql(ctx, "d.site_id");
+    rows = db
+      .prepare(
+        `SELECT e.employee_code, e.full_name, e.designation, e.training_status, e.verification_status, s.name as site_name, d.shift_start, d.shift_end
+         FROM deployments d
+         JOIN employees e ON e.id = d.employee_id
+         JOIN client_sites s ON s.id = d.site_id
+         WHERE d.client_id = ? AND d.status = 'active'${f.clause}${effectiveSiteId ? " AND d.site_id = ?" : ""}`,
+      )
+      .all(ctx.clientId, ...f.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
+  } else if (type === "operations") {
+    const f = siteFilterSql(ctx, "i.site_id");
+    rows = db
+      .prepare(
+        `SELECT i.incident_code, s.name as site_name, i.category, i.severity, i.status, i.created_at
+         FROM incidents i
+         JOIN client_sites s ON s.id = i.site_id
+         WHERE s.client_id = ? AND COALESCE(i.client_visible, 1) = 1${f.clause}${effectiveSiteId ? " AND i.site_id = ?" : ""}
+         ORDER BY i.created_at DESC LIMIT 200`,
+      )
+      .all(ctx.clientId, ...f.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
+  } else if (type === "financials") {
+    if (ctx.role !== "client_org_admin" && !ctx.isAdminPreview) {
+      return c.json({ error: "Financial reports require Client Org Admin permission" }, 403);
+    }
+    rows = db
+      .prepare(
+        `SELECT invoice_code, period_month, amount, gst_amount, status, due_date
+         FROM invoices WHERE client_id = ? AND status != 'draft' ORDER BY created_at DESC`,
+      )
+      .all(ctx.clientId);
+  }
+
+  const exportHistory = db
+    .prepare(
+      `SELECT id, report_name, format, status, created_at
+       FROM export_history
+       WHERE client_id = ?
+       ORDER BY created_at DESC
+       LIMIT 30`,
+    )
+    .all(ctx.clientId);
+
+  return c.json({ type, rows, exportHistory });
+});
+
+const exportSchema = z.object({
+  reportName: z.string().min(2).max(120),
+  format: z.enum(["csv", "pdf"]).default("csv"),
+  filters: z.record(z.any()).optional(),
+});
+
+clientStage8Routes.post("/reports/export", requireClientPerm("client.reports.export"), async (c) => {
+  const ctx = c.get("clientCtx");
+  const actor = c.get("user");
+  const parsed = exportSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+
+  const expId = id("exp_");
+  db.prepare(
+    `INSERT INTO export_history (id, report_name, requested_by, format, status, client_id, filters_json)
+     VALUES (?, ?, ?, ?, 'completed', ?, ?)`,
+  ).run(expId, parsed.data.reportName, actor.id, parsed.data.format, ctx.clientId, JSON.stringify(parsed.data.filters || {}));
+
+  return c.json({ id: expId, status: "completed" }, 201);
+});
+
+// ─── Global Client Search ────────────────────────────────────────────────────
+
+clientStage8Routes.get("/search", (c) => {
+  const ctx = resolveClientContext(c);
+  if ("error" in ctx) return c.json({ error: ctx.error }, ctx.status);
+  const q = (c.req.query("q") || "").trim();
+  if (q.length < 2) return c.json({ results: [] });
+
+  const like = `%${q}%`;
+  const sFilter = siteFilterSql(ctx, "id");
+  const sites = (
+    db
+      .prepare(`SELECT id, name as title, city as subtitle FROM client_sites WHERE client_id = ? AND name LIKE ?${sFilter.clause} LIMIT 5`)
+      .all(ctx.clientId, like, ...sFilter.params) as any[]
+  ).map((r) => ({ ...r, type: "site", href: `/app/client/sites/${r.id}` }));
+
+  const dFilter = siteFilterSql(ctx, "d.site_id");
+  const personnel = (
+    db
+      .prepare(
+        `SELECT DISTINCT e.id, e.full_name as title, e.employee_code as subtitle
+         FROM deployments d
+         JOIN employees e ON e.id = d.employee_id
+         WHERE d.client_id = ? AND (e.full_name LIKE ? OR e.employee_code LIKE ?)${dFilter.clause}
+         LIMIT 5`,
+      )
+      .all(ctx.clientId, like, like, ...dFilter.params) as any[]
+  ).map((r) => ({ ...r, type: "workforce", href: `/app/client/workforce` }));
+
+  return c.json({ results: [...sites, ...personnel] });
+});

@@ -10,15 +10,21 @@ import { randomBytes } from "node:crypto";
 import { db, hashPassword, hashToken, id, nowIso, verifyPassword, type DbUser } from "../db/index.js";
 import { getBearer, getRoleRecord, loadUserByToken, requireAuth } from "../middleware/auth.js";
 import { audit, auditExtended, recordSecurityEvent } from "../services/audit.js";
+import { computeEffectiveAccess } from "../services/rbac.js";
 
 export const authRoutes = new Hono();
 
 function attachPermissions(user: Omit<DbUser, "password_hash">) {
   const roleRec = getRoleRecord(user.role);
+  const access = computeEffectiveAccess(user.id);
   return {
     ...user,
-    permissions: roleRec.permissions,
+    permissions: access?.adminPermissions ?? roleRec.permissions,
     scope: roleRec.scope,
+    roles: access?.roles ?? [user.role],
+    portalAccess: access?.portalAccess ?? "employee",
+    employeeModules: access?.employeeModules ?? {},
+    dashboardWidgets: access?.dashboardWidgets ?? [],
   };
 }
 
@@ -26,7 +32,7 @@ authRoutes.post("/login", async (c) => {
   const body = loginSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  const email = body.data.email.toLowerCase();
+  const email = body.data.email.trim().toLowerCase();
   const user = db
     .prepare(`SELECT * FROM users WHERE email = ?`)
     .get(email) as (DbUser & { failed_login_attempts?: number; locked_until?: string | null }) | undefined;

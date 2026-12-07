@@ -65,22 +65,121 @@ export const incidentSchema = z.object({
   isEmergency: z.boolean().default(false),
 });
 
+export const quotationLineItemSchema = z.object({
+  id: z.string().optional(),
+  category: z.enum(["guard", "supervisor", "service"]).default("service"),
+  designation: z.string().max(120).optional().default(""),
+  description: z.string().min(1).max(500),
+  quantity: z.number().positive(),
+  unitPrice: z.number().nonnegative(),
+  billingUnit: z.string().max(60).optional().default("Per Month"),
+  isManpowerLocked: z.boolean().optional().default(false),
+});
+
+export type QuotationLineItem = z.infer<typeof quotationLineItemSchema>;
+
 export const quotationSchema = z.object({
   deploymentRequestId: z.string().min(1),
-  amount: z.number().positive(),
+  mode: z.enum(["draft", "finalize"]).default("finalize"),
+  leadId: z.string().optional().nullable(),
+  siteSurveyId: z.string().optional().nullable(),
+  salesExecutiveId: z.string().optional().nullable(),
+  quotationDate: z.string().optional(),
+  validUntil: z.string().min(1),
+  serviceTitle: z.string().max(200).optional().default("Manned Guarding & Security Services"),
+  serviceStartDate: z.string().optional(),
+  contractMonths: z.number().int().min(1).max(120).default(12),
+  billingCycle: z.enum(["monthly", "quarterly", "annual", "one_time"]).default("monthly"),
+  discountType: z.enum(["fixed", "percent"]).default("fixed"),
+  discountValue: z.number().min(0).default(0),
+  taxTreatment: z.enum(["gst_18", "igst_18", "gst_5", "exempt"]).default("gst_18"),
+  amount: z.number().nonnegative().optional(),
   currency: z.string().default("INR"),
-  validUntil: z.string(),
-  notes: z.string().max(4000).optional(),
-  lineItems: z
-    .array(
-      z.object({
-        description: z.string(),
-        quantity: z.number().positive(),
-        unitPrice: z.number().nonnegative(),
-      }),
-    )
-    .min(1),
+  paymentTerms: z.string().max(2000).optional().nullable(),
+  serviceTerms: z.string().max(4000).optional().nullable(),
+  notes: z.string().max(4000).optional().nullable(),
+  internalRemarks: z.string().max(2000).optional().nullable(),
+  manpowerOverrideReason: z.string().max(1000).optional().nullable(),
+  lineItems: z.array(quotationLineItemSchema).min(1),
 });
+
+export function calculateQuotationTotals(input: {
+  lineItems: Array<{ quantity: number; unitPrice: number }>;
+  discountType?: "fixed" | "percent";
+  discountValue?: number;
+  taxTreatment?: "gst_18" | "igst_18" | "gst_5" | "exempt";
+  contractMonths?: number;
+  billingCycle?: "monthly" | "quarterly" | "annual" | "one_time";
+}) {
+  const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+  const subtotal = round2(
+    input.lineItems.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unitPrice || 0), 0),
+  );
+  const discountType = input.discountType || "fixed";
+  const rawDiscount = Math.max(0, Number(input.discountValue || 0));
+  const discountAmount =
+    discountType === "percent"
+      ? round2((subtotal * Math.min(rawDiscount, 100)) / 100)
+      : round2(Math.min(rawDiscount, subtotal));
+  const taxableAmount = round2(Math.max(0, subtotal - discountAmount));
+  const taxTreatment = input.taxTreatment || "gst_18";
+  const taxRate = taxTreatment === "exempt" ? 0 : taxTreatment === "gst_5" ? 5 : 18;
+  const taxAmount = round2((taxableAmount * taxRate) / 100);
+  const monthlyTotal = round2(taxableAmount + taxAmount);
+  const months = Math.max(1, Number(input.contractMonths || 12));
+  const contractTotal = input.billingCycle === "one_time" ? monthlyTotal : round2(monthlyTotal * months);
+  return {
+    subtotal,
+    discountAmount,
+    taxableAmount,
+    taxRate,
+    taxAmount,
+    monthlyTotal,
+    contractTotal,
+  };
+}
+
+export const contractSchema = z
+  .object({
+    quotationId: z.string().min(1),
+    mode: z.enum(["draft", "submit_for_approval"]).default("submit_for_approval"),
+    contractTitle: z.string().min(3).max(200),
+    contractType: z.string().min(2).max(120).default("Security Services Agreement"),
+    contractDate: z.string().min(1),
+    startDate: z.string().min(1),
+    endDate: z.string().min(1),
+    contractMonths: z.number().int().min(1).max(120),
+    serviceType: z.string().min(2).max(160).default("Manned Guarding & Security Services"),
+    billingCycle: z.enum(["monthly", "quarterly", "annual", "one_time"]).default("monthly"),
+    noticePeriodDays: z.number().int().min(0).max(365).default(30),
+    renewalTerms: z.string().max(2000).optional().nullable(),
+    paymentTerms: z.string().min(2).max(2000),
+    paymentDueDays: z.number().int().min(0).max(180).default(15),
+    billingFrequency: z.string().max(60).default("monthly"),
+    scopeOfServices: z.string().min(3).max(4000),
+    dutyHours: z.string().max(1000).optional().nullable(),
+    attendanceRequirements: z.string().max(1000).optional().nullable(),
+    replacementPolicy: z.string().max(2000).optional().nullable(),
+    clientResponsibilities: z.string().max(2000).optional().nullable(),
+    agencyResponsibilities: z.string().max(2000).optional().nullable(),
+    slaRequirements: z.string().max(2000).optional().nullable(),
+    terminationConditions: z.string().max(2000).optional().nullable(),
+    renewalConditions: z.string().max(2000).optional().nullable(),
+    additionalTerms: z.string().max(4000).optional().nullable(),
+    internalRemarks: z.string().max(2000).optional().nullable(),
+    customerRepName: z.string().max(160).optional().nullable(),
+    customerRepDesignation: z.string().max(160).optional().nullable(),
+    companyRepName: z.string().max(160).optional().nullable(),
+    companyRepDesignation: z.string().max(160).optional().nullable(),
+    supportingDocument: z.string().max(500000).optional().nullable(),
+    signedDocument: z.string().max(500000).optional().nullable(),
+    customerSignedAt: z.string().optional().nullable(),
+    companySignedAt: z.string().optional().nullable(),
+  })
+  .refine((d) => d.endDate >= d.startDate, {
+    message: "Contract end date must be on or after start date",
+    path: ["endDate"],
+  });
 
 export const roleSchema = z.enum(ROLE_LIST);
 

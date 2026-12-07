@@ -8,18 +8,21 @@ import { notify, notifyRole } from "../services/notifications.js";
 
 export const leadRoutes = new Hono();
 
-const LEAD_TRANSITIONS: Record<string, string[]> = {
-  new: ["assigned", "contacted", "qualified", "lost"],
-  assigned: ["contacted", "qualified", "follow_up", "lost"],
-  contacted: ["qualified", "quotation_sent", "follow_up", "lost"],
-  qualified: ["quotation_sent", "negotiation", "follow_up", "won", "lost"],
-  proposal: ["negotiation", "follow_up", "won", "lost"],
-  quotation_sent: ["negotiation", "follow_up", "won", "lost"],
-  negotiation: ["quotation_sent", "follow_up", "won", "lost"],
-  follow_up: ["contacted", "qualified", "quotation_sent", "negotiation", "won", "lost"],
-  won: [],
-  lost: ["assigned", "contacted", "follow_up"],
-};
+const LEAD_STATUSES = [
+  "new",
+  "assigned",
+  "contacted",
+  "qualified",
+  "survey_scheduled",
+  "survey_completed",
+  "proposal",
+  "quotation_sent",
+  "negotiation",
+  "follow_up",
+  "on_hold",
+  "won",
+  "lost",
+] as const;
 
 const adminLeadSchema = z.object({
   name: z.string().min(2),
@@ -209,9 +212,8 @@ leadRoutes.post("/:id/status", requireAuth, requirePermission("crm", "edit"), as
   if (!lead) return c.json({ error: "Lead not found" }, 404);
 
   const nextStatus = body.status || "";
-  const allowed = LEAD_TRANSITIONS[lead.status] ?? [];
-  if (!allowed.includes(nextStatus)) {
-    return c.json({ error: `Invalid lead transition from ${lead.status} to ${nextStatus}` }, 400);
+  if (!LEAD_STATUSES.includes(nextStatus as (typeof LEAD_STATUSES)[number])) {
+    return c.json({ error: `Invalid lead status: ${nextStatus}` }, 400);
   }
   if (nextStatus === "lost" && !body.lostReason?.trim()) {
     return c.json({ error: "Lost reason is required when marking a lead as lost" }, 400);
@@ -370,14 +372,26 @@ leadRoutes.get(
 leadRoutes.get("/followups", requireAuth, requirePermission("crm", "view"), (c) => {
   const rows = db
     .prepare(
-      `SELECT f.*, l.name as lead_name, l.organization as lead_org, u.full_name as assigned_name
+      `SELECT f.*, l.lead_code, l.name as lead_name, l.organization as lead_org,
+              l.phone as lead_phone, l.email as lead_email,
+              u.full_name as assigned_name, cb.full_name as completed_by_name
        FROM lead_followups f
        LEFT JOIN leads l ON l.id = f.lead_id
        LEFT JOIN users u ON u.id = f.assigned_to
+       LEFT JOIN users cb ON cb.id = f.completed_by
        ORDER BY f.scheduled_at ASC`,
     )
     .all();
   return c.json({ followups: rows });
+});
+
+const followupDetailsSchema = z.object({
+  conversationNotes: z.string().max(4000).optional().nullable(),
+  outcome: z.string().max(1000).optional().nullable(),
+  nextAction: z.string().max(1000).optional().nullable(),
+  interactionAt: z.string().max(100).optional().nullable(),
+  callDurationMinutes: z.number().int().min(0).max(1440).optional().nullable(),
+  mode: z.enum(["save_details", "save_and_complete"]),
 });
 
 leadRoutes.post("/followups", requireAuth, requirePermission("crm", "create"), async (c) => {
@@ -385,12 +399,23 @@ leadRoutes.post("/followups", requireAuth, requirePermission("crm", "create"), a
   const body = (await c.req.json().catch(() => ({}))) as {
     leadId?: string;
     deploymentRequestId?: string;
+    assignedTo?: string;
     followupType?: string;
     scheduledAt?: string;
     priority?: string;
     notes?: string;
   };
   if (!body.scheduledAt) return c.json({ error: "scheduledAt is required" }, 400);
+
+  let assignedTo = body.assignedTo?.trim() || "";
+  if (!assignedTo && body.leadId) {
+    const lead = db.prepare(`SELECT assigned_to FROM leads WHERE id = ?`).get(body.leadId) as
+      | { assigned_to: string | null }
+      | undefined;
+    assignedTo = lead?.assigned_to || "";
+  }
+  if (!assignedTo) assignedTo = actor.id;
+
   const fId = id("fu_");
   db.prepare(
     `INSERT INTO lead_followups (id, lead_id, deployment_request_id, assigned_to, followup_type, scheduled_at, priority, notes, status)
@@ -399,21 +424,108 @@ leadRoutes.post("/followups", requireAuth, requirePermission("crm", "create"), a
     fId,
     body.leadId ?? null,
     body.deploymentRequestId ?? null,
-    actor.id,
+    assignedTo,
     body.followupType || "call",
     body.scheduledAt,
     body.priority || "medium",
     body.notes ?? null,
   );
+  if (body.leadId) {
+    db.prepare(`UPDATE leads SET next_follow_up = ?, updated_at = ? WHERE id = ?`).run(
+      body.scheduledAt,
+      nowIso(),
+      body.leadId,
+    );
+  }
   return c.json({ id: fId }, 201);
 });
 
-leadRoutes.post("/followups/:id/complete", requireAuth, requirePermission("crm", "edit"), async (c) => {
-  const { outcome } = (await c.req.json().catch(() => ({}))) as { outcome?: string };
-  db.prepare(`UPDATE lead_followups SET status = 'completed', outcome = ?, completed_at = ? WHERE id = ?`).run(
-    outcome ?? "Completed",
-    nowIso(),
-    c.req.param("id"),
+leadRoutes.patch("/followups/:id", requireAuth, requirePermission("crm", "edit"), async (c) => {
+  const actor = c.get("user");
+  const followupId = c.req.param("id");
+  const existing = db.prepare(`SELECT * FROM lead_followups WHERE id = ?`).get(followupId) as
+    | { id: string; lead_id: string | null; status: string }
+    | undefined;
+  if (!existing) return c.json({ error: "Follow-up not found" }, 404);
+  if (existing.status === "completed") {
+    return c.json({ error: "Completed follow-up cannot be modified" }, 400);
+  }
+
+  const parsed = followupDetailsSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+  const d = parsed.data;
+
+  const conversationNotes = d.conversationNotes?.trim() || null;
+  const outcome = d.outcome?.trim() || null;
+  const nextAction = d.nextAction?.trim() || null;
+  const interactionAt = d.interactionAt?.trim() || null;
+  const callDurationMinutes = d.callDurationMinutes ?? null;
+
+  if (d.mode === "save_and_complete") {
+    if (!conversationNotes || !outcome || !nextAction) {
+      return c.json(
+        { error: "Conversation notes, customer response/outcome, and next action are required to complete a follow-up." },
+        400,
+      );
+    }
+  }
+
+  const nextStatus = d.mode === "save_and_complete" ? "completed" : "in_progress";
+  const now = nowIso();
+  const completedBy = d.mode === "save_and_complete" ? actor.id : null;
+  const completedAt = d.mode === "save_and_complete" ? now : null;
+
+  db.prepare(
+    `UPDATE lead_followups
+     SET conversation_notes = ?,
+         outcome = ?,
+         next_action = ?,
+         interaction_at = ?,
+         call_duration_minutes = ?,
+         status = ?,
+         completed_by = COALESCE(?, completed_by),
+         completed_at = COALESCE(?, completed_at),
+         updated_at = ?
+     WHERE id = ?`,
+  ).run(
+    conversationNotes,
+    outcome,
+    nextAction,
+    interactionAt,
+    callDurationMinutes,
+    nextStatus,
+    completedBy,
+    completedAt,
+    now,
+    followupId,
   );
+
+  auditExtended({
+    actorUserId: actor.id,
+    action: d.mode === "save_and_complete" ? "followup_completed" : "followup_updated",
+    entityType: "lead_followup",
+    entityId: followupId,
+    organizationId: actor.organization_id,
+    previousValue: { status: existing.status },
+    newValue: {
+      leadId: existing.lead_id,
+      status: nextStatus,
+      outcome,
+      nextAction,
+      interactionAt,
+      callDurationMinutes,
+    },
+  });
+
+  return c.json({ ok: true, status: nextStatus });
+});
+
+leadRoutes.post("/followups/:id/complete", requireAuth, requirePermission("crm", "edit"), async (c) => {
+  const actor = c.get("user");
+  const { outcome } = (await c.req.json().catch(() => ({}))) as { outcome?: string };
+  const now = nowIso();
+  db.prepare(
+    `UPDATE lead_followups SET status = 'completed', outcome = ?, completed_by = ?, completed_at = ?, updated_at = ? WHERE id = ?`,
+  ).run(outcome ?? "Completed", actor.id, now, now, c.req.param("id"));
   return c.json({ ok: true });
 });
