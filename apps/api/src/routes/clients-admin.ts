@@ -506,8 +506,12 @@ clientAdminRoutes.post("/contracts/:id/sign", requirePermission("clients", "edit
   const contractId = c.req.param("id");
   const existing = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
   if (!existing) return c.json({ error: "Contract not found" }, 404);
-  if (!["approved", "sent_for_signature", "signed"].includes(existing.status)) {
-    return c.json({ error: "Contract must be approved before recording signatures" }, 400);
+  if (existing.status !== "sent_for_signature" || existing.approval_status !== "approved") {
+    return c.json({ error: "Contract must be approved and issued before signing" }, 400);
+  }
+
+  if (!existing.customer_signed_at || !existing.signed_document) {
+    return c.json({ error: "Awaiting customer signed agreement" }, 409);
   }
 
   const body = (await c.req.json().catch(() => ({}))) as {
@@ -520,7 +524,7 @@ clientAdminRoutes.post("/contracts/:id/sign", requirePermission("clients", "edit
     signedDocument?: string | null;
   };
 
-  const customerSignedAt = body.customerSignedAt?.trim() || existing.customer_signed_at || null;
+  const customerSignedAt = existing.customer_signed_at;
   const companySignedAt = body.companySignedAt?.trim() || existing.company_signed_at || null;
   const bothSigned = Boolean(customerSignedAt && companySignedAt);
   const signingStatus = bothSigned ? "signed" : customerSignedAt || companySignedAt ? "partially_signed" : existing.signing_status;
@@ -551,8 +555,8 @@ clientAdminRoutes.post("/contracts/:id/sign", requirePermission("clients", "edit
        updated_at = ?
      WHERE id = ?`,
   ).run(
-    body.customerRepName?.trim() || null,
-    body.customerRepDesignation?.trim() || null,
+    existing.customer_rep_name || null,
+    existing.customer_rep_designation || null,
     body.companyRepName?.trim() || null,
     body.companyRepDesignation?.trim() || null,
     customerSignedAt,
@@ -586,7 +590,13 @@ clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "
   if (ctr.approval_status !== "approved") {
     return c.json({ error: "Contract must be approved before activation" }, 400);
   }
-  if (ctr.signing_status !== "signed" && ctr.status !== "signed") {
+  if (
+    ctr.signing_status !== "signed" ||
+    ctr.status !== "signed" ||
+    !ctr.customer_signed_at ||
+    !ctr.company_signed_at ||
+    !ctr.signed_document
+  ) {
     return c.json({ error: "Contract must be signed by both parties before activation" }, 400);
   }
   if (ctr.status === "active") {

@@ -727,7 +727,12 @@ export function ContractsPage() {
                 <Send className="mr-1 h-3 w-3" /> Send for Sign
               </Button>
             )}
-            {c.status === "sent_for_signature" && can("clients", "edit") && (
+            {c.status === "sent_for_signature" && !c.customer_signed_at && (
+              <span className="text-xs text-amber-600">
+                Awaiting Customer Signature
+              </span>
+            )}
+            {c.status === "sent_for_signature" && c.customer_signed_at && c.signed_document && can("clients", "edit") && (
               <Button
                 size="sm"
                 variant="outline"
@@ -739,13 +744,13 @@ export function ContractsPage() {
                     customerRepDesignation: c.customer_rep_designation || "",
                     companyRepName: c.company_rep_name || "",
                     companyRepDesignation: c.company_rep_designation || "Authorized Signatory",
-                    customerSignedAt: c.customer_signed_at || new Date().toISOString().slice(0, 10),
-                    companySignedAt: c.company_signed_at || new Date().toISOString().slice(0, 10),
+                    customerSignedAt: c.customer_signed_at || "",
+                    companySignedAt: c.company_signed_at || "",
                     signedDocument: c.signed_document || null,
                   });
                 }}
               >
-                <Upload className="mr-1 h-3 w-3" /> Record Sign
+                <Upload className="mr-1 h-3 w-3" /> Record Company Signature
               </Button>
             )}
             {c.status === "signed" && can("clients", "approve") && (
