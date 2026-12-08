@@ -1860,9 +1860,9 @@ export function QuotationsPage() {
       cell: ({ row }) => {
         const q = row.original;
         const canCreateContract = q.status === "accepted" && q.approval_status === "approved" && !q.existing_contract_id;
-        const canApprove = q.status !== "draft" && q.status !== "superseded" && q.approval_status !== "approved" && can("crm", "approve");
-        const canSend = (q.status === "draft" || q.status === "revised") && can("crm", "edit");
-        const canRespond = ["sent", "negotiation", "revised"].includes(q.status) && can("crm", "edit");
+        const canApprove = ["draft", "revised", "sent"].includes(q.status) && q.approval_status !== "approved" && can("crm", "approve");
+        const canSend = (q.status === "draft" || q.status === "revised") && q.approval_status === "approved" && can("crm", "edit");
+        const canRespond = ["sent", "negotiation"].includes(q.status) && q.approval_status === "approved" && can("crm", "edit");
         const canRevise = ["sent", "negotiation", "rejected", "expired"].includes(q.status) && can("crm", "create");
         const canEditDraft = q.status === "draft" && can("crm", "edit");
         const menuOpen = openMenuQuoteId === q.id;
@@ -2432,7 +2432,7 @@ export function QuotationsPage() {
 
                 <div className="mt-5 flex flex-col gap-2 border-t border-slate-200 pt-4">
                   <Button type="button" onClick={() => validateAndSubmit("finalize")} disabled={saveQuoteMutation.isPending}>
-                    {saveQuoteMutation.isPending ? "Saving..." : formMode === "revise" ? "Create Revision" : "Create / Finalize Quotation"}
+                    {saveQuoteMutation.isPending ? "Saving..." : formMode === "revise" ? "Create Revision" : "Save for Approval"}
                   </Button>
                   <Button
                     type="button"

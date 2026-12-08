@@ -606,7 +606,7 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
   const contracts = effectiveDrId
     ? ((await db
         .prepare(
-          `SELECT id, contract_code, title, status, start_date, end_date, created_at
+          `SELECT id, contract_code, contract_title as title, status, start_date, end_date, created_at
            FROM contracts
            WHERE deployment_request_id = ?
            ORDER BY created_at DESC`,
@@ -617,7 +617,7 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
   const deployments = effectiveDrId
     ? ((await db
         .prepare(
-          `SELECT d.id, d.deployment_code, d.status, d.start_date, cs.name as site_name
+          `SELECT d.id, d.id as deployment_code, d.status, d.start_date, cs.name as site_name
            FROM deployments d
            LEFT JOIN client_sites cs ON cs.id = d.site_id
            WHERE (

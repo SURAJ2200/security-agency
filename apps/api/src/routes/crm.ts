@@ -174,7 +174,7 @@ crmRoutes.post(
     const quoteId = id("qt_");
     const quoteCode = `QT-${id("").slice(0, 6).toUpperCase()}`;
     const now = nowIso();
-    const status = d.mode === "draft" ? "draft" : "sent";
+    const status = "draft" as string;
     const normalizedItems = d.lineItems.map((li) => ({
       ...li,
       amount: Math.round((li.quantity * li.unitPrice + Number.EPSILON) * 100) / 100,
@@ -317,7 +317,7 @@ crmRoutes.patch(
     }
 
     const now = nowIso();
-    const nextStatus = d.mode === "finalize" ? "sent" : "draft";
+    const nextStatus = "draft" as string;
     const normalizedItems = d.lineItems.map((li) => ({
       ...li,
       amount: Math.round((li.quantity * li.unitPrice + Number.EPSILON) * 100) / 100,
@@ -332,7 +332,10 @@ crmRoutes.patch(
          monthly_total = ?, contract_total = ?, amount = ?,
          valid_until = ?, payment_terms = ?, service_terms = ?, notes = ?,
          internal_remarks = ?, manpower_override_reason = ?, line_items = ?,
-         status = ?, updated_at = ?
+         status = ?, updated_at = ?,
+         approval_status = 'pending',
+         approved_by = NULL,
+         approved_at = NULL
        WHERE id = ?`,
     ).run(
       d.quotationDate || existing.quotation_date,
@@ -386,9 +389,15 @@ crmRoutes.post(
   async (c) => {
     const quoteId = c.req.param("id");
     const quote = await db.prepare(`SELECT * FROM quotations WHERE id = ?`).get(quoteId) as
-      | { id: string; deployment_request_id: string; quote_code: string; status: string }
+      | { id: string; deployment_request_id: string; quote_code: string; status: string; approval_status: string }
       | undefined;
     if (!quote) return c.json({ error: "Quotation not found" }, 404);
+    if (quote.approval_status !== "approved") {
+      return c.json({
+        error: "Quotation must be approved before sending"
+      }, 400);
+    }
+
     if (!["draft", "revised"].includes(quote.status)) {
       return c.json({ error: "Only draft or revised quotations can be sent" }, 400);
     }
@@ -1439,7 +1448,7 @@ crmRoutes.post(
       ...li,
       amount: Math.round((li.quantity * li.unitPrice + Number.EPSILON) * 100) / 100,
     }));
-    const nextStatus = body.mode === "draft" ? "draft" : "revised";
+    const nextStatus = "draft";
 
     await db.transaction(async () => {
       await db.prepare(
