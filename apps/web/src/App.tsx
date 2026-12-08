@@ -168,41 +168,41 @@ import {
 import {
   ClientOrganizationPage,
   ClientSettingsPage,
-} from "@/pages/client/ClientStage1Pages";
+} from "@/pages/client/ClientFoundationPages";
 import {
   ClientContractsPage,
   ClientDeploymentRequestsPage,
   ClientQuotationsPage,
   ClientSiteDetailPage,
   ClientSitesPage as ClientPortalSitesPage,
-} from "@/pages/client/ClientStage2Pages";
+} from "@/pages/client/ClientCommercialPages";
 import {
   ClientDeploymentsPage,
   ClientRostersPage,
   ClientWorkforcePage,
-} from "@/pages/client/ClientStage3Pages";
+} from "@/pages/client/ClientWorkforcePages";
 import {
   ClientAttendancePage,
   ClientReplacementsPage,
   ClientServiceRequestsPage,
-} from "@/pages/client/ClientStage4Pages";
+} from "@/pages/client/ClientAttendanceServicesPages";
 import {
   ClientIncidentsPage,
   ClientOperationsPage,
-} from "@/pages/client/ClientStage5Pages";
+} from "@/pages/client/ClientOperationsIncidentsPages";
 import {
   ClientBillingPage,
   ClientDocumentsPage,
-} from "@/pages/client/ClientStage6Pages";
+} from "@/pages/client/ClientBillingDocumentsPages";
 import {
   ClientNotificationsPage,
   ClientSupportPage,
-} from "@/pages/client/ClientStage7Pages";
+} from "@/pages/client/ClientSupportNotificationsPages";
 import {
   ClientDashboardPage,
   ClientLiveOperationsPage,
   ClientReportsPage,
-} from "@/pages/client/ClientStage8Pages";
+} from "@/pages/client/ClientDashboardReportsPages";
 import {
   DynamicEmployeeDashboard,
   DynamicEmployeeModulePage,
@@ -485,14 +485,14 @@ export default function App() {
           <Route path="profile" element={<AdminProfilePage />} />
           <Route path="unauthorized" element={<AdminUnauthorizedPage />} />
 
-          {/* Stage 1: Organization */}
+          {/* Organization */}
           <Route path="organization" element={<CompanyProfilePage />} />
           <Route path="organization/branches" element={<BranchesPage />} />
           <Route path="organization/branches/:id" element={<BranchDetailPage />} />
           <Route path="organization/departments" element={<DepartmentsPage />} />
           <Route path="organization/designations" element={<DesignationsPage />} />
 
-          {/* Stage 1: System Administration */}
+          {/* System Administration */}
           <Route path="settings" element={<SystemSettingsPage />} />
           <Route path="settings/users" element={<AdminUsersPage />} />
           <Route path="settings/roles" element={<AccessManagementPage />} />
@@ -502,7 +502,7 @@ export default function App() {
           <Route path="settings/security" element={<SecurityPage />} />
           <Route path="settings/backup" element={<BackupRecoveryPage />} />
 
-          {/* Stage 2: Sales & CRM */}
+          {/* Sales & CRM */}
           <Route path="crm" element={<LeadsPage />} />
           <Route path="crm/deployment-requests" element={<DeploymentRequestsPage />} />
           <Route path="crm/surveys" element={<SiteSurveysPage />} />
@@ -510,7 +510,7 @@ export default function App() {
           <Route path="crm/pipeline" element={<SalesPipelinePage />} />
           <Route path="crm/follow-ups" element={<FollowUpsPage />} />
 
-          {/* Stage 2: Client Management */}
+          {/* Client Management */}
           <Route path="clients" element={<AllClientsPage />} />
           <Route path="clients/:id" element={<ClientDetailPage />} />
           <Route path="clients/contacts" element={<ClientContactsPage />} />
@@ -520,7 +520,7 @@ export default function App() {
           <Route path="clients/contracts" element={<ContractsPage />} />
           <Route path="clients/renewals" element={<RenewalsPage />} />
 
-          {/* Stage 3: Employee Management */}
+          {/* Employee Management */}
           <Route path="employees" element={<AllEmployeesPage />} />
           <Route path="employees/new" element={<AddEmployeeWizardPage />} />
           <Route path="employees/:id" element={<EmployeeDetailPage />} />
@@ -531,14 +531,14 @@ export default function App() {
           <Route path="employees/deployments" element={<DeploymentHistoryPage />} />
           <Route path="employees/exit" element={<EmployeeExitPage />} />
 
-          {/* Stage 3: Recruitment */}
+          {/* Recruitment */}
           <Route path="recruitment" element={<JobListingsPage />} />
           <Route path="recruitment/applications" element={<ApplicationsPage />} />
           <Route path="recruitment/pipeline" element={<CandidatePipelinePage />} />
           <Route path="recruitment/interviews" element={<InterviewsPage />} />
           <Route path="recruitment/onboarding" element={<OnboardingPage />} />
 
-          {/* Stage 4: Deployments & Rosters */}
+          {/* Deployments & Rosters */}
           <Route path="deployments" element={<AllDeploymentsPage />} />
           <Route path="deployments/new" element={<CreateDeploymentPage />} />
           <Route path="deployments/assignments" element={<SiteAssignmentsPage />} />
@@ -551,7 +551,7 @@ export default function App() {
           <Route path="rosters/uncovered" element={<UncoveredShiftsPage />} />
           <Route path="rosters/changes" element={<ShiftChangesPage />} />
 
-          {/* Stage 5: Attendance, Replacements & HR */}
+          {/* Attendance, Replacements & HR */}
           <Route path="attendance" element={<LiveAttendancePage />} />
           <Route path="attendance/daily" element={<DailyAttendancePage />} />
           <Route path="attendance/monthly" element={<MonthlyAttendancePage />} />
@@ -570,7 +570,7 @@ export default function App() {
           <Route path="hr/holidays" element={<HolidayCalendarPage />} />
           <Route path="hr/grievances" element={<GrievancesPage />} />
 
-          {/* Stage 6: Field Operations & Incidents */}
+          {/* Field Operations & Incidents */}
           <Route path="operations" element={<SupervisorsPage />} />
           <Route path="operations/checkpoints" element={<PatrolCheckpointsPage />} />
           <Route path="operations/patrols" element={<PatrolLogsPage />} />
@@ -583,7 +583,7 @@ export default function App() {
           <Route path="incidents/tickets" element={<SupportTicketsPage />} />
           <Route path="incidents/escalation-rules" element={<EscalationRulesPage />} />
 
-          {/* Stage 7: Payroll & Finance */}
+          {/* Payroll & Finance */}
           <Route path="payroll" element={<PayrollRunsPage />} />
           <Route path="payroll/structures" element={<SalaryStructuresPage />} />
           <Route path="payroll/adjustments" element={<SalaryAdjustmentsPage />} />
@@ -599,7 +599,7 @@ export default function App() {
           <Route path="finance/credit-notes" element={<CreditNotesPage />} />
           <Route path="finance/reports" element={<FinancialReportsPage />} />
 
-          {/* Stage 8: Inventory & Compliance */}
+          {/* Inventory & Compliance */}
           <Route path="inventory" element={<InventoryItemsPage />} />
           <Route path="inventory/movements" element={<StockMovementsPage />} />
           <Route path="inventory/issuance" element={<EquipmentIssuancePage />} />
@@ -612,7 +612,7 @@ export default function App() {
           <Route path="compliance/insurance" element={<InsurancePage />} />
           <Route path="compliance/expiring" element={<ExpiringDocumentsPage />} />
 
-          {/* Stage 9: Website CMS & Communications */}
+          {/* Website CMS & Communications */}
           <Route path="cms" element={<CmsSectionPage sectionType="homepage" title="Homepage CMS" description="Manage hero headline, CTAs and featured homepage blocks." />} />
           <Route path="cms/pages" element={<CmsSectionPage sectionType="company_page" title="Company Pages" description="Manage About, Why Choose Us, Technology, Privacy and Terms." />} />
           <Route path="cms/services" element={<CmsSectionPage sectionType="service" title="Services CMS" description="Manage published security service offerings." />} />
@@ -631,7 +631,7 @@ export default function App() {
           <Route path="communications/templates" element={<MessageTemplatesPage />} />
           <Route path="communications/delivery-logs" element={<DeliveryLogsPage />} />
 
-          {/* Stage 10: Reports & Analytics */}
+          {/* Reports & Analytics */}
           <Route path="reports" element={<ReportViewPage reportType="attendance" title="Attendance Reports" description="Daily, monthly and manual attendance summary." />} />
           <Route path="reports/deployments" element={<ReportViewPage reportType="deployments" title="Deployment Reports" description="Site coverage and staffing utilization." />} />
           <Route path="reports/employees" element={<ReportViewPage reportType="employees" title="Employee Reports" description="Workforce strength, verification and training." />} />

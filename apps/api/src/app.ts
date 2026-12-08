@@ -3,7 +3,7 @@ import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { initSchema, pool } from "./db/index.js";
 import { seedIfEmpty } from "./db/seed.js";
-import { seedStage1Foundation } from "./db/seed-foundation.js";
+import { seedFoundationData } from "./db/seed-foundation.js";
 import { rateLimit } from "./middleware/rate-limit.js";
 import { requireAuthByDefault } from "./middleware/require-auth-default.js";
 import { adminRoutes } from "./routes/admin.js";
@@ -44,7 +44,7 @@ async function ensureAppInitialized(): Promise<void> {
     initPromise = (async () => {
       await initSchema();
       await seedIfEmpty();
-      await seedStage1Foundation();
+      await seedFoundationData();
       await ensureDefaultRbacRoles();
     })().catch((err) => {
       initPromise = null;
