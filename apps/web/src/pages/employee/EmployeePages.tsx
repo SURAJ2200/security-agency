@@ -261,35 +261,125 @@ export function EmployeeAttendanceHistory() {
 }
 
 export function EmployeePayslips() {
+  const [tab, setTab] = useState<"payslips" | "id">("payslips");
   const [data, setData] = useState<any>(null);
   const [payslips, setPayslips] = useState<any[]>([]);
+  const [idCard, setIdCard] = useState<any>(null);
+
   useEffect(() => {
     void api("/employees/me").then(async (d: any) => {
       setData(d);
       if (d.employee?.id) {
         const p = await api<{ payslips: any[] }>(`/employees/${d.employee.id}/payslips`);
-        setPayslips(p.payslips);
+        setPayslips(p.payslips || []);
       }
     });
+    void api<{ employee: any; card: any; qrReference: string }>("/employee/id-card").then((d) => setIdCard(d));
   }, []);
+
+  const latest = payslips.find((p) => p.status === "released" || p.status === "paid") || payslips[0];
+
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Payslips & ID</h1>
-      <Card>
-        <p className="text-sm text-slategray">Digital employee ID</p>
-        <p className="text-xl font-bold">{data?.employee?.full_name}</p>
-        <p className="text-sm">{data?.employee?.employee_code} · {data?.employee?.designation}</p>
-      </Card>
-      {payslips.map((p) => (
-        <Card key={p.id} className="flex items-center justify-between">
-          <div>
-            <p className="font-semibold">{p.period_month}</p>
-            <p className="text-xs text-slategray">EPF {formatINR(p.epf)} · ESI {formatINR(p.esi)}</p>
+      <h1 className="text-2xl font-bold">Payslips &amp; ID</h1>
+      <div className="grid grid-cols-2 rounded-lg border border-navy/10 bg-white p-1">
+        <Button type="button" variant={tab === "payslips" ? "default" : "ghost"} onClick={() => setTab("payslips")}>My Payslips</Button>
+        <Button type="button" variant={tab === "id" ? "default" : "ghost"} onClick={() => setTab("id")}>My ID Card</Button>
+      </div>
+
+      {tab === "payslips" && (
+        <div className="space-y-3">
+          {latest ? (
+            <Card className="border-royal/30 bg-royal/5">
+              <p className="text-xs uppercase text-slategray">Latest released salary · {latest.period_month}</p>
+              <p className="mt-1 text-3xl font-bold text-navy">{formatINR(latest.net)}</p>
+              <p className="mt-1 text-sm font-semibold">Payment status: {latest.status || "not paid"}</p>
+              {latest.paid_at && <p className="text-xs text-slategray">Payment date: {latest.paid_at}</p>}
+            </Card>
+          ) : (
+            <Card><p className="text-sm text-slategray">No released payslips available yet.</p></Card>
+          )}
+          {payslips.map((p) => (
+            <Card key={p.id} className="flex items-center justify-between gap-3">
+              <div><p className="font-semibold">{p.period_month}</p><p className="text-xs text-slategray">EPF {formatINR(p.epf)} · ESI {formatINR(p.esi)}</p></div>
+              <div className="text-right"><p className="font-bold">{formatINR(p.net)}</p><Badge>{p.status || "draft"}</Badge></div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {tab === "id" && (
+        <Card className="mx-auto max-w-md overflow-hidden p-0">
+          <div className="flex items-center gap-2 bg-navy px-5 py-4 text-white"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-royal font-bold">S</div><p className="font-bold">SentriCore Security</p></div>
+          <div className="p-6 text-center">
+            <div className="mx-auto flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border-2 border-navy/15 bg-cloud text-2xl font-bold">
+              {idCard?.employee?.photo_url ? <img src={idCard.employee.photo_url} alt={idCard.employee.full_name} className="h-full w-full object-cover" /> : (idCard?.employee?.full_name || data?.employee?.full_name || "Employee").slice(0, 2).toUpperCase()}
+            </div>
+            <p className="mt-3 text-xl font-bold">{idCard?.employee?.full_name || data?.employee?.full_name}</p>
+            <p className="text-sm text-royal">{idCard?.employee?.designation || data?.employee?.designation}</p>
+            <p className="mt-1 font-mono text-sm">{idCard?.employee?.employee_code || data?.employee?.employee_code}</p>
+            <p className="mt-1 text-xs text-slategray">Branch: {idCard?.employee?.branch_name || "—"}</p>
+            {idCard?.card && <p className="mt-2 text-xs text-slategray">Valid: {idCard.card.issued_at} to {idCard.card.expires_at}</p>}
+            {idCard?.qrReference && <p className="mt-4 break-all rounded-lg bg-cloud p-3 font-mono text-[10px] text-slategray">{idCard.qrReference}</p>}
           </div>
-          <p className="font-bold">{formatINR(p.net)}</p>
         </Card>
-      ))}
-      {payslips.length === 0 && <p className="text-sm text-slategray">No payslips yet. Generated after payroll run.</p>}
+      )}
+    </div>
+  );
+}
+
+export function EmployeeIncidents() {
+  const [incidents, setIncidents] = useState<any[]>([]);
+  const [category, setCategory] = useState("Security problem");
+  const [severity, setSeverity] = useState("normal");
+  const [description, setDescription] = useState("");
+  const [occurredAt, setOccurredAt] = useState(() => new Date().toISOString().slice(0, 16));
+  const [message, setMessage] = useState("");
+
+  const refresh = async () => {
+    try {
+      const d = await api<{ incidents: any[] }>("/employee/incidents");
+      setIncidents(d.incidents || []);
+    } catch {
+      setIncidents([]);
+    }
+  };
+
+  useEffect(() => { void refresh(); }, []);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <div><h1 className="text-2xl font-bold">Incident Reports</h1><p className="text-sm text-slategray">Report and track site incidents.</p></div>
+        <a href="tel:112" className="rounded-lg bg-red-600 px-4 py-3 text-sm font-bold text-white">Emergency 112</a>
+      </div>
+
+      <Card>
+        <form className="grid gap-3 md:grid-cols-2" onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            await api("/employee/incidents", { method: "POST", json: { category, severity, description, occurredAt } });
+            setDescription("");
+            setMessage("Incident reported successfully.");
+            await refresh();
+          } catch (err: any) {
+            setMessage(err.message || "Unable to report incident.");
+          }
+        }}>
+          <label className="text-sm font-medium">Category<select className="mt-1 h-11 w-full rounded-md border border-navy/15 px-3" value={category} onChange={(e) => setCategory(e.target.value)}><option>Security problem</option><option>Fire</option><option>Medical emergency</option><option>Suspicious activity</option><option>Equipment problem</option><option>Other issue</option></select></label>
+          <label className="text-sm font-medium">Severity<select className="mt-1 h-11 w-full rounded-md border border-navy/15 px-3" value={severity} onChange={(e) => setSeverity(e.target.value)}><option value="normal">Normal</option><option value="high">High</option><option value="critical">Critical</option></select></label>
+          <label className="text-sm font-medium">Occurrence date and time<Input className="mt-1" type="datetime-local" value={occurredAt} onChange={(e) => setOccurredAt(e.target.value)} /></label>
+          <label className="text-sm font-medium md:col-span-2">Description<Textarea className="mt-1" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe what happened" required /></label>
+          <div className="md:col-span-2"><Button type="submit" variant="danger">Report Incident</Button></div>
+        </form>
+        {message && <p className="mt-3 text-sm text-slategray">{message}</p>}
+      </Card>
+
+      <Card className="space-y-3">
+        <p className="font-semibold">My Reported Incidents</p>
+        {incidents.map((inc) => <div key={inc.id} className="flex items-center justify-between rounded-lg border border-navy/10 p-3"><div><p className="font-semibold">{inc.incident_code} · {inc.category}</p><p className="text-xs text-slategray">{inc.description}</p></div><Badge>{inc.status}</Badge></div>)}
+        {incidents.length === 0 && <p className="text-sm text-slategray">No incidents reported.</p>}
+      </Card>
     </div>
   );
 }

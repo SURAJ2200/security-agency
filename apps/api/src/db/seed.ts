@@ -2,6 +2,10 @@ import { BRAND, SERVICE_SLUGS } from "@sentricore/shared";
 import { db, hashPassword, id, nowIso } from "./index.js";
 
 export function seedIfEmpty() {
+  if (process.env.SENTRICORE_ALLOW_DEMO_SEED !== "1") {
+    return { seeded: false, demoDisabled: true };
+  }
+
   const count = db.prepare("SELECT COUNT(*) as c FROM users").get() as { c: number };
   if (count.c > 0) return { seeded: false };
 
@@ -236,6 +240,11 @@ export function seedIfEmpty() {
     "20:00",
     "2025-01-01",
   );
+
+  db.prepare(
+    `INSERT OR IGNORE INTO supervisor_site_assignments (id, supervisor_employee_id, site_id, effective_from, status)
+     VALUES (?, ?, ?, '2025-01-01', 'active')`,
+  ).run(id("ssa_"), supervisorEmpId, siteId);
 
   const today = new Date().toISOString().slice(0, 10);
   db.prepare(

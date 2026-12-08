@@ -93,12 +93,12 @@ app.route("/finance", financeRoutes);
 app.route("/admin/rbac", rbacAdminRoutes);
 app.route("/employee", employeePortalRoutes);
 app.route("/admin", adminRoutes);
-app.route("/", organizationRoutes);
 app.route("/notifications", notificationRoutes);
 app.route("/reports", reportRoutes);
 app.route("/command", commandRoutes);
 app.route("/reports/admin", reportsAdminRoutes);
 app.route("/public", publicRoutes);
 app.route("/uploads", uploadRoutes);
+app.route("/", organizationRoutes);
 
 export default app;

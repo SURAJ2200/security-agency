@@ -328,3 +328,87 @@ export const securityPolicyUpdateSchema = z.object({
   lockout_minutes: z.number().int().min(5).max(1440),
 });
 
+// Supervisor Portal Validation Schemas
+export const supervisorSiteIssueSchema = z.object({
+  issueType: z.enum([
+    "insufficient_manpower",
+    "equipment_shortage",
+    "uniform_issue",
+    "site_access_problem",
+    "security_concern",
+    "duty_requirement_change",
+    "other",
+  ]),
+  priority: z.enum(["low", "medium", "high", "critical"]).default("medium"),
+  description: z.string().min(5).max(2000),
+});
+
+export const supervisorObservationSchema = z.object({
+  siteId: z.string().min(1),
+  category: z.enum([
+    "punctuality",
+    "uniform_compliance",
+    "duty_performance",
+    "equipment_issue",
+    "training_requirement",
+    "site_conduct",
+  ]),
+  observationDate: z.string().min(8),
+  severity: z.enum(["info", "minor", "serious"]).default("info"),
+  description: z.string().min(5).max(2000),
+  evidencePath: z.string().max(500).optional().nullable(),
+  escalateToOps: z.boolean().default(false),
+});
+
+export const supervisorShiftChangeSchema = z.object({
+  siteId: z.string().min(1),
+  shiftId: z.string().min(1),
+  employeeId: z.string().optional().nullable(),
+  newEmployeeId: z.string().optional().nullable(),
+  changeType: z.enum([
+    "shift_change",
+    "timing_adjustment",
+    "temporary_reassignment",
+    "additional_manpower",
+    "shift_swap",
+    "emergency_coverage",
+  ]),
+  effectiveDate: z.string().min(8),
+  requestedStartTime: z.string().optional().nullable(),
+  requestedEndTime: z.string().optional().nullable(),
+  additionalManpower: z.number().int().min(0).max(50).optional().default(0),
+  reason: z.string().min(5).max(1000),
+});
+
+export const supervisorManualAttendanceSchema = z.object({
+  employeeId: z.string().min(1),
+  siteId: z.string().min(1),
+  shiftId: z.string().optional().nullable(),
+  type: z.enum(["check_in", "check_out"]),
+  reportedAt: z.string().min(8),
+  reason: z.enum([
+    "phone_unavailable",
+    "gps_failed",
+    "internet_unavailable",
+    "qr_failed",
+    "account_inaccessible",
+    "other",
+  ]),
+  notes: z.string().min(3).max(1000),
+  evidencePath: z.string().max(500).optional().nullable(),
+});
+
+export const supervisorDailyReportSchema = z.object({
+  siteId: z.string().min(1),
+  reportDate: z.string().min(8),
+  observations: z.string().max(4000).default(""),
+  problems: z.string().max(4000).default(""),
+  actionsTaken: z.string().max(4000).default(""),
+  equipmentIssues: z.string().max(2000).default(""),
+  manpowerRequirements: z.string().max(2000).default(""),
+  instructions: z.string().max(2000).default(""),
+  recommendations: z.string().max(2000).default(""),
+  pendingFollowup: z.string().max(2000).default(""),
+  photoPaths: z.array(z.string()).default([]),
+});
+

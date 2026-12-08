@@ -561,3 +561,118 @@ export const CLIENT_NAV_ITEMS: ClientNavItem[] = [
   { id: "notifications", label: "Notifications", to: "/app/client/notifications", icon: "Bell", permission: "client.notifications.manage" },
   { id: "settings", label: "Account Settings", to: "/app/client/settings", icon: "Settings" },
 ];
+
+// Supervisor Portal Permissions & Navigation (11 Modules)
+export const SUPERVISOR_PERMISSIONS = [
+  "supervisor.dashboard.read",
+  "supervisor.sites.read",
+  "supervisor.sites.report_issue",
+  "supervisor.workforce.read",
+  "supervisor.workforce.observe",
+  "supervisor.rosters.read",
+  "supervisor.rosters.request_change",
+  "supervisor.attendance.read",
+  "supervisor.attendance.verify",
+  "supervisor.attendance.flag",
+  "supervisor.attendance.request_correction",
+  "supervisor.attendance.manual_request",
+  "supervisor.attendance.overtime_recommend",
+  "supervisor.leave.review",
+  "supervisor.replacements.request",
+  "supervisor.replacements.recommend",
+  "supervisor.patrols.read",
+  "supervisor.patrols.flag",
+  "supervisor.tasks.assign",
+  "supervisor.inspections.create",
+  "supervisor.inspections.submit",
+  "supervisor.corrective_actions.update",
+  "supervisor.incidents.create",
+  "supervisor.incidents.update",
+  "supervisor.incidents.escalate",
+  "supervisor.emergencies.acknowledge",
+  "supervisor.reports.create",
+  "supervisor.reports.submit",
+  "supervisor.reports.export",
+  // Separate final approval permissions (NOT granted to field_supervisor by default)
+  "supervisor.leave.approve_final",
+  "supervisor.replacements.approve_final",
+  "supervisor.attendance.approve_correction_final",
+  "supervisor.incidents.close_final",
+  "supervisor.daily_reports.approve_final",
+] as const;
+
+export type SupervisorPermission = (typeof SUPERVISOR_PERMISSIONS)[number];
+
+export const FIELD_SUPERVISOR_DEFAULT_PERMISSIONS: readonly SupervisorPermission[] = [
+  "supervisor.dashboard.read",
+  "supervisor.sites.read",
+  "supervisor.sites.report_issue",
+  "supervisor.workforce.read",
+  "supervisor.workforce.observe",
+  "supervisor.rosters.read",
+  "supervisor.rosters.request_change",
+  "supervisor.attendance.read",
+  "supervisor.attendance.verify",
+  "supervisor.attendance.flag",
+  "supervisor.attendance.request_correction",
+  "supervisor.attendance.manual_request",
+  "supervisor.attendance.overtime_recommend",
+  "supervisor.leave.review",
+  "supervisor.replacements.request",
+  "supervisor.replacements.recommend",
+  "supervisor.patrols.read",
+  "supervisor.patrols.flag",
+  "supervisor.tasks.assign",
+  "supervisor.inspections.create",
+  "supervisor.inspections.submit",
+  "supervisor.corrective_actions.update",
+  "supervisor.incidents.create",
+  "supervisor.incidents.update",
+  "supervisor.incidents.escalate",
+  "supervisor.emergencies.acknowledge",
+  "supervisor.reports.create",
+  "supervisor.reports.submit",
+  "supervisor.reports.export",
+];
+
+export const SUPERVISOR_ROLE_PERMISSIONS: Record<string, readonly SupervisorPermission[]> = {
+  super_admin: SUPERVISOR_PERMISSIONS,
+  operations_manager: SUPERVISOR_PERMISSIONS,
+  branch_admin: SUPERVISOR_PERMISSIONS,
+  field_supervisor: FIELD_SUPERVISOR_DEFAULT_PERMISSIONS,
+};
+
+export function hasSupervisorPermission(
+  role: string | undefined,
+  permission: SupervisorPermission,
+  granted?: readonly string[],
+): boolean {
+  if (!role) return false;
+  if (granted?.includes(permission)) return true;
+  const base = SUPERVISOR_ROLE_PERMISSIONS[role] ?? [];
+  return base.includes(permission);
+}
+
+export type SupervisorNavItem = {
+  id: string;
+  label: string;
+  labelHi: string;
+  to: string;
+  icon: string;
+  permission?: SupervisorPermission;
+  footer?: boolean;
+};
+
+export const SUPERVISOR_NAV_ITEMS: SupervisorNavItem[] = [
+  { id: "dashboard", label: "Dashboard", labelHi: "डैशबोर्ड", to: "/app/supervisor/dashboard", icon: "LayoutDashboard", permission: "supervisor.dashboard.read" },
+  { id: "sites", label: "Assigned Sites", labelHi: "आवंटित साइटें", to: "/app/supervisor/sites", icon: "MapPin", permission: "supervisor.sites.read" },
+  { id: "workforce", label: "My Workforce", labelHi: "मेरा स्टाफ", to: "/app/supervisor/workforce", icon: "Users", permission: "supervisor.workforce.read" },
+  { id: "duty-shifts", label: "Duty Shifts", labelHi: "ड्यूटी शिफ्ट", to: "/app/supervisor/duty-shifts", icon: "CalendarDays", permission: "supervisor.rosters.read" },
+  { id: "attendance", label: "Attendance", labelHi: "हाजिरी", to: "/app/supervisor/attendance", icon: "Clock", permission: "supervisor.attendance.read" },
+  { id: "leave", label: "Leave Requests", labelHi: "छुट्टी अनुरोध", to: "/app/supervisor/leave", icon: "CalendarOff", permission: "supervisor.leave.review" },
+  { id: "replacements", label: "Replacements", labelHi: "रिप्लेसमेंट", to: "/app/supervisor/replacements", icon: "RefreshCw", permission: "supervisor.replacements.request" },
+  { id: "operations", label: "Patrols & Inspections", labelHi: "गश्त व निरीक्षण", to: "/app/supervisor/operations", icon: "ClipboardCheck", permission: "supervisor.patrols.read" },
+  { id: "incidents", label: "Incident Reports", labelHi: "घटना रिपोर्ट", to: "/app/supervisor/incidents", icon: "AlertTriangle", permission: "supervisor.incidents.create" },
+  { id: "reports", label: "Daily Reports", labelHi: "दैनिक रिपोर्ट", to: "/app/supervisor/reports", icon: "FileSpreadsheet", permission: "supervisor.reports.create" },
+  { id: "profile", label: "My Profile", labelHi: "मेरी प्रोफाइल", to: "/app/supervisor/profile", icon: "User", footer: true },
+];

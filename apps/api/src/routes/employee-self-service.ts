@@ -175,13 +175,17 @@ employeeSelfServiceRoutes.get("/profile", (c) => {
               e.photo_url, e.training_status, e.verification_status, e.hire_date,
               b.name as branch_name, b.city as branch_city, b.phone as branch_phone
        FROM employees e
-       LEFT JOIN branches b ON b.id = e.branch_id
+       LEFT JOIN branches b ON b.id = COALESCE(e.branch_id, ?)
        WHERE e.id = ?`,
     )
-    .get(empId);
+    .get(user.branch_id || null, empId) as any;
 
   const documents = db
-    .prepare(`SELECT id, doc_type, file_path, status, expires_at, created_at FROM employee_documents WHERE employee_id = ?`)
+    .prepare(
+      `SELECT id, doc_type, file_path, CASE WHEN expires_at IS NOT NULL THEN 'valid' ELSE 'uploaded' END as status, expires_at, created_at
+       FROM employee_documents
+       WHERE employee_id = ?`,
+    )
     .all(empId);
 
   const trainings = db
@@ -190,9 +194,9 @@ employeeSelfServiceRoutes.get("/profile", (c) => {
 
   const equipment = db
     .prepare(
-      `SELECT ea.id, ii.name, ii.category, ea.quantity, ea.assigned_at, ea.returned_at
+      `SELECT ea.id, ii.name, ii.category, 1 as quantity, ea.status, ea.assigned_at, ea.returned_at
        FROM equipment_assignments ea
-       JOIN inventory_items ii ON ii.id = ea.item_id
+       JOIN inventory_items ii ON ii.id = ea.inventory_item_id
        WHERE ea.employee_id = ?`,
     )
     .all(empId);
@@ -202,7 +206,19 @@ employeeSelfServiceRoutes.get("/profile", (c) => {
     .all(empId);
 
   return c.json({
-    employee,
+    employee: employee
+      ? {
+          ...employee,
+          full_name: employee.full_name || user.full_name,
+          phone: employee.phone || user.phone || null,
+          email: user.email,
+        }
+      : {
+          id: empId,
+          full_name: user.full_name,
+          phone: user.phone || null,
+          email: user.email,
+        },
     email: user.email,
     locale: user.locale || "hi",
     audioAssist: (user as any).audio_assist !== 0,
@@ -271,7 +287,17 @@ employeeSelfServiceRoutes.get("/duty", (c) => {
     )
     .get(empId);
 
-  return c.json({ today, shifts, activeDeployment: deployment || null });
+  const tasks = db
+    .prepare(
+      `SELECT id, site_id, shift_id, title, instructions, due_time, priority, required_evidence, status, completed_at, created_at
+       FROM employee_tasks
+       WHERE employee_id = ?
+       ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC
+       LIMIT 30`,
+    )
+    .all(empId);
+
+  return c.json({ today, shifts, activeDeployment: deployment || null, tasks });
 });
 
 employeeSelfServiceRoutes.post("/duty/issues", async (c) => {
@@ -501,10 +527,10 @@ employeeSelfServiceRoutes.get("/attendance/history", (c) => {
 
   const corrections = db
     .prepare(
-      `SELECT id, shift_date, proposed_status, reason, status, created_at
+      `SELECT id, shift_date, proposed_status, reason, status, requested_at as created_at
        FROM attendance_corrections
        WHERE employee_id = ?
-       ORDER BY created_at DESC LIMIT 20`,
+       ORDER BY requested_at DESC LIMIT 20`,
     )
     .all(empId);
 
@@ -534,9 +560,9 @@ employeeSelfServiceRoutes.get("/leave", (c) => {
 
   const balances = db
     .prepare(
-      `SELECT lt.id as leave_type_id, lt.name, lt.annual_quota,
-              COALESCE(lb.used_days, 0) as used_days,
-              COALESCE(lb.balance_days, lt.annual_quota) as balance_days
+      `SELECT lt.id as leave_type_id, lt.name, lt.annual_allowance as annual_quota,
+              MAX(0, lt.annual_allowance - COALESCE(lb.balance_days, lt.annual_allowance)) as used_days,
+              COALESCE(lb.balance_days, lt.annual_allowance) as balance_days
        FROM leave_types lt
        LEFT JOIN leave_balances lb ON lb.leave_type_id = lt.id AND lb.employee_id = ?`,
     )
@@ -582,8 +608,9 @@ employeeSelfServiceRoutes.post("/leave", async (c) => {
 
   let lt = db.prepare(`SELECT id FROM leave_types LIMIT 1`).get() as { id: string } | undefined;
   if (!lt) {
+    const org = db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
     const ltId = id("lt_");
-    db.prepare(`INSERT INTO leave_types (id, name, annual_quota) VALUES (?, 'General Leave', 12)`).run(ltId);
+    db.prepare(`INSERT INTO leave_types (id, organization_id, name, code, annual_allowance) VALUES (?, ?, 'General Leave', 'GL', 12)`).run(ltId, org.id);
     lt = { id: ltId };
   }
 
@@ -663,23 +690,28 @@ employeeSelfServiceRoutes.get("/id-card", (c) => {
   if (!emp) return c.json({ error: "Employee not found" }, 404);
 
   let card = db
-    .prepare(`SELECT id, card_number, issued_at, expires_at, status FROM employee_id_cards WHERE employee_id = ? ORDER BY created_at DESC LIMIT 1`)
+    .prepare(
+      `SELECT id, card_number, issued_at, expires_at, verification_ref, status FROM employee_id_cards WHERE employee_id = ? ORDER BY created_at DESC LIMIT 1`,
+    )
     .get(empId) as any;
 
   if (!card) {
     const cid = id("idc_");
-    const cardNum = `SC-${emp.employee_code}`;
+    const cardNum = `SC-${emp.employee_code}-${cid.slice(-4).toUpperCase()}`;
+    const vRef = `SENTRICORE-ID:${cardNum}:${cid.slice(0, 10)}`;
     db.prepare(
-      `INSERT INTO employee_id_cards (id, employee_id, card_number, issued_at, expires_at, status)
-       VALUES (?, ?, ?, date('now'), date('now', '+2 years'), ?)`,
-    ).run(cid, empId, cardNum, emp.status === "active" ? "active" : "revoked");
-    card = db.prepare(`SELECT id, card_number, issued_at, expires_at, status FROM employee_id_cards WHERE id = ?`).get(cid);
+      `INSERT INTO employee_id_cards (id, employee_id, card_number, issued_at, expires_at, verification_ref, status)
+       VALUES (?, ?, ?, date('now'), date('now', '+2 years'), ?, ?)`,
+    ).run(cid, empId, cardNum, vRef, emp.status === "active" ? "active" : "revoked");
+    card = db
+      .prepare(`SELECT id, card_number, issued_at, expires_at, verification_ref, status FROM employee_id_cards WHERE id = ?`)
+      .get(cid);
   }
 
   return c.json({
     employee: emp,
     card,
-    qrReference: `SENTRICORE-ID:${card.card_number}:${card.id.slice(0, 10)}`,
+    qrReference: card.verification_ref || `SENTRICORE-ID:${card.card_number}:${card.id.slice(0, 10)}`,
   });
 });
 
@@ -904,4 +936,66 @@ employeeSelfServiceRoutes.post("/emergencies", async (c) => {
   });
 
   return c.json({ id: incId, incident_code: incCode, delivery_status: "queued" }, 201);
+});
+
+employeeSelfServiceRoutes.get("/incidents", (c) => {
+  const user = c.get("user");
+  const empId = requireEmployeeIdentity(c);
+  if (!empId) return c.json({ error: "Employee account not linked" }, 403);
+
+  const incidents = db
+    .prepare(
+      `SELECT i.* FROM incidents i
+       WHERE i.reporter_user_id = ?
+       ORDER BY i.created_at DESC LIMIT 100`,
+    )
+    .all(user.id) as any[];
+
+  return c.json({ incidents });
+});
+
+employeeSelfServiceRoutes.post("/incidents", async (c) => {
+  const user = c.get("user");
+  const empId = requireEmployeeIdentity(c);
+  if (!empId) return c.json({ error: "Employee account not linked" }, 403);
+
+  const body = await c.req.json().catch(() => ({})) as {
+    category?: string;
+    severity?: string;
+    description?: string;
+    occurredAt?: string;
+  };
+
+  const category = body.category?.trim();
+  const description = body.description?.trim();
+  const severity = ["normal", "high", "critical"].includes(body.severity || "") ? body.severity! : "normal";
+  if (!category || !description || description.length < 5) {
+    return c.json({ error: "Category and incident description are required" }, 400);
+  }
+
+  const deployment = db.prepare(
+    `SELECT site_id FROM deployments WHERE employee_id = ? AND status = 'active' LIMIT 1`,
+  ).get(empId) as { site_id: string } | undefined;
+  const site = deployment || db.prepare(`SELECT id as site_id FROM client_sites LIMIT 1`).get() as { site_id: string } | undefined;
+  if (!site) return c.json({ error: "No assigned site is available for this report" }, 400);
+
+  const incidentId = id("inc_");
+  const incidentCode = `INC-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+  const occurredNote = body.occurredAt ? `\nOccurrence: ${body.occurredAt}` : "";
+  db.prepare(
+    `INSERT INTO incidents (
+       id, incident_code, site_id, reporter_user_id, category, severity, description,
+       status, is_emergency, delivery_status
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'reported', 0, 'queued')`,
+  ).run(incidentId, incidentCode, site.site_id, user.id, category, severity, `${description}${occurredNote}`);
+
+  auditExtended({
+    actorUserId: user.id,
+    action: "employee_incident_report",
+    entityType: "incident",
+    entityId: incidentId,
+    newValue: { incidentCode, category, severity },
+  });
+
+  return c.json({ id: incidentId, incident_code: incidentCode, status: "reported", delivery_status: "queued" }, 201);
 });

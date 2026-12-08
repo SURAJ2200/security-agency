@@ -2,7 +2,8 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { ClientLayout } from "@/components/layout/ClientLayout";
 import { EmployeeLayout } from "@/components/layout/EmployeeLayout";
-import { PortalShell } from "@/components/layout/PortalShell";
+import { SupervisorLayout } from "@/components/layout/SupervisorLayout";
+import { SimpleEmployeeLayout } from "@/components/layout/SimpleEmployeeLayout";
 import { useAuth } from "@/lib/auth";
 import { PublicShell } from "@/components/layout/PublicShell";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
@@ -19,7 +20,6 @@ import {
   AuditLogsPage,
   BackupRecoveryPage,
   IntegrationsPage,
-  RolesPermissionsPage,
   SecurityPage,
   SystemSettingsPage,
 } from "@/pages/admin/foundation/AdministrationPages";
@@ -222,21 +222,6 @@ import {
   SimpleEmployeeProfilePage,
   SimpleEmployeeTasksPage,
 } from "@/pages/employee/SimpleEmployeeSupportPages";
-import {
-  ClientAttendance,
-  ClientBilling,
-  ClientDashboard,
-  ClientDeployments,
-  ClientIncidents,
-  ClientTickets,
-  ClientWorkforce,
-} from "@/pages/client/ClientPages";
-import {
-  EmployeeAttendanceHistory,
-  EmployeeDashboard,
-  EmployeeLeave,
-  EmployeePayslips,
-} from "@/pages/employee/EmployeePages";
 import { HomePage } from "@/pages/public/HomePage";
 import { RequestDeploymentPage } from "@/pages/public/RequestDeploymentPage";
 import {
@@ -253,22 +238,43 @@ import {
   SimpleContentPage,
 } from "@/pages/public/StaticPages";
 import {
-  SupervisorDashboard,
-  SupervisorIncidents,
-  SupervisorInspections,
-  SupervisorLeaveReview,
-} from "@/pages/supervisor/SupervisorPages";
+  SupervisorDashboardPage,
+  SupervisorProfilePage,
+} from "@/pages/supervisor/SupervisorFoundationPages";
+import {
+  SupervisorDutyShiftsPage,
+  SupervisorSiteDetailPage,
+  SupervisorSitesPage,
+  SupervisorWorkforcePage,
+} from "@/pages/supervisor/SupervisorSitesWorkforceShiftsPages";
+import {
+  SupervisorAttendancePage,
+  SupervisorLeavePage,
+  SupervisorReplacementsPage,
+} from "@/pages/supervisor/SupervisorAttendanceLeaveReplacementsPages";
+import {
+  SupervisorDailyReportsPage,
+  SupervisorIncidentsPage,
+  SupervisorOperationsPage,
+} from "@/pages/supervisor/SupervisorOperationsIncidentsReportsPages";
+
+function isSimpleGuardRole(role?: string) {
+  return role === "security_guard" || role === "workforce_employee";
+}
 
 function EmployeePortalShell() {
-  return <EmployeeLayout />;
+  const { user } = useAuth();
+  return isSimpleGuardRole(user?.role) ? <SimpleEmployeeLayout /> : <EmployeeLayout />;
 }
 
 function EmployeeIndexRouter() {
-  return <DynamicEmployeeDashboard />;
+  const { user } = useAuth();
+  return isSimpleGuardRole(user?.role) ? <SimpleEmployeeHomePage /> : <DynamicEmployeeDashboard />;
 }
 
 function EmployeeProfileRouter() {
-  return <EmployeeProfilePage />;
+  const { user } = useAuth();
+  return isSimpleGuardRole(user?.role) ? <SimpleEmployeeProfilePage /> : <EmployeeProfilePage />;
 }
 
 export default function App() {
@@ -349,6 +355,7 @@ export default function App() {
         <Route path="terms" element={<LegalPage kind="terms" />} />
         <Route path="login/client" element={<LoginPage audience="client" />} />
         <Route path="login/employee" element={<LoginPage audience="employee" />} />
+        <Route path="login/supervisor" element={<LoginPage audience="supervisor" />} />
         <Route path="login/admin" element={<LoginPage audience="admin" />} />
         <Route path="accept-invitation" element={<AcceptInvitationPage />} />
         <Route path="reset-password" element={<ResetPasswordPage />} />
@@ -411,47 +418,46 @@ export default function App() {
       >
         <Route path="/app/employee" element={<EmployeePortalShell />}>
           <Route index element={<EmployeeIndexRouter />} />
-          <Route path="dashboard" element={<DynamicEmployeeDashboard />} />
-          <Route path="attendance" element={<SimpleEmployeeAttendancePage />} />
+          <Route path="dashboard" element={<EmployeeIndexRouter />} />
+          <Route path="leave" element={<SimpleEmployeeLeavePage />} />
           <Route path="duty" element={<SimpleEmployeeDutyPage />} />
+          <Route path="attendance" element={<SimpleEmployeeAttendancePage />} />
+          <Route path="incidents" element={<SimpleEmployeeHelpPage />} />
+          <Route path="help" element={<SimpleEmployeeHelpPage />} />
           <Route path="salary" element={<SimpleEmployeeSalaryPage />} />
           <Route path="payslips" element={<SimpleEmployeeSalaryPage />} />
-          <Route path="leave" element={<SimpleEmployeeLeavePage />} />
+          <Route path="payslips-id" element={<SimpleEmployeeSalaryPage />} />
           <Route path="id-card" element={<SimpleEmployeeIdCardPage />} />
           <Route path="tasks" element={<SimpleEmployeeTasksPage />} />
           <Route path="messages" element={<SimpleEmployeeMessagesPage />} />
-          <Route path="help" element={<SimpleEmployeeHelpPage />} />
           <Route path="profile" element={<EmployeeProfileRouter />} />
           <Route path="m/:moduleKey" element={<DynamicEmployeeModulePage />} />
-          <Route path="legacy-checkin" element={<SimpleEmployeeAttendancePage />} />
         </Route>
       </Route>
 
       <Route
         element={
           <ProtectedRoute
-            roles={["field_supervisor"]}
+            allowPortal="supervisor"
+            roles={["field_supervisor", "operations_manager", "branch_admin", "super_admin"]}
           />
         }
       >
-        <Route
-          path="/app/supervisor"
-          element={
-            <PortalShell
-              title="Supervisor portal"
-              nav={[
-                { to: "/app/supervisor", label: "Operations" },
-                { to: "/app/supervisor/coverage", label: "Coverage" },
-                { to: "/app/supervisor/inspections", label: "Inspections" },
-                { to: "/app/supervisor/incidents", label: "Incidents" },
-              ]}
-            />
-          }
-        >
-          <Route index element={<SupervisorDashboard />} />
-          <Route path="coverage" element={<SupervisorLeaveReview />} />
-          <Route path="inspections" element={<SupervisorInspections />} />
-          <Route path="incidents" element={<SupervisorIncidents />} />
+        <Route path="/app/supervisor" element={<SupervisorLayout />}>
+          <Route index element={<Navigate to="/app/supervisor/dashboard" replace />} />
+          <Route path="dashboard" element={<SupervisorDashboardPage />} />
+          <Route path="sites" element={<SupervisorSitesPage />} />
+          <Route path="sites/:siteId" element={<SupervisorSiteDetailPage />} />
+          <Route path="workforce" element={<SupervisorWorkforcePage />} />
+          <Route path="duty-shifts" element={<SupervisorDutyShiftsPage />} />
+          <Route path="attendance" element={<SupervisorAttendancePage />} />
+          <Route path="leave" element={<SupervisorLeavePage />} />
+          <Route path="replacements" element={<SupervisorReplacementsPage />} />
+          <Route path="operations" element={<SupervisorOperationsPage />} />
+          <Route path="incidents" element={<SupervisorIncidentsPage />} />
+          <Route path="reports" element={<SupervisorDailyReportsPage />} />
+          <Route path="profile" element={<SupervisorProfilePage />} />
+          <Route path="*" element={<Navigate to="/app/supervisor/dashboard" replace />} />
         </Route>
       </Route>
 

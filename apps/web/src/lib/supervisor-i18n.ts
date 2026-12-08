@@ -1,0 +1,136 @@
+export type SupLang = "en" | "hi";
+
+export const SUP_STRINGS = {
+  en: {
+    portalTitle: "Supervisor Portal",
+    allSites: "All Assigned Sites",
+    notifications: "Notifications",
+    markAllRead: "Mark All Read",
+    markRead: "Mark Read",
+    acknowledge: "Acknowledge",
+    noNotifications: "No notifications yet.",
+    switchToEmployee: "Employee Self-Service",
+    myProfile: "My Profile",
+    logout: "Logout",
+    homeBottom: "Home",
+    sitesBottom: "Sites",
+    attendanceBottom: "Attendance",
+    incidentsBottom: "Incidents",
+    moreBottom: "More",
+    offlineNotice: "Offline mode — drafts are saved locally and require server sync before final submission.",
+    noAssignedSitesTitle: "No sites currently assigned",
+    noAssignedSitesBody:
+      "Contact Operations Management to assign security sites to your supervisor profile. Unassigned sites are restricted.",
+    loading: "Loading operational records...",
+    save: "Save",
+    submit: "Submit",
+    cancel: "Cancel",
+    exportCsv: "Export CSV",
+    printPdf: "Print / PDF",
+    filterSite: "Filter by site",
+    status: "Status",
+    actions: "Actions",
+  },
+  hi: {
+    portalTitle: "सुपरवाइज़र पोर्टल",
+    allSites: "सभी आवंटित साइटें",
+    notifications: "सूचनाएं",
+    markAllRead: "सभी पढ़ी हुई चिह्नित करें",
+    markRead: "पढ़ा चिह्नित करें",
+    acknowledge: "पुष्टि करें",
+    noNotifications: "अभी कोई सूचना नहीं है।",
+    switchToEmployee: "कर्मचारी पोर्टल",
+    myProfile: "मेरी प्रोफाइल",
+    logout: "लॉगआउट",
+    homeBottom: "होम",
+    sitesBottom: "साइटें",
+    attendanceBottom: "हाजिरी",
+    incidentsBottom: "घटनाएं",
+    moreBottom: "अन्य",
+    offlineNotice: "ऑफलाइन मोड — ड्राफ्ट फोन में सहेजे जाते हैं; अंतिम जमा करने के लिए इंटरनेट आवश्यक है।",
+    noAssignedSitesTitle: "अभी कोई साइट आवंटित नहीं है",
+    noAssignedSitesBody:
+      "कृपया अपने सुपरवाइज़र खाते पर साइट आवंटन के लिए ऑपरेशंस मैनेजर से संपर्क करें।",
+    loading: "संचालन विवरण लोड हो रहा है...",
+    save: "सहेजें",
+    submit: "जमा करें",
+    cancel: "रद्द करें",
+    exportCsv: "CSV डाउनलोड",
+    printPdf: "प्रिंट / PDF",
+    filterSite: "साइट चुनें",
+    status: "स्थिति",
+    actions: "कार्रवाई",
+  },
+} as const;
+
+export function getSupBreadcrumb(pathname: string, lang: SupLang): string {
+  const hiMap: Record<string, string> = {
+    dashboard: "डैशबोर्ड",
+    sites: "आवंटित साइटें",
+    workforce: "मेरा स्टाफ",
+    "duty-shifts": "ड्यूटी शिफ्ट",
+    attendance: "हाजिरी व सत्यापन",
+    leave: "छुट्टी समीक्षा",
+    replacements: "रिप्लेसमेंट समन्वय",
+    operations: "गश्त व साइट निरीक्षण",
+    incidents: "घटनाएं व आपातकाल",
+    reports: "दैनिक रिपोर्ट व एक्सपोर्ट",
+    profile: "मेरी प्रोफाइल",
+  };
+  const enMap: Record<string, string> = {
+    dashboard: "Dashboard",
+    sites: "Assigned Sites",
+    workforce: "My Workforce",
+    "duty-shifts": "Duty Shifts",
+    attendance: "Attendance",
+    leave: "Leave Requests",
+    replacements: "Replacements",
+    operations: "Patrols & Inspections",
+    incidents: "Incident Reports",
+    reports: "Daily Reports",
+    profile: "My Profile",
+  };
+  const seg = pathname.split("/").filter(Boolean)[2] || "dashboard";
+  return (lang === "hi" ? hiMap[seg] : enMap[seg]) || (lang === "hi" ? "सुपरवाइज़र पोर्टल" : "Supervisor Portal");
+}
+
+const SUP_STATUS_HI: Record<string, string> = {
+  active: "सक्रिय",
+  pending: "लंबित",
+  needs_review: "जांच बाकी",
+  validated: "सत्यापित",
+  flagged: "चिह्नित",
+  rejected: "नामंजूर",
+  approved: "मंजूर",
+  recommend_approve: "मंजूरी की सिफारिश",
+  recommend_reject: "अस्वीकृति की सिफारिश",
+  clarification_requested: "स्पष्टीकरण मांगा",
+  submitted: "जमा",
+  under_review: "समीक्षाधीन",
+  candidate_identified: "उम्मीदवार सुझाया",
+  assigned: "नियुक्त",
+  checked_in: "चेक-इन हो गया",
+  completed: "पूर्ण",
+  open: "खुला",
+  investigating: "जांच जारी",
+  escalated: "ऑपरेशंस को भेजा",
+  resolved: "हल हो गया",
+  closed: "बंद",
+  draft: "ड्राफ्ट",
+  accepted: "स्वीकृत",
+  returned_for_correction: "सुधार के लिए लौटाया",
+  in_progress: "प्रगति पर",
+  pending_verification: "सत्यापन बाकी",
+  verified_closed: "बंद व सत्यापित",
+  on_duty: "ड्यूटी पर",
+  off_duty: "ड्यूटी के बाहर",
+  on_leave: "छुट्टी पर",
+  present: "उपस्थित",
+  absent: "अनुपस्थित",
+};
+
+export function translateSupStatus(status: string | null | undefined, lang: SupLang): string {
+  if (!status) return "";
+  if (lang === "en") return status.replace(/_/g, " ");
+  return SUP_STATUS_HI[status.toLowerCase()] || status.replace(/_/g, " ");
+}

@@ -281,3 +281,207 @@ operationsAdminRoutes.post("/escalation-rules", requirePermission("incidents", "
   ).run(rId, body.eventType, body.severity, body.responsibleRole, body.responseDeadlineMinutes ?? 30, body.escalationTargetRole);
   return c.json({ id: rId }, 201);
 });
+
+// --- Supervisor Site Assignments, Shift Changes, Manual Attendance & Daily Report Reviews ---
+operationsAdminRoutes.get("/site-assignments", requirePermission("operations", "view"), (_c) => {
+  const assignments = db
+    .prepare(
+      `SELECT ssa.*, e.employee_code, e.full_name as supervisor_name, s.name as site_name, s.site_code
+       FROM supervisor_site_assignments ssa
+       JOIN employees e ON e.id = ssa.supervisor_employee_id
+       JOIN client_sites s ON s.id = ssa.site_id
+       ORDER BY ssa.created_at DESC`,
+    )
+    .all();
+  return _c.json({ assignments });
+});
+
+operationsAdminRoutes.post("/site-assignments", requirePermission("operations", "assign"), async (c) => {
+  const user = c.get("user");
+  const body = (await c.req.json().catch(() => ({}))) as {
+    supervisorEmployeeId: string;
+    siteId: string;
+    effectiveFrom?: string;
+    effectiveTo?: string | null;
+  };
+  if (!body.supervisorEmployeeId || !body.siteId) {
+    return c.json({ error: "supervisorEmployeeId and siteId are required" }, 400);
+  }
+  const aId = id("ssa_");
+  db.prepare(
+    `INSERT INTO supervisor_site_assignments (id, supervisor_employee_id, site_id, effective_from, effective_to, status, assigned_by)
+     VALUES (?, ?, ?, ?, ?, 'active', ?)
+     ON CONFLICT(supervisor_employee_id, site_id) DO UPDATE SET
+       effective_from = excluded.effective_from,
+       effective_to = excluded.effective_to,
+       status = 'active',
+       assigned_by = excluded.assigned_by,
+       updated_at = datetime('now')`,
+  ).run(
+    aId,
+    body.supervisorEmployeeId,
+    body.siteId,
+    body.effectiveFrom || new Date().toISOString().slice(0, 10),
+    body.effectiveTo || null,
+    user.id,
+  );
+  db.prepare(`UPDATE client_sites SET supervisor_id = ? WHERE id = ?`).run(body.supervisorEmployeeId, body.siteId);
+  auditExtended({
+    actorUserId: user.id,
+    action: "supervisor_site_assigned",
+    entityType: "supervisor_site_assignment",
+    entityId: aId,
+    newValue: { supervisorEmployeeId: body.supervisorEmployeeId, siteId: body.siteId },
+  });
+  return c.json({ id: aId, status: "active" }, 201);
+});
+
+operationsAdminRoutes.post("/site-assignments/:id/revoke", requirePermission("operations", "assign"), (c) => {
+  const user = c.get("user");
+  const aId = c.req.param("id");
+  const row = db.prepare(`SELECT * FROM supervisor_site_assignments WHERE id = ?`).get(aId) as
+    | { id: string; supervisor_employee_id: string; site_id: string }
+    | undefined;
+  if (!row) return c.json({ error: "Assignment not found" }, 404);
+  db.prepare(`UPDATE supervisor_site_assignments SET status = 'revoked', effective_to = date('now'), updated_at = datetime('now') WHERE id = ?`).run(
+    aId,
+  );
+  auditExtended({
+    actorUserId: user.id,
+    action: "supervisor_site_revoked",
+    entityType: "supervisor_site_assignment",
+    entityId: aId,
+    newValue: { supervisorEmployeeId: row.supervisor_employee_id, siteId: row.site_id, status: "revoked" },
+  });
+  return c.json({ ok: true, status: "revoked" });
+});
+
+operationsAdminRoutes.get("/daily-reports", requirePermission("operations", "view"), (_c) => {
+  const reports = db
+    .prepare(
+      `SELECT dsr.*, s.name as site_name, u.full_name as supervisor_name
+       FROM daily_site_reports dsr
+       JOIN client_sites s ON s.id = dsr.site_id
+       JOIN users u ON u.id = dsr.supervisor_user_id
+       ORDER BY dsr.report_date DESC, dsr.created_at DESC`,
+    )
+    .all();
+  return _c.json({ reports });
+});
+
+operationsAdminRoutes.post("/daily-reports/:id/review", requirePermission("operations", "approve"), async (c) => {
+  const user = c.get("user");
+  const reportId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as {
+    decision: "accepted" | "returned_for_correction";
+    reviewNotes?: string;
+  };
+  if (!["accepted", "returned_for_correction"].includes(body.decision)) {
+    return c.json({ error: "decision must be accepted or returned_for_correction" }, 400);
+  }
+  const rep = db.prepare(`SELECT * FROM daily_site_reports WHERE id = ?`).get(reportId) as any;
+  if (!rep) return c.json({ error: "Daily report not found" }, 404);
+
+  const now = nowIso();
+  db.prepare(
+    `UPDATE daily_site_reports SET status = ?, reviewed_by = ?, reviewed_at = ?, review_notes = ?, updated_at = ? WHERE id = ?`,
+  ).run(body.decision, user.id, now, body.reviewNotes || null, now, reportId);
+
+  db.prepare(
+    `INSERT INTO notifications (id, user_id, title, body, category, meta)
+     VALUES (?, ?, ?, ?, 'report', ?)`,
+  ).run(
+    id("not_"),
+    rep.supervisor_user_id,
+    `Daily report ${body.decision === "accepted" ? "accepted" : "returned for correction"}`,
+    `${rep.report_code}: ${body.reviewNotes || body.decision}`,
+    JSON.stringify({ reportId, status: body.decision }),
+  );
+  auditExtended({
+    actorUserId: user.id,
+    action: `daily_report_${body.decision}`,
+    entityType: "daily_site_report",
+    entityId: reportId,
+    reason: body.reviewNotes,
+  });
+  return c.json({ ok: true, status: body.decision });
+});
+
+operationsAdminRoutes.get("/manual-attendance", requirePermission("attendance", "view"), (_c) => {
+  const requests = db
+    .prepare(
+      `SELECT amr.*, e.full_name, e.employee_code, s.name as site_name
+       FROM attendance_manual_requests amr
+       JOIN employees e ON e.id = amr.employee_id
+       JOIN client_sites s ON s.id = amr.site_id
+       ORDER BY amr.created_at DESC`,
+    )
+    .all();
+  return _c.json({ requests });
+});
+
+operationsAdminRoutes.post("/manual-attendance/:id/review", requirePermission("attendance", "approve"), async (c) => {
+  const user = c.get("user");
+  const reqId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { status: "approved" | "rejected"; notes?: string };
+  const row = db.prepare(`SELECT * FROM attendance_manual_requests WHERE id = ?`).get(reqId) as any;
+  if (!row) return c.json({ error: "Manual request not found" }, 404);
+  if (row.status !== "pending") return c.json({ error: "Already reviewed" }, 409);
+
+  let attId: string | null = null;
+  db.transaction(() => {
+    if (body.status === "approved") {
+      attId = id("att_");
+      db.prepare(
+        `INSERT INTO attendance (
+           id, employee_id, site_id, shift_id, type, recorded_at, server_validated, validation_status,
+           source, manual_reason, entered_by, verified_by, verified_at, notes
+         ) VALUES (?, ?, ?, ?, ?, ?, 1, 'validated', 'supervisor_manual_approved', ?, ?, ?, ?, ?)`,
+      ).run(
+        attId,
+        row.employee_id,
+        row.site_id,
+        row.shift_id,
+        row.type,
+        row.reported_at,
+        row.reason,
+        row.requested_by,
+        user.id,
+        nowIso(),
+        row.notes,
+      );
+    }
+    db.prepare(
+      `UPDATE attendance_manual_requests SET status = ?, reviewed_by = ?, reviewed_at = ?, review_notes = ?, attendance_id = ? WHERE id = ?`,
+    ).run(body.status, user.id, nowIso(), body.notes || null, attId, reqId);
+  })();
+  return c.json({ ok: true, status: body.status, attendanceId: attId });
+});
+
+operationsAdminRoutes.post("/shift-changes/:id/review", requirePermission("rosters", "edit"), async (c) => {
+  const user = c.get("user");
+  const reqId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { status: "approved" | "rejected"; notes?: string };
+  const scr = db.prepare(`SELECT * FROM shift_change_requests WHERE id = ?`).get(reqId) as any;
+  if (!scr) return c.json({ error: "Shift change request not found" }, 404);
+  if (scr.status !== "pending") return c.json({ error: "Already reviewed" }, 409);
+
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE shift_change_requests SET status = ?, reviewed_by = ?, reviewed_at = ?, review_notes = ? WHERE id = ?`,
+    ).run(body.status, user.id, nowIso(), body.notes || null, reqId);
+
+    if (body.status === "approved") {
+      db.prepare(
+        `UPDATE shifts
+         SET employee_id = COALESCE(?, employee_id),
+             start_time = COALESCE(?, start_time),
+             end_time = COALESCE(?, end_time),
+             uncovered = CASE WHEN COALESCE(?, employee_id) IS NULL THEN 1 ELSE 0 END
+         WHERE id = ?`,
+      ).run(scr.new_employee_id, scr.requested_start_time, scr.requested_end_time, scr.new_employee_id, scr.shift_id);
+    }
+  })();
+
+  return c.json({ ok: true, status: body.status });
+});

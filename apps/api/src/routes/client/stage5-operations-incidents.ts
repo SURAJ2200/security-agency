@@ -68,7 +68,7 @@ clientStage5Routes.get("/operations/inspections", requireClientPerm("client.oper
        FROM site_inspections si
        JOIN client_sites s ON s.id = si.site_id
        LEFT JOIN employees sup ON sup.id = si.supervisor_id
-       WHERE s.client_id = ?${filter.clause}${siteClause}
+       WHERE s.client_id = ? AND COALESCE(si.status, 'submitted') = 'submitted' AND COALESCE(si.client_visible, 1) = 1${filter.clause}${siteClause}
        ORDER BY si.created_at DESC
        LIMIT 100`,
     )

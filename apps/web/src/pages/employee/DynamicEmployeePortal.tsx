@@ -43,7 +43,12 @@ export function DynamicEmployeeDashboard() {
   const charts = data?.charts || {};
   const tasks = data?.tasks || [];
 
-  const cardKeys = Object.keys(cards).filter((k) => k !== "kpi_my_shift");
+  const allowedEmployeeCardKeys = new Set([
+    "kpi_attendance_today",
+    "kpi_pending_leaves",
+    "kpi_pending_payroll",
+  ]);
+  const cardKeys = Object.keys(cards).filter((k) => k !== "kpi_my_shift" && allowedEmployeeCardKeys.has(k));
 
   return (
     <div className="space-y-6">
@@ -110,7 +115,7 @@ export function DynamicEmployeeDashboard() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        {Object.entries(charts).map(([chartKey, chartData]) => (
+        {Object.entries(charts).filter(([chartKey]) => chartKey === "chart_attendance_7d").map(([chartKey, chartData]) => (
           <Card key={chartKey} className="space-y-3">
             <CardTitle>{chartKey === "chart_attendance_7d" ? "7-Day Attendance Trend" : "Sales Pipeline"}</CardTitle>
             <div className="h-56 w-full">

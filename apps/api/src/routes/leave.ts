@@ -59,6 +59,24 @@ leaveRoutes.get(
   requireAuth,
   requireRoles("field_supervisor", "hr_manager", "operations_manager", "super_admin"),
   (c) => {
+    const user = c.get("user");
+    if (user.role === "field_supervisor") {
+      const empId = user.employee_id || "__none__";
+      const rows = db
+        .prepare(
+          `SELECT DISTINCT lr.*, lt.name as leave_type, e.full_name
+           FROM leave_requests lr
+           JOIN leave_types lt ON lt.id = lr.leave_type_id
+           JOIN employees e ON e.id = lr.employee_id
+           JOIN deployments d ON d.employee_id = e.id AND d.status = 'active'
+           LEFT JOIN supervisor_site_assignments ssa ON ssa.supervisor_employee_id = ? AND ssa.site_id = d.site_id
+           WHERE lr.status = 'pending'
+             AND (d.supervisor_id = ? OR ssa.status = 'active')
+           ORDER BY lr.created_at ASC`,
+        )
+        .all(empId, empId);
+      return c.json({ requests: rows });
+    }
     const rows = db
       .prepare(
         `SELECT lr.*, lt.name as leave_type, e.full_name
@@ -76,7 +94,7 @@ leaveRoutes.get(
 leaveRoutes.post(
   "/:id/review",
   requireAuth,
-  requireRoles("field_supervisor", "hr_manager", "operations_manager", "super_admin"),
+  requireRoles("hr_manager", "operations_manager", "super_admin", "branch_admin"),
   async (c) => {
     const body = await c.req.json();
     const status = body.status === "approved" ? "approved" : "rejected";

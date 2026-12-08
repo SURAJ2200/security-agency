@@ -1,0 +1,681 @@
+import { Hono } from "hono";
+import { supervisorManualAttendanceSchema } from "@sentricore/shared";
+import { db, id, nowIso } from "../../db/index.js";
+import {
+  assertSiteInScope,
+  employeeInSupervisorScope,
+  requireSupervisorPerm,
+  sqlInClause,
+} from "../../middleware/supervisor-scope.js";
+import { auditExtended } from "../../services/audit.js";
+import { notify, notifyRole } from "../../services/notifications.js";
+import { resolveSiteScopeIds } from "./helpers.js";
+
+export const supervisorStage3Routes = new Hono();
+
+// ─── MODULE 05: ATTENDANCE VERIFICATION, CORRECTIONS & MANUAL FALLBACK ──────
+
+supervisorStage3Routes.get("/attendance", requireSupervisorPerm("supervisor.attendance.read"), (c) => {
+  const ctx = c.get("supervisorCtx");
+  const siteId = c.req.query("siteId");
+  const date = c.req.query("date") || new Date().toISOString().slice(0, 10);
+  if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) {
+    return c.json({ error: "Forbidden: site outside assigned scope" }, 403);
+  }
+  const scopedSites = resolveSiteScopeIds(ctx, siteId);
+  if (scopedSites.length === 0) return c.json({ date, records: [], summary: {} });
+
+  const { clause, params } = sqlInClause(scopedSites);
+
+  const records = db
+    .prepare(
+      `SELECT a.id, a.employee_id, a.site_id, a.shift_id, a.type, a.recorded_at,
+              a.server_validated, a.validation_status, a.accuracy_meters, a.qr_verified,
+              a.late_minutes, a.overtime_minutes, a.notes, a.source, a.flagged,
+              a.flag_reason, a.verified_by, a.verified_at, a.verification_remarks,
+              e.employee_code, e.full_name, e.designation,
+              s.name as site_name,
+              sh.start_time as scheduled_start, sh.end_time as scheduled_end,
+              verifier.full_name as verified_by_name
+       FROM attendance a
+       JOIN employees e ON e.id = a.employee_id
+       JOIN client_sites s ON s.id = a.site_id
+       LEFT JOIN shifts sh ON sh.id = a.shift_id
+       LEFT JOIN users verifier ON verifier.id = a.verified_by
+       WHERE a.site_id IN ${clause} AND date(a.recorded_at) = ?
+       ORDER BY a.recorded_at DESC`,
+    )
+    .all(...params, date) as any[];
+
+  const scheduledShifts = db
+    .prepare(
+      `SELECT sh.id, sh.employee_id, sh.site_id, sh.start_time, sh.end_time, sh.uncovered,
+              e.employee_code, e.full_name, e.designation, s.name as site_name
+       FROM shifts sh
+       JOIN client_sites s ON s.id = sh.site_id
+       LEFT JOIN employees e ON e.id = sh.employee_id
+       WHERE sh.site_id IN ${clause} AND sh.shift_date = ? AND sh.status != 'cancelled'
+       ORDER BY sh.start_time ASC`,
+    )
+    .all(...params, date) as any[];
+
+  const checkedInEmpIds = new Set(records.filter((r) => r.type === "check_in").map((r) => r.employee_id));
+  const checkedOutEmpIds = new Set(records.filter((r) => r.type === "check_out").map((r) => r.employee_id));
+
+  const onLeaveIds = new Set(
+    (
+      db
+        .prepare(
+          `SELECT lr.employee_id FROM leave_requests lr
+           JOIN deployments d ON d.employee_id = lr.employee_id AND d.status = 'active'
+           WHERE d.site_id IN ${clause} AND lr.status = 'approved' AND lr.start_date <= ? AND lr.end_date >= ?`,
+        )
+        .all(...params, date, date) as Array<{ employee_id: string }>
+    ).map((r) => r.employee_id),
+  );
+
+  const missingCheckins = scheduledShifts.filter(
+    (sh) => sh.employee_id && !checkedInEmpIds.has(sh.employee_id) && !onLeaveIds.has(sh.employee_id),
+  );
+  const missingCheckouts = scheduledShifts.filter(
+    (sh) => sh.employee_id && checkedInEmpIds.has(sh.employee_id) && !checkedOutEmpIds.has(sh.employee_id),
+  );
+
+  const summary = {
+    scheduled: scheduledShifts.filter((s) => s.employee_id).length,
+    checkedIn: checkedInEmpIds.size,
+    checkedOut: checkedOutEmpIds.size,
+    present: checkedInEmpIds.size,
+    onLeave: onLeaveIds.size,
+    absent: missingCheckins.length,
+    late: records.filter((r) => r.type === "check_in" && (r.late_minutes || 0) > 0).length,
+    pendingVerification: records.filter((r) => ["pending", "needs_review"].includes(r.validation_status)).length,
+    exceptions: records.filter((r) => r.flagged === 1 || ["flagged", "rejected"].includes(r.validation_status)).length,
+    missingCheckouts: missingCheckouts.length,
+  };
+
+  return c.json({
+    date,
+    summary,
+    records,
+    missingCheckins,
+    missingCheckouts,
+  });
+});
+
+supervisorStage3Routes.get("/attendance/live", requireSupervisorPerm("supervisor.attendance.read"), (c) => {
+  const ctx = c.get("supervisorCtx");
+  const siteId = c.req.query("siteId");
+  if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+  const scopedSites = resolveSiteScopeIds(ctx, siteId);
+  if (scopedSites.length === 0) return c.json({ records: [] });
+  const { clause, params } = sqlInClause(scopedSites);
+
+  const records = db
+    .prepare(
+      `SELECT a.id, a.employee_id, a.site_id, a.shift_id, a.type, a.recorded_at,
+              a.server_validated, a.validation_status, a.accuracy_meters, a.qr_verified,
+              a.late_minutes, a.notes, a.source, a.flagged, a.flag_reason, a.verified_by, a.verified_at,
+              e.employee_code, e.full_name, e.designation, s.name as site_name
+       FROM attendance a
+       JOIN employees e ON e.id = a.employee_id
+       JOIN client_sites s ON s.id = a.site_id
+       WHERE a.site_id IN ${clause} AND datetime(a.recorded_at) >= datetime('now', '-36 hours')
+       ORDER BY a.recorded_at DESC LIMIT 100`,
+    )
+    .all(...params);
+  return c.json({ records });
+});
+
+supervisorStage3Routes.get("/attendance/monthly", requireSupervisorPerm("supervisor.attendance.read"), (c) => {
+  const ctx = c.get("supervisorCtx");
+  const siteId = c.req.query("siteId");
+  const month = c.req.query("month") || new Date().toISOString().slice(0, 7);
+  if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+  const scopedSites = resolveSiteScopeIds(ctx, siteId);
+  if (scopedSites.length === 0) return c.json({ month, summary: [] });
+  const { clause, params } = sqlInClause(scopedSites);
+
+  const summary = db
+    .prepare(
+      `SELECT e.id as employee_id, e.employee_code, e.full_name, e.designation, s.name as site_name,
+              COUNT(DISTINCT CASE WHEN a.type = 'check_in' THEN date(a.recorded_at) END) as present_shifts,
+              COUNT(DISTINCT CASE WHEN a.type = 'check_in' AND a.late_minutes > 0 THEN date(a.recorded_at) END) as late_arrivals,
+              COALESCE(SUM(a.overtime_minutes), 0) as overtime_minutes,
+              (SELECT COUNT(*) FROM shifts sh WHERE sh.employee_id = e.id AND sh.site_id IN ${clause} AND substr(sh.shift_date, 1, 7) = ? AND sh.status != 'cancelled') as scheduled_shifts,
+              (SELECT COUNT(*) FROM leave_requests lr WHERE lr.employee_id = e.id AND lr.status = 'approved' AND substr(lr.start_date, 1, 7) = ?) as approved_leaves,
+              (SELECT COUNT(*) FROM attendance_corrections ac WHERE ac.employee_id = e.id AND ac.status = 'pending' AND substr(ac.shift_date, 1, 7) = ?) as pending_corrections,
+              (SELECT COALESCE(SUM(ot.approved_hours), 0) FROM overtime_requests ot WHERE ot.employee_id = e.id AND ot.status = 'approved' AND substr(ot.shift_date, 1, 7) = ?) as approved_overtime_hours
+       FROM deployments d
+       JOIN employees e ON e.id = d.employee_id
+       JOIN client_sites s ON s.id = d.site_id
+       LEFT JOIN attendance a ON a.employee_id = e.id AND a.site_id = d.site_id AND substr(a.recorded_at, 1, 7) = ?
+       WHERE d.site_id IN ${clause} AND d.status = 'active'
+       GROUP BY e.id, s.id
+       ORDER BY s.name, e.full_name`,
+    )
+    .all(...params, month, month, month, month, month, ...params) as any[];
+
+  return c.json({
+    month,
+    summary: summary.map((row) => ({
+      ...row,
+      absent_shifts: Math.max(0, (row.scheduled_shifts || 0) - (row.present_shifts || 0) - (row.approved_leaves || 0)),
+      recorded_hours: (row.present_shifts || 0) * 12,
+    })),
+  });
+});
+
+supervisorStage3Routes.post(
+  "/attendance/:id/verify",
+  requireSupervisorPerm("supervisor.attendance.verify"),
+  async (c) => {
+    const ctx = c.get("supervisorCtx");
+    const attId = c.req.param("id");
+    const body = (await c.req.json().catch(() => ({}))) as { remarks?: string };
+
+    const att = db.prepare(`SELECT * FROM attendance WHERE id = ?`).get(attId) as any;
+    if (!att) return c.json({ error: "Attendance record not found" }, 404);
+    if (!assertSiteInScope(ctx, att.site_id)) {
+      return c.json({ error: "Forbidden: attendance record belongs to unassigned site" }, 403);
+    }
+
+    if (att.verified_by && att.validation_status === "validated") {
+      return c.json({ error: "Attendance record is already verified" }, 409);
+    }
+
+    const now = nowIso();
+    // Preserve recorded_at strictly — only update verification metadata
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE attendance
+         SET validation_status = 'validated', server_validated = 1, flagged = 0,
+             verified_by = ?, verified_at = ?, verification_remarks = ?
+         WHERE id = ?`,
+      ).run(ctx.user.id, now, body.remarks || "Verified by field supervisor", attId);
+
+      db.prepare(
+        `INSERT INTO attendance_verifications (id, attendance_id, site_id, supervisor_user_id, decision, remarks)
+         VALUES (?, ?, ?, ?, 'verified', ?)`,
+      ).run(id("attv_"), attId, att.site_id, ctx.user.id, body.remarks || null);
+    })();
+
+    const emp = db.prepare(`SELECT user_id, full_name FROM employees WHERE id = ?`).get(att.employee_id) as
+      | { user_id: string | null; full_name: string }
+      | undefined;
+    if (emp?.user_id) {
+      notify({
+        userId: emp.user_id,
+        title: "Attendance verified",
+        body: `Your ${att.type.replace("_", " ")} on ${att.recorded_at.slice(0, 10)} was verified by supervisor.`,
+        category: "attendance",
+        meta: { attendanceId: attId },
+      });
+    }
+
+    auditExtended({
+      actorUserId: ctx.user.id,
+      action: "supervisor_attendance_verified",
+      entityType: "attendance",
+      entityId: attId,
+      previousValue: { validation_status: att.validation_status },
+      newValue: { validation_status: "validated", siteId: att.site_id },
+      reason: body.remarks || undefined,
+    });
+
+    return c.json({ ok: true, validationStatus: "validated", verifiedAt: now });
+  },
+);
+
+supervisorStage3Routes.post(
+  "/attendance/:id/flag",
+  requireSupervisorPerm("supervisor.attendance.flag"),
+  async (c) => {
+    const ctx = c.get("supervisorCtx");
+    const attId = c.req.param("id");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      decision?: "flagged" | "clarification_requested";
+      reason?: string;
+      escalate?: boolean;
+    };
+    if (!body.reason?.trim()) return c.json({ error: "Reason is required to flag attendance" }, 400);
+
+    const att = db.prepare(`SELECT * FROM attendance WHERE id = ?`).get(attId) as any;
+    if (!att) return c.json({ error: "Attendance record not found" }, 404);
+    if (!assertSiteInScope(ctx, att.site_id)) return c.json({ error: "Forbidden" }, 403);
+
+    const decision = body.decision === "clarification_requested" ? "clarification_requested" : "flagged";
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE attendance
+         SET validation_status = 'needs_review', flagged = 1, flag_reason = ?, verification_remarks = ?
+         WHERE id = ?`,
+      ).run(body.reason!.trim(), body.reason!.trim(), attId);
+
+      db.prepare(
+        `INSERT INTO attendance_verifications (id, attendance_id, site_id, supervisor_user_id, decision, remarks)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(id("attv_"), attId, att.site_id, ctx.user.id, decision, body.reason!.trim());
+    })();
+
+    const emp = db.prepare(`SELECT user_id, full_name FROM employees WHERE id = ?`).get(att.employee_id) as
+      | { user_id: string | null; full_name: string }
+      | undefined;
+    if (emp?.user_id) {
+      notify({
+        userId: emp.user_id,
+        title: decision === "clarification_requested" ? "Attendance clarification requested" : "Attendance flagged",
+        body: body.reason.trim(),
+        category: "attendance",
+        meta: { attendanceId: attId },
+      });
+    }
+
+    if (body.escalate) {
+      notifyRole("operations_manager", {
+        title: "Suspicious attendance record escalated",
+        body: `${emp?.full_name || "Employee"}: ${body.reason.trim()}`,
+        category: "attendance",
+        meta: { attendanceId: attId, siteId: att.site_id },
+      });
+    }
+
+    auditExtended({
+      actorUserId: ctx.user.id,
+      action: `supervisor_attendance_${decision}`,
+      entityType: "attendance",
+      entityId: attId,
+      reason: body.reason.trim(),
+    });
+
+    return c.json({ ok: true, decision });
+  },
+);
+
+supervisorStage3Routes.get(
+  "/attendance/manual-requests",
+  requireSupervisorPerm("supervisor.attendance.read"),
+  (c) => {
+    const ctx = c.get("supervisorCtx");
+    if (ctx.authorizedSiteIds.length === 0) return c.json({ requests: [] });
+    const { clause, params } = sqlInClause(ctx.authorizedSiteIds);
+    const requests = db
+      .prepare(
+        `SELECT amr.*, e.employee_code, e.full_name, s.name as site_name
+         FROM attendance_manual_requests amr
+         JOIN employees e ON e.id = amr.employee_id
+         JOIN client_sites s ON s.id = amr.site_id
+         WHERE amr.site_id IN ${clause}
+         ORDER BY amr.created_at DESC LIMIT 50`,
+      )
+      .all(...params);
+    return c.json({ requests });
+  },
+);
+
+supervisorStage3Routes.post(
+  "/attendance/manual-requests",
+  requireSupervisorPerm("supervisor.attendance.manual_request"),
+  async (c) => {
+    const ctx = c.get("supervisorCtx");
+    const parsed = supervisorManualAttendanceSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+    if (!assertSiteInScope(ctx, parsed.data.siteId)) {
+      return c.json({ error: "Forbidden: site outside scope" }, 403);
+    }
+
+    const deployed = db
+      .prepare(`SELECT id FROM deployments WHERE employee_id = ? AND site_id = ? AND status = 'active'`)
+      .get(parsed.data.employeeId, parsed.data.siteId);
+    if (!deployed) {
+      return c.json({ error: "Employee is not deployed at this site" }, 400);
+    }
+
+    const reqId = id("amr_");
+    // Manual attendance requires Operations/HR approval — never silently marked validated!
+    db.prepare(
+      `INSERT INTO attendance_manual_requests (
+         id, employee_id, site_id, shift_id, requested_by, type, reported_at, reason, notes, evidence_path, status
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+    ).run(
+      reqId,
+      parsed.data.employeeId,
+      parsed.data.siteId,
+      parsed.data.shiftId ?? null,
+      ctx.user.id,
+      parsed.data.type,
+      parsed.data.reportedAt,
+      parsed.data.reason,
+      parsed.data.notes,
+      parsed.data.evidencePath ?? null,
+    );
+
+    notifyRole("operations_manager", {
+      title: "Manual attendance fallback awaiting approval",
+      body: `${parsed.data.reason}: ${parsed.data.notes}`,
+      category: "attendance",
+      meta: { manualRequestId: reqId, siteId: parsed.data.siteId },
+    });
+
+    auditExtended({
+      actorUserId: ctx.user.id,
+      action: "supervisor_manual_attendance_requested",
+      entityType: "attendance_manual_request",
+      entityId: reqId,
+      newValue: { employeeId: parsed.data.employeeId, siteId: parsed.data.siteId, type: parsed.data.type },
+    });
+
+    return c.json({ id: reqId, status: "pending", requiresApproval: true }, 201);
+  },
+);
+
+supervisorStage3Routes.get(
+  "/attendance-corrections",
+  requireSupervisorPerm("supervisor.attendance.read"),
+  (c) => {
+    const ctx = c.get("supervisorCtx");
+    if (ctx.authorizedSiteIds.length === 0) return c.json({ corrections: [] });
+    const { clause, params } = sqlInClause(ctx.authorizedSiteIds);
+    const corrections = db
+      .prepare(
+        `SELECT DISTINCT ac.*, e.employee_code, e.full_name, e.designation,
+                s.name as site_name, a.recorded_at as original_recorded_at, a.validation_status as original_validation_status
+         FROM attendance_corrections ac
+         JOIN employees e ON e.id = ac.employee_id
+         JOIN deployments d ON d.employee_id = e.id AND d.status = 'active'
+         JOIN client_sites s ON s.id = d.site_id
+         LEFT JOIN attendance a ON a.id = ac.attendance_id
+         WHERE d.site_id IN ${clause}
+         ORDER BY ac.created_at DESC LIMIT 60`,
+      )
+      .all(...params);
+    return c.json({ corrections });
+  },
+);
+
+supervisorStage3Routes.post(
+  "/attendance-corrections/:id/review",
+  requireSupervisorPerm("supervisor.attendance.request_correction"),
+  async (c) => {
+    const ctx = c.get("supervisorCtx");
+    const corrId = c.req.param("id");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      action: "recommend_approve" | "recommend_reject" | "request_info" | "approved" | "rejected";
+      notes?: string;
+    };
+
+    const corr = db.prepare(`SELECT * FROM attendance_corrections WHERE id = ?`).get(corrId) as any;
+    if (!corr) return c.json({ error: "Correction request not found" }, 404);
+    if (!employeeInSupervisorScope(ctx, corr.employee_id)) {
+      return c.json({ error: "Forbidden: employee outside authorized scope" }, 403);
+    }
+
+    if (body.action === "approved" || body.action === "rejected") {
+      if (!ctx.permissions.includes("supervisor.attendance.approve_correction_final")) {
+        return c.json(
+          { error: "Forbidden: final correction approval requires HR/Operations authorization" },
+          403,
+        );
+      }
+      db.prepare(`UPDATE attendance_corrections SET status = ?, reviewer_id = ?, reviewed_at = ? WHERE id = ?`).run(
+        body.action,
+        ctx.user.id,
+        nowIso(),
+        corrId,
+      );
+      auditExtended({
+        actorUserId: ctx.user.id,
+        action: `attendance_correction_${body.action}`,
+        entityType: "attendance_correction",
+        entityId: corrId,
+      });
+      return c.json({ ok: true, status: body.action });
+    }
+
+    const recMap = {
+      recommend_approve: "recommend_approve",
+      recommend_reject: "recommend_reject",
+      request_info: "clarification_requested",
+    } as const;
+    const recommendation = recMap[body.action];
+    if (!recommendation) return c.json({ error: "Invalid review action" }, 400);
+
+    db.prepare(
+      `UPDATE attendance_corrections
+       SET supervisor_recommendation = ?, supervisor_notes = ?, supervisor_recommended_by = ?, supervisor_recommended_at = ?
+       WHERE id = ?`,
+    ).run(recommendation, body.notes || null, ctx.user.id, nowIso(), corrId);
+
+    notifyRole("hr_manager", {
+      title: `Attendance correction ${recommendation.replace(/_/g, " ")}`,
+      body: `Supervisor reviewed correction for ${corr.shift_date}: ${body.notes || corr.reason}`,
+      category: "attendance",
+      meta: { correctionId: corrId },
+    });
+
+    auditExtended({
+      actorUserId: ctx.user.id,
+      action: `supervisor_correction_${recommendation}`,
+      entityType: "attendance_correction",
+      entityId: corrId,
+      reason: body.notes,
+    });
+
+    return c.json({ ok: true, recommendation });
+  },
+);
+
+supervisorStage3Routes.get("/overtime-requests", requireSupervisorPerm("supervisor.attendance.read"), (c) => {
+  const ctx = c.get("supervisorCtx");
+  if (ctx.authorizedSiteIds.length === 0) return c.json({ overtime: [] });
+  const { clause, params } = sqlInClause(ctx.authorizedSiteIds);
+  const overtime = db
+    .prepare(
+      `SELECT ot.*, e.employee_code, e.full_name, s.name as site_name
+       FROM overtime_requests ot
+       JOIN employees e ON e.id = ot.employee_id
+       LEFT JOIN client_sites s ON s.id = ot.site_id
+       WHERE ot.site_id IN ${clause}
+       ORDER BY ot.created_at DESC LIMIT 50`,
+    )
+    .all(...params);
+  return c.json({ overtime });
+});
+
+supervisorStage3Routes.post(
+  "/overtime-requests",
+  requireSupervisorPerm("supervisor.attendance.overtime_recommend"),
+  async (c) => {
+    const ctx = c.get("supervisorCtx");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      employeeId: string;
+      siteId: string;
+      shiftDate: string;
+      requestedHours: number;
+      reason: string;
+    };
+    if (!body.employeeId || !body.siteId || !body.shiftDate || !body.requestedHours || !body.reason?.trim()) {
+      return c.json({ error: "employeeId, siteId, shiftDate, requestedHours, and reason required" }, 400);
+    }
+    if (!assertSiteInScope(ctx, body.siteId)) return c.json({ error: "Forbidden" }, 403);
+
+    const hasAttendance = db
+      .prepare(`SELECT id FROM attendance WHERE employee_id = ? AND site_id = ? AND date(recorded_at) = ? LIMIT 1`)
+      .get(body.employeeId, body.siteId, body.shiftDate);
+    if (!hasAttendance) {
+      return c.json({ error: "Actual recorded attendance required before recommending overtime" }, 400);
+    }
+
+    const otId = id("ot_");
+    db.prepare(
+      `INSERT INTO overtime_requests (id, employee_id, site_id, shift_date, recorded_hours, requested_hours, reason, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
+    ).run(otId, body.employeeId, body.siteId, body.shiftDate, body.requestedHours, body.requestedHours, body.reason.trim());
+
+    notifyRole("operations_manager", {
+      title: "Overtime recommendation submitted",
+      body: `${body.requestedHours}h recommended for ${body.shiftDate}: ${body.reason.trim()}`,
+      category: "attendance",
+      meta: { overtimeId: otId, siteId: body.siteId },
+    });
+
+    return c.json({ id: otId, status: "pending" }, 201);
+  },
+);
+
+// ─── MODULE 06: LEAVE REQUESTS REVIEW ─────────────────────────────────────────
+
+supervisorStage3Routes.get("/leave", requireSupervisorPerm("supervisor.leave.review"), (c) => {
+  const ctx = c.get("supervisorCtx");
+  const siteId = c.req.query("siteId");
+  if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+  const scopedSites = resolveSiteScopeIds(ctx, siteId);
+  if (scopedSites.length === 0) return c.json({ requests: [] });
+  const { clause, params } = sqlInClause(scopedSites);
+
+  const requests = db
+    .prepare(
+      `SELECT DISTINCT lr.id, lr.employee_id, lr.leave_type_id, lr.start_date, lr.end_date,
+              lr.reason, lr.status, lr.supervisor_recommendation, lr.supervisor_notes,
+              lr.supervisor_recommended_at, lr.clarification_request, lr.review_notes, lr.created_at,
+              lt.name as leave_type, lt.code as leave_code,
+              e.employee_code, e.full_name, e.designation,
+              s.id as site_id, s.name as site_name,
+              (SELECT COUNT(*) FROM shifts sh WHERE sh.employee_id = lr.employee_id AND sh.site_id IN ${clause} AND sh.shift_date BETWEEN lr.start_date AND lr.end_date AND sh.status != 'cancelled') as affected_shifts_count,
+              (SELECT lb.balance_days FROM leave_balances lb WHERE lb.employee_id = lr.employee_id AND lb.leave_type_id = lr.leave_type_id) as balance_days
+       FROM leave_requests lr
+       JOIN leave_types lt ON lt.id = lr.leave_type_id
+       JOIN employees e ON e.id = lr.employee_id
+       JOIN deployments d ON d.employee_id = e.id AND d.status = 'active'
+       JOIN client_sites s ON s.id = d.site_id
+       WHERE d.site_id IN ${clause}
+       ORDER BY lr.created_at DESC LIMIT 80`,
+    )
+    .all(...params, ...params);
+
+  return c.json({ requests });
+});
+
+supervisorStage3Routes.get("/leave/:id", requireSupervisorPerm("supervisor.leave.review"), (c) => {
+  const ctx = c.get("supervisorCtx");
+  const leave = db
+    .prepare(
+      `SELECT lr.id, lr.employee_id, lr.leave_type_id, lr.start_date, lr.end_date, lr.reason,
+              lr.status, lr.supervisor_recommendation, lr.supervisor_notes, lr.supervisor_recommended_at,
+              lr.clarification_request, lr.review_notes, lr.created_at,
+              lt.name as leave_type, e.employee_code, e.full_name, e.designation
+       FROM leave_requests lr
+       JOIN leave_types lt ON lt.id = lr.leave_type_id
+       JOIN employees e ON e.id = lr.employee_id
+       WHERE lr.id = ?`,
+    )
+    .get(c.req.param("id")) as any;
+  if (!leave) return c.json({ error: "Leave request not found" }, 404);
+  if (!employeeInSupervisorScope(ctx, leave.employee_id)) {
+    return c.json({ error: "Forbidden: employee not assigned to your sites" }, 403);
+  }
+
+  const { clause, params } = sqlInClause(ctx.authorizedSiteIds);
+  const affectedShifts = db
+    .prepare(
+      `SELECT sh.id, sh.shift_date, sh.start_time, sh.end_time, sh.status, s.name as site_name
+       FROM shifts sh JOIN client_sites s ON s.id = sh.site_id
+       WHERE sh.employee_id = ? AND sh.site_id IN ${clause} AND sh.shift_date BETWEEN ? AND ?`,
+    )
+    .all(leave.employee_id, ...params, leave.start_date, leave.end_date);
+
+  return c.json({ leave, affectedShifts });
+});
+
+supervisorStage3Routes.post("/leave/:id/review", requireSupervisorPerm("supervisor.leave.review"), async (c) => {
+  const ctx = c.get("supervisorCtx");
+  const leaveId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as {
+    decision: "recommend_approve" | "recommend_reject" | "clarification" | "approved" | "rejected";
+    notes?: string;
+    escalateTo?: "hr_manager" | "operations_manager";
+  };
+
+  const leave = db.prepare(`SELECT * FROM leave_requests WHERE id = ?`).get(leaveId) as any;
+  if (!leave) return c.json({ error: "Leave request not found" }, 404);
+  if (!employeeInSupervisorScope(ctx, leave.employee_id)) {
+    return c.json({ error: "Forbidden: employee outside assigned supervisor sites" }, 403);
+  }
+  if (leave.status !== "pending") return c.json({ error: "Leave request already finalized" }, 409);
+
+  if (body.decision === "approved" || body.decision === "rejected") {
+    if (!ctx.permissions.includes("supervisor.leave.approve_final")) {
+      return c.json(
+        {
+          error: "Forbidden: final leave approval requires explicit permission. Submit recommend_approve or recommend_reject.",
+        },
+        403,
+      );
+    }
+    db.prepare(`UPDATE leave_requests SET status = ?, reviewed_by = ?, review_notes = ? WHERE id = ?`).run(
+      body.decision,
+      ctx.user.id,
+      body.notes || null,
+      leaveId,
+    );
+    return c.json({ ok: true, status: body.decision });
+  }
+
+  if (!["recommend_approve", "recommend_reject", "clarification"].includes(body.decision)) {
+    return c.json({ error: "Invalid supervisor leave review decision" }, 400);
+  }
+
+  db.prepare(
+    `UPDATE leave_requests
+     SET supervisor_recommendation = ?, supervisor_notes = ?, supervisor_recommended_by = ?,
+         supervisor_recommended_at = ?, clarification_request = CASE WHEN ? = 'clarification' THEN ? ELSE clarification_request END
+     WHERE id = ?`,
+  ).run(
+    body.decision,
+    body.notes || null,
+    ctx.user.id,
+    nowIso(),
+    body.decision,
+    body.notes || "Clarification requested by supervisor",
+    leaveId,
+  );
+
+  const targetRole = body.escalateTo || "hr_manager";
+  notifyRole(targetRole, {
+    title: `Supervisor leave ${body.decision.replace(/_/g, " ")}`,
+    body: `${leave.start_date} to ${leave.end_date}: ${body.notes || "Reviewed for operational coverage"}`,
+    category: "leave",
+    meta: { leaveId },
+  });
+
+  if (body.decision === "clarification") {
+    const emp = db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(leave.employee_id) as
+      | { user_id: string | null }
+      | undefined;
+    if (emp?.user_id) {
+      notify({
+        userId: emp.user_id,
+        title: "Leave request clarification requested",
+        body: body.notes || "Your supervisor asked for clarification on your leave request.",
+        category: "leave",
+        meta: { leaveId },
+      });
+    }
+  }
+
+  auditExtended({
+    actorUserId: ctx.user.id,
+    action: `supervisor_leave_${body.decision}`,
+    entityType: "leave_request",
+    entityId: leaveId,
+    reason: body.notes,
+  });
+
+  return c.json({ ok: true, recommendation: body.decision });
+});

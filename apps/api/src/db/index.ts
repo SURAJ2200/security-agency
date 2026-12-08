@@ -343,6 +343,101 @@ function runStageMigrations() {
   ensureColumn("users", "audio_assist", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn("notifications", "acknowledged_at", "TEXT");
   ensureColumn("grievances", "is_sensitive", "INTEGER NOT NULL DEFAULT 0");
+
+  // Supervisor Portal extensions on existing tables
+  ensureColumn("attendance", "verification_remarks", "TEXT");
+  ensureColumn("attendance", "flagged", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("attendance", "flag_reason", "TEXT");
+  ensureColumn("attendance", "verified_by", "TEXT");
+  ensureColumn("attendance", "verified_at", "TEXT");
+
+  ensureColumn("attendance_corrections", "supervisor_recommendation", "TEXT");
+  ensureColumn("attendance_corrections", "supervisor_notes", "TEXT");
+  ensureColumn("attendance_corrections", "supervisor_recommended_by", "TEXT");
+  ensureColumn("attendance_corrections", "supervisor_recommended_at", "TEXT");
+  ensureColumn("attendance_corrections", "evidence_path", "TEXT");
+
+  ensureColumn("leave_requests", "supervisor_recommendation", "TEXT");
+  ensureColumn("leave_requests", "supervisor_notes", "TEXT");
+  ensureColumn("leave_requests", "supervisor_recommended_by", "TEXT");
+  ensureColumn("leave_requests", "supervisor_recommended_at", "TEXT");
+  ensureColumn("leave_requests", "clarification_request", "TEXT");
+
+  ensureColumn("shift_change_requests", "site_id", "TEXT");
+  ensureColumn("shift_change_requests", "employee_id", "TEXT");
+  ensureColumn("shift_change_requests", "requested_by", "TEXT");
+  ensureColumn("shift_change_requests", "effective_date", "TEXT");
+  ensureColumn("shift_change_requests", "requested_start_time", "TEXT");
+  ensureColumn("shift_change_requests", "requested_end_time", "TEXT");
+  ensureColumn("shift_change_requests", "additional_manpower", "INTEGER DEFAULT 0");
+  ensureColumn("shift_change_requests", "reviewed_by", "TEXT");
+  ensureColumn("shift_change_requests", "reviewed_at", "TEXT");
+  ensureColumn("shift_change_requests", "review_notes", "TEXT");
+
+  ensureColumn("replacement_requests", "shift_date", "TEXT");
+  ensureColumn("replacement_requests", "shift_start", "TEXT");
+  ensureColumn("replacement_requests", "shift_end", "TEXT");
+  ensureColumn("replacement_requests", "required_designation", "TEXT");
+  ensureColumn("replacement_requests", "original_employee_id", "TEXT");
+  ensureColumn("replacement_requests", "priority", "TEXT DEFAULT 'medium'");
+  ensureColumn("replacement_requests", "instructions", "TEXT");
+  ensureColumn("replacement_requests", "requested_by", "TEXT");
+
+  ensureColumn("site_inspections", "inspection_code", "TEXT");
+  ensureColumn("site_inspections", "shift_id", "TEXT");
+  ensureColumn("site_inspections", "inspection_date", "TEXT");
+  ensureColumn("site_inspections", "inspection_type", "TEXT DEFAULT 'routine'");
+  ensureColumn("site_inspections", "checklist_json", "TEXT DEFAULT '[]'");
+  ensureColumn("site_inspections", "overall_result", "TEXT DEFAULT 'satisfactory'");
+  ensureColumn("site_inspections", "status", "TEXT DEFAULT 'submitted'");
+  ensureColumn("site_inspections", "client_visible", "INTEGER NOT NULL DEFAULT 1");
+  ensureColumn("site_inspections", "reviewed_by", "TEXT");
+  ensureColumn("site_inspections", "reviewed_at", "TEXT");
+  ensureColumn("site_inspections", "review_notes", "TEXT");
+
+  ensureColumn("employee_tasks", "shift_id", "TEXT");
+  ensureColumn("employee_tasks", "assigned_by_user_id", "TEXT");
+  ensureColumn("employee_tasks", "priority", "TEXT DEFAULT 'medium'");
+  ensureColumn("employee_tasks", "required_evidence", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("employee_tasks", "evidence_path", "TEXT");
+
+  ensureColumn("incidents", "occurrence_at", "TEXT");
+  ensureColumn("incidents", "immediate_action", "TEXT");
+  ensureColumn("incidents", "employee_id", "TEXT");
+  ensureColumn("incidents", "evidence_paths", "TEXT DEFAULT '[]'");
+  ensureColumn("incidents", "acknowledged_by", "TEXT");
+  ensureColumn("incidents", "acknowledged_at", "TEXT");
+  ensureColumn("incidents", "escalated_to_ops", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("incidents", "escalated_at", "TEXT");
+  ensureColumn("incidents", "escalated_reason", "TEXT");
+
+  // Ensure default 12-point inspection template exists
+  const tplCount = (db.prepare(`SELECT COUNT(*) as c FROM inspection_templates`).get() as { c: number }).c;
+  if (tplCount === 0) {
+    const defaultChecklist = [
+      { key: "required_guards_available", label: "Required guards available" },
+      { key: "guards_at_posts", label: "Guards present at assigned posts" },
+      { key: "uniform_condition", label: "Uniform condition" },
+      { key: "id_cards_available", label: "Employee ID cards available" },
+      { key: "required_equipment", label: "Required equipment available" },
+      { key: "visitor_register", label: "Visitor register maintained" },
+      { key: "entry_exit_procedures", label: "Entry and exit procedures followed" },
+      { key: "patrol_completed", label: "Patrol responsibilities completed" },
+      { key: "site_instructions_followed", label: "Site instructions followed" },
+      { key: "emergency_contacts_available", label: "Relevant emergency contacts available" },
+      { key: "outstanding_operational_issues", label: "No critical outstanding operational issues" },
+      { key: "overall_inspection_result", label: "Overall inspection result" },
+    ];
+    db.prepare(
+      `INSERT INTO inspection_templates (id, name, description, checklist_json, is_default)
+       VALUES (?, ?, ?, ?, 1)`,
+    ).run(
+      "itpl_default_12",
+      "Standard 12-Point Security Site Inspection",
+      "Default SentriCore field inspection checklist covering staffing, uniform, ID, equipment, visitor logs, patrols and safety.",
+      JSON.stringify(defaultChecklist),
+    );
+  }
 }
 
 runStageMigrations();

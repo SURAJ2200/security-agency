@@ -89,39 +89,59 @@ replacementRoutes.post(
     const body = await c.req.json();
     const replacement = db
       .prepare(`SELECT * FROM replacement_requests WHERE id = ?`)
-      .get(c.req.param("id")) as { id: string; site_id: string; status: string } | undefined;
+      .get(c.req.param("id")) as
+      | { id: string; site_id: string; shift_id: string | null; shift_date?: string | null; status: string }
+      | undefined;
     if (!replacement) return c.json({ error: "Not found" }, 404);
-    if (replacement.status !== "open") return c.json({ error: "Already handled" }, 409);
+    if (!["open", "submitted", "under_review", "candidate_identified", "approved"].includes(replacement.status)) {
+      return c.json({ error: "Already handled" }, 409);
+    }
 
     const employee = db
       .prepare(`SELECT * FROM employees WHERE id = ?`)
-      .get(body.employeeId) as { id: string; designation: string; user_id: string | null } | undefined;
-    if (!employee) return c.json({ error: "Employee not found" }, 404);
+      .get(body.employeeId) as { id: string; designation: string; status: string; user_id: string | null } | undefined;
+    if (!employee || employee.status !== "active") return c.json({ error: "Active employee required" }, 404);
+
+    const checkDate = replacement.shift_date || new Date().toISOString().slice(0, 10);
+    const leaveConflict = db
+      .prepare(`SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ?`)
+      .get(employee.id, checkDate, checkDate);
+    if (leaveConflict) {
+      return c.json({ error: "Employee is on approved leave on target replacement date" }, 409);
+    }
 
     const site = db
       .prepare(`SELECT client_id FROM client_sites WHERE id = ?`)
       .get(replacement.site_id) as { client_id: string };
 
     const deploymentId = id("dep_");
-    db.prepare(
-      `INSERT INTO deployments (id, client_id, site_id, employee_id, designation, shift_start, shift_end, start_date, status)
-       VALUES (?, ?, ?, ?, ?, '08:00', '20:00', ?, 'active')`,
-    ).run(
-      deploymentId,
-      site.client_id,
-      replacement.site_id,
-      employee.id,
-      employee.designation,
-      new Date().toISOString().slice(0, 10),
-    );
+    db.transaction(() => {
+      db.prepare(
+        `INSERT INTO deployments (id, client_id, site_id, employee_id, designation, shift_start, shift_end, start_date, status)
+         VALUES (?, ?, ?, ?, ?, '08:00', '20:00', ?, 'active')`,
+      ).run(
+        deploymentId,
+        site.client_id,
+        replacement.site_id,
+        employee.id,
+        employee.designation,
+        checkDate,
+      );
 
-    db.prepare(
-      `UPDATE replacement_requests SET status = 'assigned', assigned_employee_id = ?, approved_by = ?, suggested_employee_id = ? WHERE id = ?`,
-    ).run(employee.id, c.get("user").id, employee.id, replacement.id);
+      db.prepare(
+        `UPDATE replacement_requests SET status = 'assigned', assigned_employee_id = ?, approved_by = ?, suggested_employee_id = COALESCE(suggested_employee_id, ?) WHERE id = ?`,
+      ).run(employee.id, c.get("user").id, employee.id, replacement.id);
 
-    db.prepare(
-      `UPDATE shifts SET uncovered = 0, status = 'scheduled', employee_id = ? WHERE site_id = ? AND uncovered = 1`,
-    ).run(employee.id, replacement.site_id);
+      if (replacement.shift_id) {
+        db.prepare(
+          `UPDATE shifts SET uncovered = 0, status = 'scheduled', employee_id = ? WHERE id = ?`,
+        ).run(employee.id, replacement.shift_id);
+      } else {
+        db.prepare(
+          `UPDATE shifts SET uncovered = 0, status = 'scheduled', employee_id = ? WHERE site_id = ? AND uncovered = 1`,
+        ).run(employee.id, replacement.site_id);
+      }
+    })();
 
     if (employee.user_id) {
       notify({

@@ -1,0 +1,850 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, Clock, Download, Flag, Plus, RefreshCw, X } from "lucide-react";
+import { useState } from "react";
+import { useSupervisorPortal } from "@/components/layout/SupervisorLayout";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { toast } from "@/components/ui/toast";
+import { api } from "@/lib/api";
+import { translateSupStatus } from "@/lib/supervisor-i18n";
+import { downloadCsvContent } from "./SupervisorFoundationPages";
+
+// ─── MODULE 05: ATTENDANCE VERIFICATION, CORRECTIONS & MANUAL FALLBACK ──────
+
+export function SupervisorAttendancePage() {
+  const { session, selectedSiteId, lang, canSup, online } = useSupervisorPortal();
+  const qc = useQueryClient();
+
+  const [tab, setTab] = useState<"daily" | "corrections" | "manual" | "monthly">("daily");
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [flagTarget, setFlagTarget] = useState<any | null>(null);
+  const [flagReason, setFlagReason] = useState("");
+  const [flagDecision, setFlagDecision] = useState<"flagged" | "clarification_requested">("flagged");
+  const [flagEscalate, setFlagEscalate] = useState(false);
+
+  // Manual fallback state
+  const [manSiteId, setManSiteId] = useState("");
+  const [manEmpId, setManEmpId] = useState("");
+  const [manType, setManType] = useState<"check_in" | "check_out">("check_in");
+  const [manTime, setManTime] = useState(() => new Date().toISOString().slice(0, 16));
+  const [manReason, setManReason] = useState("gps_failed");
+  const [manNotes, setManNotes] = useState("");
+
+  // Overtime state
+  const [otEmpId, setOtEmpId] = useState("");
+  const [otSiteId, setOtSiteId] = useState("");
+  const [otHours, setOtHours] = useState("2");
+  const [otReason, setOtReason] = useState("");
+
+  const { data: attData, isLoading } = useQuery({
+    queryKey: ["supervisor", "attendance", selectedSiteId, date],
+    queryFn: () =>
+      api<{
+        date: string;
+        summary: Record<string, number>;
+        records: any[];
+        missingCheckins: any[];
+        missingCheckouts: any[];
+      }>(`/supervisor/attendance?siteId=${encodeURIComponent(selectedSiteId)}&date=${encodeURIComponent(date)}`),
+    refetchInterval: online ? 15_000 : false,
+  });
+
+  const { data: corrData } = useQuery({
+    queryKey: ["supervisor", "attendance-corrections"],
+    queryFn: () => api<{ corrections: any[] }>("/supervisor/attendance-corrections"),
+  });
+
+  const { data: manualData } = useQuery({
+    queryKey: ["supervisor", "manual-attendance"],
+    queryFn: () => api<{ requests: any[] }>("/supervisor/attendance/manual-requests"),
+  });
+
+  const { data: monthlyData } = useQuery({
+    queryKey: ["supervisor", "attendance-monthly", selectedSiteId, month],
+    queryFn: () =>
+      api<{ month: string; summary: any[] }>(
+        `/supervisor/attendance/monthly?siteId=${encodeURIComponent(selectedSiteId)}&month=${encodeURIComponent(month)}`,
+      ),
+    enabled: tab === "monthly",
+  });
+
+  const { data: otData } = useQuery({
+    queryKey: ["supervisor", "overtime"],
+    queryFn: () => api<{ overtime: any[] }>("/supervisor/overtime-requests"),
+    enabled: tab === "monthly",
+  });
+
+  const { data: wfData } = useQuery({
+    queryKey: ["supervisor", "workforce-all", selectedSiteId],
+    queryFn: () => api<{ workforce: any[] }>(`/supervisor/workforce?siteId=${encodeURIComponent(selectedSiteId)}`),
+    enabled: tab === "manual" || tab === "monthly",
+  });
+
+  const verifyMut = useMutation({
+    mutationFn: (attId: string) =>
+      api(`/supervisor/attendance/${attId}/verify`, {
+        method: "POST",
+        json: { remarks: "Verified on field inspection" },
+      }),
+    onSuccess: () => {
+      toast.success("Attendance verified");
+      void qc.invalidateQueries({ queryKey: ["supervisor", "attendance"] });
+      void qc.invalidateQueries({ queryKey: ["supervisor", "dashboard"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const flagMut = useMutation({
+    mutationFn: () =>
+      api(`/supervisor/attendance/${flagTarget.id}/flag`, {
+        method: "POST",
+        json: { decision: flagDecision, reason: flagReason, escalate: flagEscalate },
+      }),
+    onSuccess: () => {
+      toast.success("Attendance record updated");
+      setFlagTarget(null);
+      setFlagReason("");
+      void qc.invalidateQueries({ queryKey: ["supervisor", "attendance"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const corrReviewMut = useMutation({
+    mutationFn: ({ id, action, notes }: { id: string; action: string; notes: string }) =>
+      api(`/supervisor/attendance-corrections/${id}/review`, {
+        method: "POST",
+        json: { action, notes },
+      }),
+    onSuccess: () => {
+      toast.success("Correction review saved");
+      void qc.invalidateQueries({ queryKey: ["supervisor", "attendance-corrections"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const manualMut = useMutation({
+    mutationFn: () =>
+      api("/supervisor/attendance/manual-requests", {
+        method: "POST",
+        json: {
+          siteId: manSiteId || session?.sites?.[0]?.id,
+          employeeId: manEmpId,
+          type: manType,
+          reportedAt: manTime.includes("T") ? `${manTime}:00.000Z` : manTime,
+          reason: manReason,
+          notes: manNotes,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Manual attendance request submitted for approval");
+      setManNotes("");
+      void qc.invalidateQueries({ queryKey: ["supervisor", "manual-attendance"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const otMut = useMutation({
+    mutationFn: () =>
+      api("/supervisor/overtime-requests", {
+        method: "POST",
+        json: {
+          employeeId: otEmpId,
+          siteId: otSiteId || session?.sites?.[0]?.id,
+          shiftDate: date,
+          requestedHours: Number(otHours || 1),
+          reason: otReason,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Overtime recommendation submitted");
+      setOtReason("");
+      void qc.invalidateQueries({ queryKey: ["supervisor", "overtime"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const exportMut = useMutation({
+    mutationFn: (reportType: "daily_attendance" | "monthly_attendance") =>
+      api<{ csv: string }>("/supervisor/exports", {
+        method: "POST",
+        json: { reportType, siteId: selectedSiteId, date, month, format: "csv" },
+      }),
+    onSuccess: (res, reportType) => {
+      downloadCsvContent(`${reportType}-${date}.csv`, res.csv);
+      toast.success("Site-scoped CSV downloaded");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+
+  const sum = attData?.summary || {};
+  const records = attData?.records || [];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold">
+            {lang === "hi" ? "हाजिरी व सत्यापन" : "Attendance & Verification"}
+          </h1>
+          <p className="text-xs text-slate">Field attendance verification, geofence/QR evidence review, corrections & exports</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input type="date" className="w-40" value={date} onChange={(e) => setDate(e.target.value)} />
+          {canSup("supervisor.reports.export") && (
+            <Button size="sm" variant="outline" onClick={() => exportMut.mutate(tab === "monthly" ? "monthly_attendance" : "daily_attendance")}>
+              <Download className="h-3.5 w-3.5" /> Export CSV
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Live Attendance Summary Cards */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 lg:grid-cols-9">
+        {[
+          { l: "Scheduled", v: sum.scheduled || 0 },
+          { l: "Checked In", v: sum.checkedIn || 0 },
+          { l: "Checked Out", v: sum.checkedOut || 0 },
+          { l: "Present", v: sum.present || 0 },
+          { l: "Absent", v: sum.absent || 0 },
+          { l: "Late", v: sum.late || 0 },
+          { l: "Pending Review", v: sum.pendingVerification || 0 },
+          { l: "Missing Out", v: sum.missingCheckouts || 0 },
+          { l: "On Leave", v: sum.onLeave || 0 },
+        ].map((item) => (
+          <Card key={item.l} className="p-3 text-center">
+            <p className="text-[11px] font-semibold uppercase text-slate">{item.l}</p>
+            <p className="mt-1 text-xl font-bold">{item.v}</p>
+          </Card>
+        ))}
+      </div>
+
+      {/* Subtabs */}
+      <div className="flex flex-wrap gap-2 border-b pb-2">
+        {[
+          { id: "daily", label: "Daily & Live Verification" },
+          { id: "corrections", label: `Corrections (${(corrData?.corrections || []).length})` },
+          { id: "manual", label: `Manual Fallback (${(manualData?.requests || []).length})` },
+          { id: "monthly", label: "Monthly & Overtime" },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id as any)}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              tab === item.id ? "bg-royal text-white" : "bg-white text-navy hover:bg-cloud dark:bg-slate-900 dark:text-slate-200"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {flagTarget && (
+        <Card className="space-y-3 border-amber-400 bg-amber-50 p-4 text-navy">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-bold">Flag / Request Clarification — {flagTarget.full_name} ({flagTarget.site_name})</p>
+            <button type="button" onClick={() => setFlagTarget(null)}><X className="h-4 w-4" /></button>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            <select value={flagDecision} onChange={(e) => setFlagDecision(e.target.value as any)} className="h-10 rounded border bg-white px-3 text-sm">
+              <option value="flagged">Flag Attendance Exception</option>
+              <option value="clarification_requested">Request Employee Clarification</option>
+            </select>
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={flagEscalate} onChange={(e) => setFlagEscalate(e.target.checked)} />
+              Escalate suspicious record to Operations Manager
+            </label>
+          </div>
+          <Textarea placeholder="Enter verification remarks / reason..." value={flagReason} onChange={(e) => setFlagReason(e.target.value)} />
+          <Button disabled={!flagReason.trim() || flagMut.isPending} onClick={() => flagMut.mutate()}>
+            Submit Flag
+          </Button>
+        </Card>
+      )}
+
+      {tab === "daily" && (
+        <div className="space-y-4">
+          <Card className="overflow-x-auto p-0">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b bg-cloud text-xs uppercase text-slate dark:bg-slate-800">
+                <tr>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Site & Shift</th>
+                  <th className="px-4 py-3">Type & Time</th>
+                  <th className="px-4 py-3">Evidence (GPS / QR)</th>
+                  <th className="px-4 py-3">Verification</th>
+                  <th className="px-4 py-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {records.map((r) => (
+                  <tr key={r.id}>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold">{r.full_name}</p>
+                      <p className="font-mono text-xs text-slate">{r.employee_code}</p>
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <p className="font-semibold">{r.site_name}</p>
+                      <p className="text-slate">{r.scheduled_start ? `${r.scheduled_start}–${r.scheduled_end}` : "Unscheduled shift"}</p>
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <p className="font-semibold uppercase">{r.type.replace("_", " ")}</p>
+                      <p className="font-mono text-slate">{r.recorded_at}</p>
+                      {r.late_minutes > 0 && <span className="text-amber-700 font-bold">Late {r.late_minutes}m</span>}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate">
+                      <p>QR: {r.qr_verified ? "Verified" : "No QR"}</p>
+                      <p>Accuracy: {r.accuracy_meters ? `${Math.round(r.accuracy_meters)}m` : "N/A"}</p>
+                      <p>Source: {r.source}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge variant={r.validation_status === "validated" ? "success" : r.flagged ? "danger" : "warning"}>
+                        {translateSupStatus(r.validation_status, lang)}
+                      </Badge>
+                      {r.verified_by_name && <p className="mt-0.5 text-[10px] text-slate">By {r.verified_by_name}</p>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {canSup("supervisor.attendance.verify") && !r.verified_by && (
+                          <Button size="sm" onClick={() => verifyMut.mutate(r.id)}>
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Verify
+                          </Button>
+                        )}
+                        {canSup("supervisor.attendance.flag") && (
+                          <Button size="sm" variant="outline" onClick={() => setFlagTarget(r)}>
+                            <Flag className="h-3.5 w-3.5" /> Flag
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {records.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-slate">
+                      <Clock className="mx-auto mb-1 h-5 w-5" />
+                      No attendance logs for {date}.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </Card>
+
+          {(attData?.missingCheckins || []).length > 0 && (
+            <Card className="border-red-200 bg-red-50/60 p-4 text-sm">
+              <p className="font-bold text-red-900">Missing Scheduled Check-ins ({attData!.missingCheckins.length})</p>
+              <div className="mt-2 grid gap-2 md:grid-cols-2">
+                {attData!.missingCheckins.map((mc: any) => (
+                  <div key={mc.id} className="flex items-center justify-between rounded bg-white p-2.5 text-xs">
+                    <span><strong>{mc.full_name}</strong> · {mc.site_name} ({mc.start_time}–{mc.end_time})</span>
+                    <Button size="sm" variant="outline" onClick={() => { setManEmpId(mc.employee_id); setManSiteId(mc.site_id); setTab("manual"); }}>
+                      Manual Request
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {tab === "corrections" && (
+        <Card className="space-y-3 p-4">
+          <h2 className="text-sm font-bold">Employee Attendance Correction Requests</h2>
+          {(corrData?.corrections || []).length === 0 ? (
+            <p className="text-sm text-slate">No attendance correction requests.</p>
+          ) : (
+            <div className="divide-y text-sm">
+              {corrData!.corrections.map((c) => (
+                <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div>
+                    <p className="font-semibold">{c.full_name} ({c.employee_code}) · {c.site_name}</p>
+                    <p className="text-xs text-slate">Date: {c.shift_date} · Reason: {c.reason}</p>
+                    {c.supervisor_recommendation && (
+                      <p className="text-xs font-semibold text-royal">
+                        Supervisor Recommendation: {c.supervisor_recommendation}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge>{translateSupStatus(c.status, lang)}</Badge>
+                    {c.status === "pending" && canSup("supervisor.attendance.request_correction") && (
+                      <>
+                        <Button size="sm" variant="outline" onClick={() => corrReviewMut.mutate({ id: c.id, action: "recommend_approve", notes: "Verified operational duty" })}>
+                          Recommend Approve
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => corrReviewMut.mutate({ id: c.id, action: "recommend_reject", notes: "No supporting duty presence" })}>
+                          Recommend Reject
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => corrReviewMut.mutate({ id: c.id, action: "request_info", notes: "Please provide supervisor clarification" })}>
+                          Request Info
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {tab === "manual" && (
+        <div className="grid gap-6 lg:grid-cols-12">
+          <Card className="space-y-3 p-4 lg:col-span-5">
+            <h2 className="text-sm font-bold">Submit Manual Attendance Request</h2>
+            <p className="text-xs text-slate">Submitted manual logs require Operations/HR approval and are clearly tagged.</p>
+            <select value={manSiteId || session?.sites?.[0]?.id || ""} onChange={(e) => setManSiteId(e.target.value)} className="h-10 w-full rounded border px-3 text-sm">
+              {(session?.sites || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <select value={manEmpId} onChange={(e) => setManEmpId(e.target.value)} className="h-10 w-full rounded border px-3 text-sm">
+              <option value="">Select Employee...</option>
+              {(wfData?.workforce || []).map((w) => <option key={w.id} value={w.id}>{w.full_name} ({w.employee_code})</option>)}
+            </select>
+            <div className="grid grid-cols-2 gap-2">
+              <select value={manType} onChange={(e) => setManType(e.target.value as any)} className="h-10 rounded border px-2 text-sm">
+                <option value="check_in">Check-In</option>
+                <option value="check_out">Check-Out</option>
+              </select>
+              <select value={manReason} onChange={(e) => setManReason(e.target.value)} className="h-10 rounded border px-2 text-sm">
+                <option value="gps_failed">GPS Failed</option>
+                <option value="phone_unavailable">Phone Unavailable</option>
+                <option value="internet_unavailable">Internet Unavailable</option>
+                <option value="qr_failed">QR Scan Failed</option>
+                <option value="account_inaccessible">Account Inaccessible</option>
+              </select>
+            </div>
+            <Input type="datetime-local" value={manTime} onChange={(e) => setManTime(e.target.value)} />
+            <Textarea placeholder="Operational verification notes / supporting evidence..." value={manNotes} onChange={(e) => setManNotes(e.target.value)} />
+            <Button disabled={!manEmpId || manNotes.trim().length < 3 || manualMut.isPending} onClick={() => manualMut.mutate()}>
+              Submit Manual Request
+            </Button>
+          </Card>
+
+          <Card className="space-y-3 p-4 lg:col-span-7">
+            <h2 className="text-sm font-bold">Manual Attendance Request Queue</h2>
+            {(manualData?.requests || []).length === 0 ? (
+              <p className="text-sm text-slate">No manual requests submitted.</p>
+            ) : (
+              <div className="divide-y text-sm">
+                {manualData!.requests.map((mr) => (
+                  <div key={mr.id} className="flex items-center justify-between py-2.5">
+                    <div>
+                      <p className="font-semibold">{mr.full_name} · {mr.site_name} ({mr.type})</p>
+                      <p className="text-xs text-slate">{mr.reported_at} · {mr.reason} — {mr.notes}</p>
+                    </div>
+                    <Badge>{translateSupStatus(mr.status, lang)}</Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {tab === "monthly" && (
+        <div className="space-y-5">
+          <Card className="space-y-3 p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold">Monthly Workforce Attendance Summary</h2>
+              <Input type="month" className="w-44" value={month} onChange={(e) => setMonth(e.target.value)} />
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b bg-cloud text-xs uppercase text-slate">
+                  <tr>
+                    <th className="px-3 py-2">Employee</th>
+                    <th className="px-3 py-2">Site</th>
+                    <th className="px-3 py-2">Present</th>
+                    <th className="px-3 py-2">Absent</th>
+                    <th className="px-3 py-2">Late</th>
+                    <th className="px-3 py-2">Leaves</th>
+                    <th className="px-3 py-2">Hours</th>
+                    <th className="px-3 py-2">OT Approved</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {(monthlyData?.summary || []).map((row) => (
+                    <tr key={`${row.employee_id}-${row.site_name}`}>
+                      <td className="px-3 py-2 font-semibold">{row.full_name} ({row.employee_code})</td>
+                      <td className="px-3 py-2">{row.site_name}</td>
+                      <td className="px-3 py-2">{row.present_shifts}</td>
+                      <td className="px-3 py-2">{row.absent_shifts}</td>
+                      <td className="px-3 py-2">{row.late_arrivals}</td>
+                      <td className="px-3 py-2">{row.approved_leaves}</td>
+                      <td className="px-3 py-2">{row.recorded_hours}h</td>
+                      <td className="px-3 py-2">{row.approved_overtime_hours}h</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          <Card className="grid gap-4 p-4 lg:grid-cols-12">
+            <div className="space-y-2 lg:col-span-5">
+              <h3 className="text-sm font-bold">Recommend Overtime</h3>
+              <p className="text-xs text-slate">Requires recorded attendance on {date}; payroll/salary is calculated by Finance.</p>
+              <select value={otSiteId || session?.sites?.[0]?.id || ""} onChange={(e) => setOtSiteId(e.target.value)} className="h-9 w-full rounded border px-2 text-sm">
+                {(session?.sites || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+              <select value={otEmpId} onChange={(e) => setOtEmpId(e.target.value)} className="h-9 w-full rounded border px-2 text-sm">
+                <option value="">Select Employee...</option>
+                {(wfData?.workforce || []).map((w) => <option key={w.id} value={w.id}>{w.full_name}</option>)}
+              </select>
+              <Input type="number" min="1" max="12" value={otHours} onChange={(e) => setOtHours(e.target.value)} placeholder="Hours" />
+              <Input value={otReason} onChange={(e) => setOtReason(e.target.value)} placeholder="Reason (shift coverage, extra guard duty)" />
+              <Button size="sm" disabled={!otEmpId || !otReason.trim() || otMut.isPending} onClick={() => otMut.mutate()}>
+                Recommend Overtime
+              </Button>
+            </div>
+            <div className="space-y-2 lg:col-span-7">
+              <h3 className="text-sm font-bold">Overtime Recommendations</h3>
+              {(otData?.overtime || []).map((o) => (
+                <div key={o.id} className="flex justify-between rounded border p-2.5 text-xs">
+                  <span><strong>{o.full_name}</strong> · {o.shift_date} · {o.requested_hours}h — {o.reason}</span>
+                  <Badge>{o.status}</Badge>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── MODULE 06: LEAVE REQUESTS REVIEW ─────────────────────────────────────────
+
+export function SupervisorLeavePage() {
+  const { selectedSiteId, lang, canSup } = useSupervisorPortal();
+  const qc = useQueryClient();
+  const [selectedLeave, setSelectedLeave] = useState<any | null>(null);
+  const [notes, setNotes] = useState("");
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["supervisor", "leave", selectedSiteId],
+    queryFn: () => api<{ requests: any[] }>(`/supervisor/leave?siteId=${encodeURIComponent(selectedSiteId)}`),
+  });
+
+  const { data: leaveDetail } = useQuery({
+    queryKey: ["supervisor", "leave-detail", selectedLeave?.id],
+    queryFn: () => api<{ leave: any; affectedShifts: any[] }>(`/supervisor/leave/${selectedLeave.id}`),
+    enabled: Boolean(selectedLeave),
+  });
+
+  const reviewMut = useMutation({
+    mutationFn: ({ id, decision }: { id: string; decision: string }) =>
+      api(`/supervisor/leave/${id}/review`, { method: "POST", json: { decision, notes } }),
+    onSuccess: () => {
+      toast.success("Leave operational review submitted");
+      setSelectedLeave(null);
+      setNotes("");
+      void qc.invalidateQueries({ queryKey: ["supervisor", "leave"] });
+      void qc.invalidateQueries({ queryKey: ["supervisor", "dashboard"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+  const list = data?.requests || [];
+  const pendingCount = list.filter((r) => r.status === "pending").length;
+  const approvedCount = list.filter((r) => r.status === "approved").length;
+  const rejectedCount = list.filter((r) => r.status === "rejected").length;
+
+  return (
+    <div className="space-y-5">
+      <h1 className="font-display text-2xl font-bold">{lang === "hi" ? "छुट्टी अनुरोध समीक्षा" : "Leave Requests Review"}</h1>
+
+      <div className="grid grid-cols-3 gap-3">
+        <Card className="p-4"><p className="text-xs text-slate">Pending</p><p className="mt-1 text-2xl font-bold text-amber-600">{pendingCount}</p></Card>
+        <Card className="p-4"><p className="text-xs text-slate">Approved</p><p className="mt-1 text-2xl font-bold text-emerald-700">{approvedCount}</p></Card>
+        <Card className="p-4"><p className="text-xs text-slate">Rejected</p><p className="mt-1 text-2xl font-bold text-red-600">{rejectedCount}</p></Card>
+      </div>
+
+      {selectedLeave && (
+        <Card className="space-y-3 border-royal/40 p-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold">
+              Operational Impact Review — {selectedLeave.full_name} ({selectedLeave.start_date} → {selectedLeave.end_date})
+            </h2>
+            <button type="button" onClick={() => setSelectedLeave(null)}><X className="h-4 w-4" /></button>
+          </div>
+          <p className="text-xs text-slate">Leave Type: {selectedLeave.leave_type} · Balance: {selectedLeave.balance_days ?? "N/A"} days</p>
+          <p className="text-xs"><strong>Affected Duty Shifts ({leaveDetail?.affectedShifts?.length ?? selectedLeave.affected_shifts_count}):</strong></p>
+          <div className="space-y-1 text-xs">
+            {(leaveDetail?.affectedShifts || []).map((sh) => (
+              <div key={sh.id} className="rounded bg-cloud px-3 py-1.5">{sh.site_name} · {sh.shift_date} ({sh.start_time}–{sh.end_time})</div>
+            ))}
+          </div>
+          <Textarea placeholder="Add supervisor coverage impact notes or clarification..." value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => reviewMut.mutate({ id: selectedLeave.id, decision: "recommend_approve" })}>
+              Recommend Approval
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => reviewMut.mutate({ id: selectedLeave.id, decision: "recommend_reject" })}>
+              Recommend Rejection
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => reviewMut.mutate({ id: selectedLeave.id, decision: "clarification" })}>
+              Request Clarification
+            </Button>
+            {canSup("supervisor.leave.approve_final") && (
+              <Button size="sm" variant="danger" onClick={() => reviewMut.mutate({ id: selectedLeave.id, decision: "approved" })}>
+                Final Approve (Authorized)
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
+
+      <Card className="overflow-x-auto p-0">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b bg-cloud text-xs uppercase text-slate dark:bg-slate-800">
+            <tr>
+              <th className="px-4 py-3">Employee</th>
+              <th className="px-4 py-3">Site</th>
+              <th className="px-4 py-3">Leave Dates</th>
+              <th className="px-4 py-3">Affected Shifts</th>
+              <th className="px-4 py-3">Supervisor Rec.</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {list.map((lr) => (
+              <tr key={lr.id}>
+                <td className="px-4 py-3 font-semibold">{lr.full_name} ({lr.employee_code})</td>
+                <td className="px-4 py-3 text-xs">{lr.site_name}</td>
+                <td className="px-4 py-3 text-xs">
+                  <p className="font-semibold">{lr.leave_type}</p>
+                  <p className="text-slate">{lr.start_date} → {lr.end_date}</p>
+                </td>
+                <td className="px-4 py-3 text-xs">{lr.affected_shifts_count} shift(s)</td>
+                <td className="px-4 py-3 text-xs">
+                  {lr.supervisor_recommendation ? <Badge>{translateSupStatus(lr.supervisor_recommendation, lang)}</Badge> : "—"}
+                </td>
+                <td className="px-4 py-3"><Badge>{translateSupStatus(lr.status, lang)}</Badge></td>
+                <td className="px-4 py-3">
+                  {lr.status === "pending" && (
+                    <Button size="sm" variant="outline" onClick={() => setSelectedLeave(lr)}>
+                      Review
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+}
+
+// ─── MODULE 07: REPLACEMENTS COORDINATION ─────────────────────────────────────
+
+export function SupervisorReplacementsPage() {
+  const { session, selectedSiteId, lang, canSup } = useSupervisorPortal();
+  const qc = useQueryClient();
+  const [showForm, setShowForm] = useState(false);
+  const [repSiteId, setRepSiteId] = useState("");
+  const [repShiftId, setRepShiftId] = useState("");
+  const [repDesig, setRepDesig] = useState("Security Guard");
+  const [repDate, setRepDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [repReason, setRepReason] = useState("Employee absent");
+  const [repPriority, setRepPriority] = useState("high");
+  const [repInstructions, setRepInstructions] = useState("");
+  const [activeRepForCandidate, setActiveRepForCandidate] = useState<any | null>(null);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["supervisor", "replacements", selectedSiteId],
+    queryFn: () =>
+      api<{ replacements: any[]; uncoveredShifts: any[] }>(
+        `/supervisor/replacements?siteId=${encodeURIComponent(selectedSiteId)}`,
+      ),
+  });
+
+  const { data: candidatesData } = useQuery({
+    queryKey: ["supervisor", "eligible-workforce", activeRepForCandidate?.id],
+    queryFn: () =>
+      api<{ candidates: any[] }>(
+        `/supervisor/replacements/eligible-workforce?siteId=${encodeURIComponent(activeRepForCandidate.site_id)}&date=${encodeURIComponent(activeRepForCandidate.shift_date || repDate)}`,
+      ),
+    enabled: Boolean(activeRepForCandidate),
+  });
+
+  const createMut = useMutation({
+    mutationFn: () =>
+      api("/supervisor/replacements", {
+        method: "POST",
+        json: {
+          siteId: repSiteId || session?.sites?.[0]?.id,
+          shiftId: repShiftId || null,
+          requiredDesignation: repDesig,
+          shiftDate: repDate,
+          reason: repReason,
+          priority: repPriority,
+          instructions: repInstructions,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Replacement request sent to Operations");
+      setShowForm(false);
+      setRepShiftId("");
+      setRepInstructions("");
+      void qc.invalidateQueries({ queryKey: ["supervisor", "replacements"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const recMut = useMutation({
+    mutationFn: ({ repId, empId }: { repId: string; empId: string }) =>
+      api(`/supervisor/replacements/${repId}/recommend`, { method: "POST", json: { employeeId: empId } }),
+    onSuccess: () => {
+      toast.success("Candidate recommended to Operations");
+      setActiveRepForCandidate(null);
+      void qc.invalidateQueries({ queryKey: ["supervisor", "replacements"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold">{lang === "hi" ? "रिप्लेसमेंट समन्वय" : "Replacements"}</h1>
+          <p className="text-xs text-slate">Uncovered shift requests & eligible candidate recommendations</p>
+        </div>
+        {canSup("supervisor.replacements.request") && (
+          <Button size="sm" onClick={() => setShowForm((v) => !v)}>
+            <Plus className="h-4 w-4" /> Request Replacement
+          </Button>
+        )}
+      </div>
+
+      {showForm && (
+        <Card className="space-y-3 border-royal/40 p-4">
+          <h2 className="text-sm font-bold">New Replacement Request</h2>
+          <div className="grid gap-3 md:grid-cols-3">
+            <select value={repSiteId || session?.sites?.[0]?.id || ""} onChange={(e) => setRepSiteId(e.target.value)} className="h-10 rounded border px-2 text-sm">
+              {(session?.sites || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <Input type="date" value={repDate} onChange={(e) => setRepDate(e.target.value)} />
+            <Input value={repDesig} onChange={(e) => setRepDesig(e.target.value)} placeholder="Designation" />
+            <select value={repReason} onChange={(e) => setRepReason(e.target.value)} className="h-10 rounded border px-2 text-sm">
+              <option value="Employee absent">Employee absent</option>
+              <option value="Approved leave">Approved leave</option>
+              <option value="Medical emergency">Medical emergency</option>
+              <option value="Employee unavailable">Employee unavailable</option>
+              <option value="Client service concern">Client service concern</option>
+              <option value="Additional temporary coverage">Additional temporary coverage</option>
+            </select>
+            <select value={repPriority} onChange={(e) => setRepPriority(e.target.value)} className="h-10 rounded border px-2 text-sm">
+              <option value="medium">Medium Priority</option>
+              <option value="high">High Priority</option>
+              <option value="urgent">Urgent Priority</option>
+            </select>
+            <Input value={repInstructions} onChange={(e) => setRepInstructions(e.target.value)} placeholder="Instructions / shift window..." />
+          </div>
+          <Button disabled={createMut.isPending} onClick={() => createMut.mutate()}>Submit Request</Button>
+        </Card>
+      )}
+
+      {(data?.uncoveredShifts || []).length > 0 && (
+        <Card className="space-y-2 border-amber-300 bg-amber-50/70 p-4 text-sm text-navy">
+          <p className="font-bold">Uncovered Shifts Needing Replacement ({data!.uncoveredShifts.length})</p>
+          <div className="grid gap-2 md:grid-cols-2">
+            {data!.uncoveredShifts.map((sh) => (
+              <div key={sh.id} className="flex items-center justify-between rounded bg-white p-2.5 text-xs">
+                <span><strong>{sh.site_name}</strong> · {sh.shift_date} ({sh.start_time}–{sh.end_time})</span>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setRepSiteId(sh.site_id);
+                    setRepShiftId(sh.id);
+                    setRepDate(sh.shift_date);
+                    setShowForm(true);
+                  }}
+                >
+                  Request Coverage
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {activeRepForCandidate && (
+        <Card className="space-y-3 border-royal/40 p-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold">Eligible Candidates for {activeRepForCandidate.site_name}</h2>
+            <button type="button" onClick={() => setActiveRepForCandidate(null)}><X className="h-4 w-4" /></button>
+          </div>
+          {(candidatesData?.candidates || []).length === 0 ? (
+            <p className="text-sm text-slate">No available verified employees without shift conflicts.</p>
+          ) : (
+            <div className="grid gap-2 md:grid-cols-2">
+              {candidatesData!.candidates.map((cand) => (
+                <div key={cand.id} className="flex items-center justify-between rounded border p-2.5 text-xs">
+                  <div>
+                    <p className="font-semibold">{cand.full_name} ({cand.employee_code})</p>
+                    <p className="text-slate">{cand.designation} · {cand.training_status} · {cand.active_deployments} active sites</p>
+                  </div>
+                  <Button size="sm" onClick={() => recMut.mutate({ repId: activeRepForCandidate.id, empId: cand.id })}>
+                    Recommend
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      <Card className="overflow-x-auto p-0">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b bg-cloud text-xs uppercase text-slate dark:bg-slate-800">
+            <tr>
+              <th className="px-4 py-3">Site</th>
+              <th className="px-4 py-3">Reason & Priority</th>
+              <th className="px-4 py-3">Suggested / Assigned</th>
+              <th className="px-4 py-3">Workflow Stage</th>
+              <th className="px-4 py-3">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {(data?.replacements || []).map((r) => (
+              <tr key={r.id}>
+                <td className="px-4 py-3 font-semibold">{r.site_name}</td>
+                <td className="px-4 py-3 text-xs">
+                  <p>{r.reason}</p>
+                  <p className="text-slate">Priority: {r.priority || "medium"}</p>
+                </td>
+                <td className="px-4 py-3 text-xs">
+                  {r.assigned_name ? `Assigned: ${r.assigned_name}` : r.suggested_name ? `Suggested: ${r.suggested_name}` : "Unassigned"}
+                </td>
+                <td className="px-4 py-3"><Badge>{translateSupStatus(r.workflow_stage, lang)}</Badge></td>
+                <td className="px-4 py-3">
+                  {["open", "submitted", "under_review", "candidate_identified"].includes(r.status) &&
+                    canSup("supervisor.replacements.recommend") && (
+                      <Button size="sm" variant="outline" onClick={() => setActiveRepForCandidate(r)}>
+                        <RefreshCw className="h-3.5 w-3.5" /> Recommend Candidate
+                      </Button>
+                    )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+}

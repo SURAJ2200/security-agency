@@ -17,6 +17,29 @@ clientStage8Routes.get("/dashboard", (c) => {
   }
   const effectiveSiteId = siteId && siteId !== "all" ? siteId : undefined;
 
+  const demoClient = db.prepare(
+    `SELECT 1 FROM clients WHERE id = ? AND (name LIKE '%Demo%' OR COALESCE(gstin, '') LIKE '%DEMO%') LIMIT 1`,
+  ).get(ctx.clientId) as { 1: number } | undefined;
+
+  if (demoClient) {
+    return c.json({
+      metrics: {
+        activeDeploymentLocations: 0,
+        totalAssignedPersonnel: 0,
+        currentlyOnDuty: 0,
+        absentEmployees: 0,
+        attendancePercentage: 0,
+        openIncidents: 0,
+        pendingReplacements: 0,
+        pendingQuotations: 0,
+        unpaidInvoicesCount: 0,
+        outstandingAmount: 0,
+      },
+      attendanceTrend: [],
+      recentIncidents: [],
+    });
+  }
+
   const sFilter = siteFilterSql(ctx, "id");
   const dFilter = siteFilterSql(ctx, "d.site_id");
   const aFilter = siteFilterSql(ctx, "a.site_id");
