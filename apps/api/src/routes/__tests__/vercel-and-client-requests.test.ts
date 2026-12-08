@@ -18,7 +18,7 @@ vi.mock("../../db/index.js", () => {
   return {
     db: {
       prepare,
-      transaction: async (fn: (tx: any) => Promise<any>) => fn({ prepare }),
+      transaction: (fn: (tx: any) => Promise<any>) => () => fn({ prepare }),
     },
     initDb: vi.fn(async () => {}),
     initSchema: vi.fn(async () => {}),
@@ -165,13 +165,69 @@ describe("Client Service Requests schema, permissions, and 12-stage status sync"
       await next();
     });
     testApp.get("/allowed", requireClientPerm("client.services.request"), (c) => c.json({ ok: true }));
+    testApp.get("/allowed-create", requireClientPerm("client.requests.create"), (c) => c.json({ ok: true }));
     testApp.get("/blocked", requireClientPerm("client.billing.read"), (c) => c.json({ ok: true }));
 
     const allowedRes = await testApp.request("/allowed");
     expect(allowedRes.status).toBe(200);
 
+    const allowedCreateRes = await testApp.request("/allowed-create");
+    expect(allowedCreateRes.status).toBe(200);
+
     const blockedRes = await testApp.request("/blocked");
     expect(blockedRes.status).toBe(403);
+  });
+
+  it("creates linked Client Portal lead without bypassing qualification on prospect POST /api/client/deployment-requests", async () => {
+    mockQueryRows.mockResolvedValue([]);
+    mockGetRow.mockResolvedValue(undefined);
+    mockRun.mockClear();
+
+    const { clientCommercialRoutes } = await import("../client/commercial.js");
+    const mounted = new Hono();
+    mounted.use("*", async (c, next) => {
+      c.set("user" as any, {
+        id: "user_prospect_1",
+        role: "client_org_admin",
+        email: "prospect@test.com",
+        full_name: "Prospect User",
+        is_active: 1,
+      });
+      await next();
+    });
+    mounted.route("/client", clientCommercialRoutes);
+
+    const res = await mounted.request("/client/deployment-requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        organization_name: "Nova Warehousing",
+        contact_name: "Asha Verma",
+        contact_phone: "+91 9811122233",
+        contact_email: "asha@novawarehousing.in",
+        service_type: "Industrial & Warehouse Security",
+        industry_type: "Logistics & Warehousing",
+        location_address: "Plot 42, IMT Manesar",
+        city: "Gurugram",
+        state: "Haryana",
+        pincode: "122052",
+        guards_required: 0,
+        supervisors_required: 0,
+        guards_not_sure: true,
+        shift_type: "24x7 (3 Shifts × 8 Hours)",
+        start_date: "2026-12-25",
+        contract_months: 12,
+        priority: "high",
+      }),
+    });
+
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.request_code).toMatch(/^DR-/);
+    expect(body.lead_code).toMatch(/^LD-/);
+    expect(body.customer_status).toBe("submitted");
+    // Verify deployment_requests insert, leads insert, and lead_id link were executed
+    expect(mockRun.mock.calls.length).toBeGreaterThanOrEqual(3);
   });
 
   it("synchronizes all 12 customer-facing stages from backend workflow states", () => {

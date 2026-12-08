@@ -95,10 +95,12 @@ leadRoutes.get(
   async (c) => {
     const status = c.req.query("status");
     let sql = `
-      SELECT l.*, u.full_name as assigned_name, sr.request_code as service_request_code
+      SELECT l.*, u.full_name as assigned_name,
+             COALESCE(sr.request_code, dr.request_code) as service_request_code
       FROM leads l
       LEFT JOIN users u ON u.id = l.assigned_to
       LEFT JOIN service_requests sr ON sr.id = l.service_request_id
+      LEFT JOIN deployment_requests dr ON dr.id = l.deployment_request_id
       WHERE 1=1
     `;
     const params: unknown[] = [];
@@ -252,6 +254,8 @@ leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"),
         location: string | null;
         estimated_manpower: number | null;
         converted_request_id: string | null;
+        deployment_request_id: string | null;
+        assigned_to: string | null;
         status: string;
       }
     | undefined;
@@ -260,34 +264,50 @@ leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"),
     return c.json({ error: "Lead has already been converted to a deployment request" }, 409);
   }
 
-  const reqId = id("dr_");
-  const requestCode = `DR-${id("").slice(0, 6).toUpperCase()}`;
+  let reqId = lead.deployment_request_id || id("dr_");
+  let requestCode = `DR-${id("").slice(0, 6).toUpperCase()}`;
   const startDate = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
 
   await db.transaction(async () => {
-    await db.prepare(
-      `INSERT INTO deployment_requests (
-         id, request_code, status, industry_type, organization_name, contact_name, contact_email, contact_phone,
-         location_address, city, state, pincode, guards_required, supervisors_required,
-         shift_duration_hours, shift_type, start_date, contract_months, created_by, assigned_to, created_at, updated_at
-       ) VALUES (?, ?, 'submitted', ?, ?, ?, ?, ?, ?, ?, 'Delhi NCR', '110001', ?, 1, 8, 'rotational', ?, 12, ?, ?, ?, ?)`,
-    ).run(
-      reqId,
-      requestCode,
-      lead.industry || "Corporate",
-      lead.organization || `${lead.name} Enterprise`,
-      lead.name,
-      lead.email,
-      lead.phone || "+91-9000000000",
-      lead.location || "To be surveyed",
-      lead.location || "New Delhi",
-      lead.estimated_manpower || 4,
-      startDate,
-      actor.id,
-      actor.id,
-      nowIso(),
-      nowIso(),
-    );
+    if (lead.deployment_request_id) {
+      const existing = (await db
+        .prepare(`SELECT id, request_code FROM deployment_requests WHERE id = ?`)
+        .get(lead.deployment_request_id)) as { id: string; request_code: string } | undefined;
+      if (existing) {
+        reqId = existing.id;
+        requestCode = existing.request_code;
+        await db.prepare(
+          `UPDATE deployment_requests
+           SET is_promoted = 1, status = 'under_review', customer_status = 'under_review',
+               assigned_to = COALESCE(assigned_to, ?), updated_at = ?
+           WHERE id = ?`,
+        ).run(lead.assigned_to || actor.id, nowIso(), reqId);
+      }
+    } else {
+      await db.prepare(
+        `INSERT INTO deployment_requests (
+           id, request_code, status, industry_type, organization_name, contact_name, contact_email, contact_phone,
+           location_address, city, state, pincode, guards_required, supervisors_required,
+           shift_duration_hours, shift_type, start_date, contract_months, created_by, assigned_to, created_at, updated_at
+         ) VALUES (?, ?, 'submitted', ?, ?, ?, ?, ?, ?, ?, 'Delhi NCR', '110001', ?, 1, 8, 'rotational', ?, 12, ?, ?, ?, ?)`,
+      ).run(
+        reqId,
+        requestCode,
+        lead.industry || "Corporate",
+        lead.organization || `${lead.name} Enterprise`,
+        lead.name,
+        lead.email,
+        lead.phone || "+91-9000000000",
+        lead.location || "To be surveyed",
+        lead.location || "New Delhi",
+        lead.estimated_manpower || 4,
+        startDate,
+        actor.id,
+        actor.id,
+        nowIso(),
+        nowIso(),
+      );
+    }
     await db.prepare(`UPDATE leads SET status = 'qualified', converted_request_id = ?, updated_at = ? WHERE id = ?`).run(
       reqId,
       nowIso(),

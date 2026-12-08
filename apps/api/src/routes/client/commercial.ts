@@ -3,6 +3,8 @@ import { z } from "zod";
 import { db, id, nowIso } from "../../db/index.js";
 import { assertSiteAllowed, requireClientPerm, siteFilterSql } from "../../middleware/client-scope.js";
 import { auditExtended } from "../../services/audit.js";
+import { notifyRole } from "../../services/notifications.js";
+import { deriveSynchronizedCustomerStatus } from "./attendance-services.js";
 
 export const clientCommercialRoutes = new Hono();
 
@@ -177,20 +179,43 @@ clientCommercialRoutes.get("/sites/:siteId", requireClientPerm("client.sites.rea
 
 clientCommercialRoutes.get("/deployment-requests", requireClientPerm("client.requests.read"), async (c) => {
   const ctx = c.get("clientCtx");
-  const requests = await db
+  const actor = c.get("user");
+  const scopeClause = ctx.clientId ? "dr.client_id = ?" : "dr.created_by = ?";
+  const scopeParam = ctx.clientId || actor.id;
+
+  const rows = (await db
     .prepare(
       `SELECT dr.*,
+              l.status as lead_status,
+              (SELECT ss.status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_status,
+              (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
+              (SELECT q.status FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved' ORDER BY q.version_number DESC, q.created_at DESC LIMIT 1) as quote_status,
+              (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = dr.id ORDER BY ct.created_at DESC LIMIT 1) as contract_status,
+              (SELECT COUNT(*) FROM deployments d WHERE d.deployment_request_id = dr.id AND d.status = 'active') as active_deployments_count,
               (SELECT COUNT(*) FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved') as quotation_count
        FROM deployment_requests dr
-       WHERE dr.client_id = ?
+       LEFT JOIN leads l ON l.id = dr.lead_id
+       WHERE ${scopeClause}
        ORDER BY dr.created_at DESC`,
     )
-    .all(ctx.clientId);
+    .all(scopeParam)) as Array<Record<string, any>>;
+
+  const requests = rows.map((r) => ({
+    ...r,
+    supporting_attachments: JSON.parse(String(r.supporting_attachments || "[]")),
+    additional_services: JSON.parse(String(r.additional_services || "[]")),
+    customer_status: deriveSynchronizedCustomerStatus({
+      ...r,
+      dr_status: r.status,
+    }),
+  }));
+
   return c.json({ requests });
 });
 
 const createDeploymentReqSchema = z.object({
-  industry_type: z.string().min(2).max(100).default("Corporate & IT"),
+  service_type: z.string().min(2).max(120).default("Manned Guarding"),
+  industry_type: z.string().min(2).max(100).default("Corporate & Commercial"),
   organization_name: z.string().min(2).max(160).optional(),
   contact_name: z.string().min(2).max(120),
   contact_email: z.string().email(),
@@ -199,18 +224,21 @@ const createDeploymentReqSchema = z.object({
   city: z.string().min(2).max(100),
   state: z.string().min(2).max(100),
   pincode: z.string().min(4).max(20),
-  guards_required: z.coerce.number().int().min(0).max(500).default(2),
+  guards_required: z.coerce.number().int().min(0).max(500).default(0),
   supervisors_required: z.coerce.number().int().min(0).max(100).default(0),
+  guards_not_sure: z.boolean().default(false),
   gender_preference: z.enum(["any", "male", "female"]).default("any"),
   shift_duration_hours: z.coerce.number().int().min(4).max(24).default(8),
-  shift_type: z.string().min(2).max(60).default("24x7 Rotational"),
+  shift_type: z.string().min(2).max(80).default("24x7 (3 Shifts × 8 Hours)"),
   coverage_notes: z.string().max(1000).optional().nullable(),
   start_date: z.string().min(4),
   contract_months: z.coerce.number().int().min(1).max(120).default(12),
+  priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
   training_requirements: z.string().max(500).optional().nullable(),
   additional_services: z.array(z.string()).default([]),
-  site_requirements: z.string().max(1000).optional().nullable(),
+  site_requirements: z.string().max(1500).optional().nullable(),
   access_instructions: z.string().max(1000).optional().nullable(),
+  supporting_attachments: z.array(z.object({ name: z.string(), url: z.string() })).default([]),
 });
 
 clientCommercialRoutes.post("/deployment-requests", requireClientPerm("client.requests.create"), async (c) => {
@@ -220,84 +248,256 @@ clientCommercialRoutes.post("/deployment-requests", requireClientPerm("client.re
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  const clientRow = await db.prepare(`SELECT name FROM clients WHERE id = ?`).get(ctx.clientId) as { name: string } | undefined;
+  const recentDup = await db
+    .prepare(
+      `SELECT id, request_code FROM deployment_requests
+       WHERE created_by = ?
+         AND LOWER(location_address) = LOWER(?)
+         AND LOWER(city) = LOWER(?)
+         AND start_date = ?
+         AND created_at >= ?
+       LIMIT 1`,
+    )
+    .get(
+      actor.id,
+      d.location_address.trim(),
+      d.city.trim(),
+      d.start_date,
+      new Date(Date.now() - 10 * 60_000).toISOString(),
+    ) as { id: string; request_code: string } | undefined;
+
+  if (recentDup) {
+    return c.json(
+      { error: `Duplicate submission detected (already submitted as ${recentDup.request_code}).` },
+      409,
+    );
+  }
+
+  const clientRow = ctx.clientId
+    ? ((await db.prepare(`SELECT name FROM clients WHERE id = ?`).get(ctx.clientId)) as { name: string } | undefined)
+    : undefined;
+
   const reqId = id("dr_");
   const reqCode = `DR-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+  const isProspectSubmission = Boolean(ctx.isProspect || !ctx.clientId);
+  const orgName = (d.organization_name || clientRow?.name || `${d.contact_name.trim()} Enterprise`).trim();
+  const guardsCount = d.guards_not_sure ? 0 : d.guards_required;
+  const supervisorsCount = d.guards_not_sure ? 0 : d.supervisors_required;
+  const ts = nowIso();
+  let leadId: string | null = null;
+  let leadCode: string | null = null;
 
-  await db.prepare(
-    `INSERT INTO deployment_requests (
-       id, request_code, client_id, status, industry_type, organization_name,
-       contact_name, contact_email, contact_phone, location_address, city, state, pincode,
-       guards_required, supervisors_required, gender_preference, shift_duration_hours,
-       shift_type, coverage_notes, start_date, contract_months, training_requirements,
-       additional_services, site_requirements, access_instructions, created_by
-     ) VALUES (?, ?, ?, 'submitted', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    reqId,
-    reqCode,
-    ctx.clientId,
-    d.industry_type.trim(),
-    (d.organization_name || clientRow?.name || "Client Organization").trim(),
-    d.contact_name.trim(),
-    d.contact_email.trim(),
-    d.contact_phone.trim(),
-    d.location_address.trim(),
-    d.city.trim(),
-    d.state.trim(),
-    d.pincode.trim(),
-    d.guards_required,
-    d.supervisors_required,
-    d.gender_preference,
-    d.shift_duration_hours,
-    d.shift_type.trim(),
-    d.coverage_notes?.trim() || null,
-    d.start_date,
-    d.contract_months,
-    d.training_requirements?.trim() || null,
-    JSON.stringify(d.additional_services),
-    d.site_requirements?.trim() || null,
-    d.access_instructions?.trim() || null,
-    actor.id,
-  );
+  await db.transaction(async () => {
+    await db.prepare(
+      `INSERT INTO deployment_requests (
+         id, request_code, client_id, status, customer_status, is_promoted,
+         service_type, priority, guards_not_sure, supporting_attachments,
+         industry_type, organization_name, contact_name, contact_email, contact_phone,
+         location_address, city, state, pincode,
+         guards_required, supervisors_required, gender_preference, shift_duration_hours,
+         shift_type, coverage_notes, start_date, contract_months, training_requirements,
+         additional_services, site_requirements, access_instructions, created_by, created_at, updated_at
+       ) VALUES (?, ?, ?, 'submitted', 'submitted', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      reqId,
+      reqCode,
+      ctx.clientId || null,
+      isProspectSubmission ? 0 : 1,
+      d.service_type.trim(),
+      d.priority,
+      d.guards_not_sure ? 1 : 0,
+      JSON.stringify(d.supporting_attachments),
+      d.industry_type.trim(),
+      orgName,
+      d.contact_name.trim(),
+      d.contact_email.trim(),
+      d.contact_phone.trim(),
+      d.location_address.trim(),
+      d.city.trim(),
+      d.state.trim(),
+      d.pincode.trim(),
+      guardsCount,
+      supervisorsCount,
+      d.gender_preference,
+      d.shift_duration_hours,
+      d.shift_type.trim(),
+      d.coverage_notes?.trim() || null,
+      d.start_date,
+      d.contract_months,
+      d.training_requirements?.trim() || null,
+      JSON.stringify(d.additional_services),
+      d.site_requirements?.trim() || null,
+      d.access_instructions?.trim() || null,
+      actor.id,
+      ts,
+      ts,
+    );
+
+    if (isProspectSubmission) {
+      leadId = id("lead_");
+      leadCode = `LD-${id("").slice(0, 6).toUpperCase()}`;
+      const manpowerEst = Math.max(1, guardsCount + supervisorsCount);
+      await db.prepare(
+        `INSERT INTO leads (
+           id, lead_code, name, organization, phone, email, service_requirement,
+           industry, location, estimated_manpower, source, priority, status,
+           assigned_to, notes, deployment_request_id, customer_user_id, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Client Portal', ?, 'new', NULL, ?, ?, ?, ?, ?)`,
+      ).run(
+        leadId,
+        leadCode,
+        d.contact_name.trim(),
+        orgName,
+        d.contact_phone.trim(),
+        d.contact_email.trim(),
+        `${d.service_type.trim()} (${d.guards_not_sure ? "Need Consultation" : `${guardsCount}G/${supervisorsCount}S`})`,
+        d.industry_type.trim(),
+        `${d.location_address.trim()}, ${d.city.trim()}, ${d.state.trim()} - ${d.pincode.trim()}`,
+        manpowerEst,
+        d.priority,
+        d.site_requirements?.trim() || d.coverage_notes?.trim() || null,
+        reqId,
+        actor.id,
+        ts,
+        ts,
+      );
+      await db.prepare(`UPDATE deployment_requests SET lead_id = ? WHERE id = ?`).run(leadId, reqId);
+    }
+  })();
+
+  await notifyRole("sales_manager", {
+    title: isProspectSubmission ? "New Client Portal Lead & Deployment Request" : "New Active Client Deployment Request",
+    body: `${reqCode} from ${orgName} (${d.city.trim()}, ${d.state.trim()})`,
+    category: "deployment_request",
+    meta: { deploymentRequestId: reqId, requestCode: reqCode, leadId, leadCode },
+  });
+
+  if (!isProspectSubmission) {
+    await notifyRole("operations_manager", {
+      title: "Client Deployment Request Submitted",
+      body: `${reqCode} from ${orgName} awaiting operational review`,
+      category: "deployment_request",
+      meta: { deploymentRequestId: reqId, requestCode: reqCode },
+    });
+  }
 
   await auditExtended({
     actorUserId: actor.id,
     action: "client_deployment_request_submitted",
     entityType: "deployment_request",
     entityId: reqId,
-    newValue: { request_code: reqCode, clientId: ctx.clientId, guards: d.guards_required },
+    newValue: {
+      request_code: reqCode,
+      clientId: ctx.clientId,
+      isProspect: isProspectSubmission,
+      leadId,
+      leadCode,
+      guards: guardsCount,
+    },
   });
 
-  return c.json({ id: reqId, request_code: reqCode, status: "submitted" }, 201);
+  return c.json(
+    {
+      id: reqId,
+      request_code: reqCode,
+      lead_id: leadId,
+      lead_code: leadCode,
+      status: "submitted",
+      customer_status: "submitted",
+    },
+    201,
+  );
 });
 
 clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client.requests.read"), async (c) => {
   const ctx = c.get("clientCtx");
+  const actor = c.get("user");
   const reqId = c.req.param("id");
-  const request = await db
-    .prepare(`SELECT * FROM deployment_requests WHERE id = ? AND client_id = ?`)
-    .get(reqId, ctx.clientId);
+  const scopeClause = ctx.clientId ? "dr.client_id = ?" : "dr.created_by = ?";
+  const scopeParam = ctx.clientId || actor.id;
+
+  const request = (await db
+    .prepare(
+      `SELECT dr.*,
+              l.status as lead_status
+       FROM deployment_requests dr
+       LEFT JOIN leads l ON l.id = dr.lead_id
+       WHERE dr.id = ? AND ${scopeClause}`,
+    )
+    .get(reqId, scopeParam)) as Record<string, any> | undefined;
   if (!request) return c.json({ error: "Deployment request not found" }, 404);
 
-  const surveys = await db
+  const surveys = (await db
     .prepare(
-      `SELECT id, survey_code, status, review_status, scheduled_at, recommended_guards, recommended_supervisors, recommendations
+      `SELECT id, survey_code, status, review_status, scheduled_at, completed_at, recommended_guards, recommended_supervisors, recommendations
        FROM site_surveys
        WHERE deployment_request_id = ?
        ORDER BY created_at DESC`,
     )
-    .all(reqId);
+    .all(reqId)) as Array<Record<string, any>>;
 
-  const quotations = await db
+  const quotations = (await db
     .prepare(
       `SELECT id, quote_code, version_number, service_title, monthly_total, contract_total, amount, currency, valid_until, status, created_at
        FROM quotations
        WHERE deployment_request_id = ? AND status != 'draft' AND approval_status = 'approved'
        ORDER BY version_number DESC, created_at DESC`,
     )
-    .all(reqId);
+    .all(reqId)) as Array<Record<string, any>>;
 
-  return c.json({ request, surveys, quotations });
+  const contracts = (await db
+    .prepare(
+      `SELECT id, contract_code, title, status, start_date, end_date, created_at
+       FROM contracts
+       WHERE deployment_request_id = ?
+       ORDER BY created_at DESC`,
+    )
+    .all(reqId)) as Array<Record<string, any>>;
+
+  const deployments = (await db
+    .prepare(
+      `SELECT d.id, d.deployment_code, d.status, d.start_date, cs.name as site_name
+       FROM deployments d
+       LEFT JOIN client_sites cs ON cs.id = d.site_id
+       WHERE d.deployment_request_id = ?
+       ORDER BY d.created_at DESC`,
+    )
+    .all(reqId)) as Array<Record<string, any>>;
+
+  const history = (await db
+    .prepare(
+      `SELECT id, action, created_at
+       FROM audit_logs
+       WHERE entity_type = 'deployment_request' AND entity_id = ?
+       ORDER BY created_at DESC
+       LIMIT 20`,
+    )
+    .all(reqId)) as Array<Record<string, any>>;
+
+  const activeDeploymentsCount = deployments.filter((d) => d.status === "active").length;
+  const customerStatus = deriveSynchronizedCustomerStatus({
+    dr_status: request.status,
+    lead_status: request.lead_status,
+    survey_status: surveys[0]?.status,
+    survey_review_status: surveys[0]?.review_status,
+    quote_status: quotations[0]?.status,
+    contract_status: contracts[0]?.status,
+    active_deployments_count: activeDeploymentsCount,
+  });
+
+  return c.json({
+    request: {
+      ...request,
+      supporting_attachments: JSON.parse(String(request.supporting_attachments || "[]")),
+      additional_services: JSON.parse(String(request.additional_services || "[]")),
+      customer_status: customerStatus,
+    },
+    surveys,
+    quotations,
+    contracts,
+    deployments,
+    history,
+  });
 });
 
 // ─── Module 05: Quotations ───────────────────────────────────────────────────

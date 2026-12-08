@@ -1795,5 +1795,18 @@ ALTER TABLE service_requests ADD COLUMN IF NOT EXISTS customer_status TEXT NOT N
 
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS service_request_id TEXT;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS customer_user_id TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS deployment_request_id TEXT;
 CREATE INDEX IF NOT EXISTS idx_service_requests_user_id ON service_requests(user_id);
 CREATE INDEX IF NOT EXISTS idx_leads_service_request_id ON leads(service_request_id);
+CREATE INDEX IF NOT EXISTS idx_leads_deployment_request_id ON leads(deployment_request_id);
+
+-- Client Portal Deployment Request & Lead Qualification Integration
+ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS service_type TEXT;
+ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'medium';
+ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS guards_not_sure INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS supporting_attachments TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS lead_id TEXT;
+ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS customer_status TEXT NOT NULL DEFAULT 'submitted';
+ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS is_promoted INTEGER NOT NULL DEFAULT 1;
+CREATE INDEX IF NOT EXISTS idx_deployment_requests_created_by ON deployment_requests(created_by);
+CREATE INDEX IF NOT EXISTS idx_deployment_requests_lead_id ON deployment_requests(lead_id);

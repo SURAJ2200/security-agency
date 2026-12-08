@@ -82,7 +82,9 @@ deploymentRequestRoutes.get("/", requireAuth, async (c) => {
       )
       .all(user.email, user.client_id);
   } else {
-    rows = await db.prepare(`SELECT * FROM deployment_requests ORDER BY created_at DESC`).all();
+    rows = await db
+      .prepare(`SELECT * FROM deployment_requests WHERE COALESCE(is_promoted, 1) = 1 ORDER BY created_at DESC`)
+      .all();
   }
   return c.json({
     requests: (rows as Array<Record<string, unknown>>).map((r) => ({

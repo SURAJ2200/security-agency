@@ -1,7 +1,8 @@
+import { CLIENT_SERVICE_REQUEST_STAGES } from "@sentricore/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, CheckCircle2, FileText, MapPin, Plus, Printer, RefreshCw, Shield, XCircle } from "lucide-react";
-import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Building2, CheckCircle2, FileText, MapPin, Paperclip, Plus, Printer, RefreshCw, Shield, X, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useClientPortal } from "@/components/layout/ClientLayout";
@@ -458,269 +459,409 @@ export function ClientSiteDetailPage() {
   );
 }
 
-// ─── Module 04: Deployment Requests (6-Step Wizard) ───────────────────────────
+// ─── Module 04: Deployment Requests ──────────────────────────────────────────
 
 export function ClientDeploymentRequestsPage() {
   const { selectedClientId, canClient, session } = useClientPortal();
   const qc = useQueryClient();
-  const [wizardOpen, setWizardOpen] = useState(false);
-  const [step, setStep] = useState(1);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [formOpen, setFormOpen] = useState(() => searchParams.get("new") === "1");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   const [form, setForm] = useState({
-    industry_type: session?.client?.industry || "Corporate & IT",
-    organization_name: session?.client?.name || "",
+    organization_name: "",
     contact_name: "",
-    contact_email: "",
     contact_phone: "",
+    contact_email: "",
+    service_type: "Manned Guarding",
+    industry_type: "Corporate & Commercial",
     location_address: "",
     city: "",
     state: "",
     pincode: "",
     guards_required: 4,
     supervisors_required: 1,
-    gender_preference: "any",
+    guards_not_sure: false,
+    shift_type: "24x7 (3 Shifts × 8 Hours)",
     shift_duration_hours: 8,
-    shift_type: "24x7 Rotational",
-    coverage_notes: "",
-    start_date: new Date().toISOString().slice(0, 10),
+    start_date: new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10),
     contract_months: 12,
-    training_requirements: "",
-    additional_services: [] as string[],
+    priority: "medium" as "low" | "medium" | "high" | "urgent",
     site_requirements: "",
-    access_instructions: "",
+    supporting_attachments: [] as Array<{ name: string; url: string }>,
   });
+
+  useEffect(() => {
+    if (searchParams.get("new") === "1") {
+      setFormOpen(true);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!session) return;
+    setForm((f) => ({
+      ...f,
+      organization_name: f.organization_name || session.client?.display_name || session.client?.name || "",
+      industry_type: f.industry_type || session.client?.industry || "Corporate & Commercial",
+      contact_name: f.contact_name || session.userProfile?.fullName || "",
+      contact_email: f.contact_email || session.userProfile?.email || "",
+      contact_phone: f.contact_phone || session.userProfile?.phone || "",
+    }));
+  }, [session]);
 
   const { data, isLoading } = useQuery({
     queryKey: ["client", "deployment-requests", selectedClientId],
     queryFn: () => api<{ requests: any[] }>(`/client/deployment-requests${clientQueryParams(selectedClientId)}`),
-    enabled: Boolean(selectedClientId),
+    enabled: Boolean(session),
   });
 
   const { data: detailData } = useQuery({
     queryKey: ["client", "deployment-request", selectedId, selectedClientId],
     queryFn: () => api<any>(`/client/deployment-requests/${selectedId}${clientQueryParams(selectedClientId)}`),
-    enabled: Boolean(selectedId && selectedClientId),
+    enabled: Boolean(selectedId && session),
   });
 
-  const submitWizard = useMutation({
-    mutationFn: () =>
-      api(`/client/deployment-requests${clientQueryParams(selectedClientId)}`, {
+  const handleFileUpload = async (file: File | null) => {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const signed = await api<{ uploadUrl: string; publicUrl: string }>("/uploads/signed-url", {
         method: "POST",
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          fileName: file.name,
+          contentType: file.type || "application/octet-stream",
+          folder: "deployment-requests",
+        }),
+      });
+      await fetch(signed.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+        body: file,
+      });
+      setForm((f) => ({
+        ...f,
+        supporting_attachments: [...f.supporting_attachments, { name: file.name, url: signed.publicUrl }],
+      }));
+      toast.success(`Attached ${file.name}`);
+    } catch (e: any) {
+      toast.error(e?.message || "Document upload failed");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const closeForm = () => {
+    setFormOpen(false);
+    if (searchParams.has("new")) {
+      searchParams.delete("new");
+      setSearchParams(searchParams, { replace: true });
+    }
+  };
+
+  const submitRequest = useMutation({
+    mutationFn: () =>
+      api<{ request_code: string }>(`/client/deployment-requests${clientQueryParams(selectedClientId)}`, {
+        method: "POST",
+        body: JSON.stringify({
+          ...form,
+          guards_required: form.guards_not_sure ? 0 : Math.max(0, Number(form.guards_required) || 0),
+          supervisors_required: form.guards_not_sure ? 0 : Math.max(0, Number(form.supervisors_required) || 0),
+          contract_months: Math.max(1, Number(form.contract_months) || 12),
+        }),
       }),
-    onSuccess: () => {
-      toast.success("Deployment request submitted to SentriCore Sales & Operations");
-      setWizardOpen(false);
-      setStep(1);
+    onSuccess: (res) => {
+      toast.success(`Deployment request ${res?.request_code || ""} submitted`);
+      closeForm();
+      setForm((f) => ({
+        ...f,
+        location_address: "",
+        city: "",
+        state: "",
+        pincode: "",
+        site_requirements: "",
+        supporting_attachments: [],
+      }));
       qc.invalidateQueries({ queryKey: ["client", "deployment-requests"] });
+      qc.invalidateQueries({ queryKey: ["client", "dashboard"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
   if (isLoading) return <Skeleton className="h-64 w-full" />;
   const requests = data?.requests || [];
+  const stageLabelMap = Object.fromEntries(CLIENT_SERVICE_REQUEST_STAGES.map((s) => [s.key, s.label]));
+
+  const isFormValid =
+    form.organization_name.trim().length >= 2 &&
+    form.contact_name.trim().length >= 2 &&
+    form.contact_phone.trim().length >= 6 &&
+    form.contact_email.includes("@") &&
+    form.location_address.trim().length >= 4 &&
+    form.city.trim().length >= 2 &&
+    form.state.trim().length >= 2 &&
+    form.pincode.trim().length >= 4 &&
+    Boolean(form.start_date);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Deployment Requests"
-        description="Submit new security manpower requests and track site survey and quotation progress."
+        description="Submit new security manpower requirements and track lead qualification, site survey, quotation, and deployment progress."
         actions={
           canClient("client.requests.create") ? (
-            <Button
-              size="sm"
-              onClick={() => {
-                setWizardOpen((v) => !v);
-                setStep(1);
-              }}
-            >
+            <Button size="sm" onClick={() => setFormOpen((v) => !v)}>
               <Plus className="h-4 w-4" />
-              New Deployment Request
+              + New Deployment Request
             </Button>
           ) : null
         }
       />
 
-      {wizardOpen && (
+      {formOpen && (
         <Card className="space-y-4 border-royal/30 bg-royal/5">
           <div className="flex items-center justify-between">
-            <CardTitle>New Deployment Request — Step {step} of 6</CardTitle>
-            <Button size="sm" variant="ghost" onClick={() => setWizardOpen(false)}>
-              Close
+            <div>
+              <CardTitle>New Deployment Request</CardTitle>
+              <p className="text-xs text-slate">
+                No existing contract or client site is required. Our Sales &amp; Operations team will review and schedule a consultation.
+              </p>
+            </div>
+            <Button size="sm" variant="ghost" onClick={closeForm}>
+              <X className="h-4 w-4" />
             </Button>
           </div>
-          <div className="flex gap-1">
-            {[1, 2, 3, 4, 5, 6].map((n) => (
-              <div
-                key={n}
-                className={`h-1.5 flex-1 rounded-full ${n <= step ? "bg-royal" : "bg-navy/15"}`}
-              />
-            ))}
-          </div>
 
-          {step === 1 && (
-            <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Company Name *</label>
               <Input
-                placeholder="Organization Name"
+                required
+                placeholder="Company / Organization Name"
                 value={form.organization_name}
                 onChange={(e) => setForm({ ...form, organization_name: e.target.value })}
               />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Contact Person *</label>
               <Input
-                placeholder="Industry Type"
-                value={form.industry_type}
-                onChange={(e) => setForm({ ...form, industry_type: e.target.value })}
-              />
-              <Input
-                placeholder="Contact Person Name *"
+                required
+                placeholder="Full Name"
                 value={form.contact_name}
                 onChange={(e) => setForm({ ...form, contact_name: e.target.value })}
               />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Phone Number *</label>
               <Input
-                placeholder="Contact Email *"
-                value={form.contact_email}
-                onChange={(e) => setForm({ ...form, contact_email: e.target.value })}
-              />
-              <Input
-                placeholder="Contact Phone *"
+                required
+                placeholder="+91 98XXXXXXXX"
                 value={form.contact_phone}
                 onChange={(e) => setForm({ ...form, contact_phone: e.target.value })}
               />
             </div>
-          )}
-
-          {step === 2 && (
-            <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Email Address *</label>
               <Input
-                className="md:col-span-2"
-                placeholder="Deployment Location Address *"
+                required
+                type="email"
+                placeholder="name@company.com"
+                value={form.contact_email}
+                onChange={(e) => setForm({ ...form, contact_email: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Service Type *</label>
+              <select
+                className="h-10 w-full rounded-md border border-navy/15 bg-white px-3 text-sm"
+                value={form.service_type}
+                onChange={(e) => setForm({ ...form, service_type: e.target.value })}
+              >
+                <option value="Manned Guarding">Manned Guarding</option>
+                <option value="Armed Security">Armed Security</option>
+                <option value="Corporate & Executive Protection">Corporate &amp; Executive Protection</option>
+                <option value="Industrial & Warehouse Security">Industrial &amp; Warehouse Security</option>
+                <option value="Residential & Gated Community Security">Residential &amp; Gated Community Security</option>
+                <option value="Event Security Management">Event Security Management</option>
+                <option value="Electronic Surveillance & Access Control">Electronic Surveillance &amp; Access Control</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Industry Type *</label>
+              <select
+                className="h-10 w-full rounded-md border border-navy/15 bg-white px-3 text-sm"
+                value={form.industry_type}
+                onChange={(e) => setForm({ ...form, industry_type: e.target.value })}
+              >
+                <option value="Corporate & Commercial">Corporate &amp; Commercial</option>
+                <option value="Manufacturing & Industrial">Manufacturing &amp; Industrial</option>
+                <option value="Logistics & Warehousing">Logistics &amp; Warehousing</option>
+                <option value="Healthcare & Hospitals">Healthcare &amp; Hospitals</option>
+                <option value="Residential & Townships">Residential &amp; Townships</option>
+                <option value="Retail & Hospitality">Retail &amp; Hospitality</option>
+                <option value="Banking & Financial Services">Banking &amp; Financial Services</option>
+                <option value="Education & Campuses">Education &amp; Campuses</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Priority *</label>
+              <select
+                className="h-10 w-full rounded-md border border-navy/15 bg-white px-3 text-sm"
+                value={form.priority}
+                onChange={(e) => setForm({ ...form, priority: e.target.value as any })}
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-4">
+            <div className="md:col-span-4">
+              <label className="mb-1 block text-xs font-semibold text-navy">Complete Service Address *</label>
+              <Input
+                required
+                placeholder="Street address, building / plot number, landmark"
                 value={form.location_address}
                 onChange={(e) => setForm({ ...form, location_address: e.target.value })}
               />
-              <Input placeholder="City *" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-              <Input placeholder="State *" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} />
-              <Input placeholder="Pincode *" value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value })} />
             </div>
-          )}
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">City *</label>
+              <Input required placeholder="City" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">State *</label>
+              <Input required placeholder="State" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">PIN Code *</label>
+              <Input required placeholder="PIN Code" value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value })} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Shift Requirements *</label>
+              <select
+                className="h-10 w-full rounded-md border border-navy/15 bg-white px-3 text-sm"
+                value={form.shift_type}
+                onChange={(e) => setForm({ ...form, shift_type: e.target.value })}
+              >
+                <option value="24x7 (3 Shifts × 8 Hours)">24x7 (3 Shifts × 8 Hours)</option>
+                <option value="24x7 (2 Shifts × 12 Hours)">24x7 (2 Shifts × 12 Hours)</option>
+                <option value="Day Shift Only">Day Shift Only</option>
+                <option value="Night Shift Only">Night Shift Only</option>
+                <option value="Custom Schedule">Custom Schedule</option>
+              </select>
+            </div>
+          </div>
 
-          {step === 3 && (
-            <div className="grid gap-3 md:grid-cols-3">
+          <div className="space-y-3 rounded-lg border border-navy/10 bg-white p-3">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-navy">
+              <input
+                type="checkbox"
+                checked={form.guards_not_sure}
+                onChange={(e) => setForm({ ...form, guards_not_sure: e.target.checked })}
+              />
+              Not Sure — Need Consultation (our security advisor will recommend optimal manpower after site survey)
+            </label>
+            <div className="grid gap-3 md:grid-cols-4">
               <div>
-                <label className="mb-1 block text-xs text-slate">Guards Required</label>
+                <label className="mb-1 block text-xs font-semibold text-navy">Required Security Guards</label>
                 <Input
                   type="number"
                   min={0}
-                  value={form.guards_required}
+                  disabled={form.guards_not_sure}
+                  value={form.guards_not_sure ? 0 : form.guards_required}
                   onChange={(e) => setForm({ ...form, guards_required: Number(e.target.value) })}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate">Supervisors Required</label>
+                <label className="mb-1 block text-xs font-semibold text-navy">Required Supervisors</label>
                 <Input
                   type="number"
                   min={0}
-                  value={form.supervisors_required}
+                  disabled={form.guards_not_sure}
+                  value={form.guards_not_sure ? 0 : form.supervisors_required}
                   onChange={(e) => setForm({ ...form, supervisors_required: Number(e.target.value) })}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate">Gender Preference</label>
-                <select
-                  className="h-11 w-full rounded-md border border-navy/15 bg-white px-3 text-sm"
-                  value={form.gender_preference}
-                  onChange={(e) => setForm({ ...form, gender_preference: e.target.value })}
-                >
-                  <option value="any">Any</option>
-                  <option value="male">Male</option>
-                  <option value="female">Female</option>
-                </select>
-              </div>
-            </div>
-          )}
-
-          {step === 4 && (
-            <div className="grid gap-3 md:grid-cols-2">
-              <Input
-                placeholder="Shift Type (e.g. 24x7 Rotational, Day Shift)"
-                value={form.shift_type}
-                onChange={(e) => setForm({ ...form, shift_type: e.target.value })}
-              />
-              <Input
-                type="number"
-                min={4}
-                max={24}
-                placeholder="Shift Duration (hours)"
-                value={form.shift_duration_hours}
-                onChange={(e) => setForm({ ...form, shift_duration_hours: Number(e.target.value) })}
-              />
-              <Input
-                className="md:col-span-2"
-                placeholder="Coverage notes (entry gates, patrol frequency)"
-                value={form.coverage_notes}
-                onChange={(e) => setForm({ ...form, coverage_notes: e.target.value })}
-              />
-            </div>
-          )}
-
-          {step === 5 && (
-            <div className="grid gap-3 md:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs text-slate">Expected Start Date</label>
+                <label className="mb-1 block text-xs font-semibold text-navy">Expected Start Date *</label>
                 <Input
+                  required
                   type="date"
                   value={form.start_date}
                   onChange={(e) => setForm({ ...form, start_date: e.target.value })}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate">Contract Duration (Months)</label>
+                <label className="mb-1 block text-xs font-semibold text-navy">Expected Service Duration (Months)</label>
                 <Input
                   type="number"
                   min={1}
+                  max={120}
                   value={form.contract_months}
                   onChange={(e) => setForm({ ...form, contract_months: Number(e.target.value) })}
                 />
               </div>
-              <Input
-                className="md:col-span-2"
-                placeholder="Training / compliance requirements"
-                value={form.training_requirements}
-                onChange={(e) => setForm({ ...form, training_requirements: e.target.value })}
-              />
-              <Input
-                className="md:col-span-2"
-                placeholder="Site requirements & access instructions"
-                value={form.site_requirements}
-                onChange={(e) => setForm({ ...form, site_requirements: e.target.value })}
-              />
             </div>
-          )}
+          </div>
 
-          {step === 6 && (
-            <div className="rounded-lg border border-navy/10 bg-white p-4 text-sm">
-              <p className="font-semibold text-navy">Review Submission</p>
-              <div className="mt-2 grid gap-2 md:grid-cols-2 text-slate">
-                <p>Contact: {form.contact_name} ({form.contact_phone})</p>
-                <p>Location: {form.location_address}, {form.city}, {form.state}</p>
-                <p>Manpower: {form.guards_required} Guards · {form.supervisors_required} Supervisors</p>
-                <p>Schedule: {form.shift_type} ({form.shift_duration_hours}h) starting {form.start_date}</p>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-navy">Additional Requirements</label>
+            <textarea
+              rows={3}
+              className="w-full rounded-md border border-navy/15 bg-white p-2.5 text-sm focus:border-royal focus:outline-none"
+              placeholder="Gate count, patrol frequency, uniform/language preferences, CCTV or access control integration..."
+              value={form.site_requirements}
+              onChange={(e) => setForm({ ...form, site_requirements: e.target.value })}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-navy/15 bg-white px-3 py-2 text-xs font-medium text-navy hover:bg-slate-50">
+              <Paperclip className="h-3.5 w-3.5" />
+              {uploading ? "Uploading document..." : "Supporting Documents (Optional)"}
+              <input
+                type="file"
+                className="hidden"
+                disabled={uploading}
+                onChange={(e) => handleFileUpload(e.target.files?.[0] || null)}
+              />
+            </label>
+            {form.supporting_attachments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {form.supporting_attachments.map((att, idx) => (
+                  <span key={`${att.url}-${idx}`} className="inline-flex items-center gap-1 rounded border border-navy/10 bg-white px-2 py-1 text-xs text-navy">
+                    {att.name}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((f) => ({
+                          ...f,
+                          supporting_attachments: f.supporting_attachments.filter((_, i) => i !== idx),
+                        }))
+                      }
+                    >
+                      <X className="h-3 w-3 text-slate" />
+                    </button>
+                  </span>
+                ))}
               </div>
-            </div>
-          )}
-
-          <div className="flex justify-between">
-            <Button size="sm" variant="outline" disabled={step === 1} onClick={() => setStep((s) => Math.max(1, s - 1))}>
-              Previous
-            </Button>
-            {step < 6 ? (
-              <Button size="sm" onClick={() => setStep((s) => Math.min(6, s + 1))}>
-                Next Step
-              </Button>
-            ) : (
-              <Button size="sm" disabled={submitWizard.isPending} onClick={() => submitWizard.mutate()}>
-                Submit Request
-              </Button>
             )}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="outline" onClick={closeForm}>
+              Cancel
+            </Button>
+            <Button size="sm" disabled={!isFormValid || submitRequest.isPending || uploading} onClick={() => submitRequest.mutate()}>
+              {submitRequest.isPending ? "Submitting..." : "Submit Request"}
+            </Button>
           </div>
         </Card>
       )}
@@ -739,31 +880,46 @@ export function ClientDeploymentRequestsPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-navy/10">
-            {requests.map((r) => (
-              <tr key={r.id}>
-                <td className="px-4 py-3 font-mono text-xs font-semibold text-navy">{r.request_code}</td>
-                <td className="px-4 py-3 text-slate">
-                  {r.city}, {r.state}
-                </td>
-                <td className="px-4 py-3">
-                  {r.guards_required}G / {r.supervisors_required}S
-                </td>
-                <td className="px-4 py-3 text-slate">{r.start_date}</td>
-                <td className="px-4 py-3">
-                  <StatusBadge status={r.status} />
-                </td>
-                <td className="px-4 py-3 text-slate">{r.quotation_count || 0}</td>
-                <td className="px-4 py-3">
-                  <Button size="sm" variant="outline" onClick={() => setSelectedId(r.id)}>
-                    View Details
-                  </Button>
-                </td>
-              </tr>
-            ))}
+            {requests.map((r) => {
+              const statusKey = r.customer_status || r.status || "submitted";
+              const statusLabel = stageLabelMap[statusKey] || String(statusKey).replace(/_/g, " ");
+              return (
+                <tr key={r.id}>
+                  <td className="px-4 py-3 font-mono text-xs font-semibold text-navy">{r.request_code}</td>
+                  <td className="px-4 py-3 text-slate">
+                    {r.city}, {r.state}
+                  </td>
+                  <td className="px-4 py-3">
+                    {r.guards_not_sure ? "Need Consultation" : `${r.guards_required}G / ${r.supervisors_required}S`}
+                  </td>
+                  <td className="px-4 py-3 text-slate">{r.start_date}</td>
+                  <td className="px-4 py-3">
+                    <StatusBadge status={statusKey} label={statusLabel} />
+                  </td>
+                  <td className="px-4 py-3 text-slate">{r.quotation_count || 0}</td>
+                  <td className="px-4 py-3">
+                    <Button size="sm" variant="outline" onClick={() => setSelectedId(r.id)}>
+                      View Details
+                    </Button>
+                  </td>
+                </tr>
+              );
+            })}
             {requests.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-slate">
-                  No deployment requests yet.
+                <td colSpan={7} className="px-4 py-10 text-center">
+                  <div className="mx-auto max-w-md space-y-3">
+                    <p className="text-sm font-medium text-navy">No deployment requests yet.</p>
+                    <p className="text-xs text-slate">
+                      Submit your security deployment requirements to initiate consultation, site survey, and quotation.
+                    </p>
+                    {canClient("client.requests.create") && (
+                      <Button size="sm" onClick={() => setFormOpen(true)}>
+                        <Plus className="h-4 w-4" />
+                        Request Security Services
+                      </Button>
+                    )}
+                  </div>
                 </td>
               </tr>
             )}
@@ -772,27 +928,129 @@ export function ClientDeploymentRequestsPage() {
       </Card>
 
       {selectedId && detailData?.request && (
-        <Card className="space-y-4">
-          <div className="flex items-center justify-between">
-            <CardTitle>Request {detailData.request.request_code}</CardTitle>
+        <Card className="space-y-5 border-navy/15">
+          <div className="flex items-start justify-between border-b border-navy/10 pb-3">
+            <div>
+              <p className="font-mono text-xs font-semibold text-royal">{detailData.request.request_code}</p>
+              <CardTitle>{detailData.request.service_type || detailData.request.industry_type || "Deployment Request"}</CardTitle>
+              <p className="text-xs text-slate">
+                Submitted {detailData.request.created_at ? new Date(detailData.request.created_at).toLocaleDateString() : "—"} · Status:{" "}
+                <span className="font-semibold text-navy">
+                  {stageLabelMap[detailData.request.customer_status || "submitted"] || detailData.request.customer_status}
+                </span>
+              </p>
+            </div>
             <Button size="sm" variant="ghost" onClick={() => setSelectedId(null)}>
               Close
             </Button>
           </div>
-          <div className="grid gap-3 text-sm md:grid-cols-3">
+
+          <div className="grid gap-4 text-sm md:grid-cols-3">
             <div>
-              <p className="text-xs text-slate">Location</p>
+              <p className="text-xs text-slate">Location &amp; Address</p>
               <p className="font-medium text-navy">{detailData.request.location_address}</p>
+              <p className="text-xs text-slate">
+                {detailData.request.city}, {detailData.request.state} — {detailData.request.pincode}
+              </p>
             </div>
             <div>
-              <p className="text-xs text-slate">Site Surveys</p>
-              <p className="font-medium text-navy">{(detailData.surveys || []).length} scheduled/completed</p>
+              <p className="text-xs text-slate">Requested Manpower &amp; Shift</p>
+              <p className="font-medium text-navy">
+                {detailData.request.guards_not_sure
+                  ? "Not Sure — Need Consultation"
+                  : `${detailData.request.guards_required} Guards, ${detailData.request.supervisors_required} Supervisors`}
+              </p>
+              <p className="text-xs text-slate">
+                {detailData.request.shift_type} · Start {detailData.request.start_date} ({detailData.request.contract_months}m)
+              </p>
             </div>
             <div>
-              <p className="text-xs text-slate">Issued Quotations</p>
-              <p className="font-medium text-navy">{(detailData.quotations || []).length} available</p>
+              <p className="text-xs text-slate">Contact &amp; Organization</p>
+              <p className="font-medium text-navy">{detailData.request.organization_name}</p>
+              <p className="text-xs text-slate">
+                {detailData.request.contact_name} · {detailData.request.contact_phone}
+              </p>
             </div>
           </div>
+
+          {detailData.request.site_requirements && (
+            <div className="rounded-lg bg-cloud p-3 text-xs text-navy">
+              <p className="font-semibold">Additional Requirements</p>
+              <p className="mt-1 whitespace-pre-wrap text-slate">{detailData.request.site_requirements}</p>
+            </div>
+          )}
+
+          <div className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-lg border border-navy/10 p-3">
+              <p className="text-slate">Site Survey Progress</p>
+              <p className="mt-1 font-semibold text-navy">
+                {(detailData.surveys || [])[0]
+                  ? `${detailData.surveys[0].survey_code || "Survey"} · ${String(detailData.surveys[0].status).replace(/_/g, " ")}`
+                  : "Pending Lead Qualification"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-navy/10 p-3">
+              <p className="text-slate">Quotation Progress</p>
+              <p className="mt-1 font-semibold text-navy">
+                {(detailData.quotations || [])[0]
+                  ? `${detailData.quotations[0].quote_code} · ${detailData.quotations[0].status}`
+                  : "No Quotation Issued Yet"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-navy/10 p-3">
+              <p className="text-slate">Contract Progress</p>
+              <p className="mt-1 font-semibold text-navy">
+                {(detailData.contracts || [])[0]
+                  ? `${detailData.contracts[0].contract_code} · ${detailData.contracts[0].status}`
+                  : "Pending Acceptance"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-navy/10 p-3">
+              <p className="text-slate">Deployment Progress</p>
+              <p className="mt-1 font-semibold text-navy">
+                {(detailData.deployments || [])[0]
+                  ? `${detailData.deployments[0].deployment_code || "Active"} · ${detailData.deployments[0].status}`
+                  : "Not Scheduled Yet"}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate">Workflow Synchronization</p>
+            <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+              {CLIENT_SERVICE_REQUEST_STAGES.map((stage, idx) => {
+                const currentIdx = CLIENT_SERVICE_REQUEST_STAGES.findIndex(
+                  (s) => s.key === (detailData.request.customer_status || "submitted"),
+                );
+                const done = currentIdx >= idx;
+                return (
+                  <div
+                    key={stage.key}
+                    className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+                      done ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-navy/10 bg-white text-slate"
+                    }`}
+                  >
+                    <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${done ? "text-emerald-600" : "text-slate-300"}`} />
+                    <span className="font-medium">{stage.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {(detailData.history || []).length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate">Request History</p>
+              <ul className="space-y-1 text-xs text-slate">
+                {detailData.history.map((h: any) => (
+                  <li key={h.id} className="flex items-center justify-between rounded bg-cloud px-3 py-1.5">
+                    <span className="font-medium capitalize text-navy">{String(h.action || "").replace(/_/g, " ")}</span>
+                    <span>{h.created_at ? new Date(h.created_at).toLocaleString() : ""}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Card>
       )}
     </div>

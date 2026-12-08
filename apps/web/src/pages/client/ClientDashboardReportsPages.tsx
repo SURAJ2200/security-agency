@@ -96,9 +96,9 @@ export function ClientDashboardPage() {
                 Submit your security service requirements. Our sales & operations team will review, schedule a site survey, and share a formal quotation.
               </p>
             </div>
-            <Link to="/app/client/service-requests?new=1" className="shrink-0">
+            <Link to="/app/client/deployment-requests?new=1" className="shrink-0">
               <Button size="sm" className="bg-gold text-navy hover:bg-gold/90">
-                + Request Security Services
+                Request Security Services
               </Button>
             </Link>
           </div>
