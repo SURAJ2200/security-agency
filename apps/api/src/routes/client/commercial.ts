@@ -201,7 +201,11 @@ clientCommercialRoutes.get("/deployment-requests", requireClientPerm("client.req
               (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = COALESCE(sr.deployment_request_id, l.converted_request_id) ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
               (SELECT q.status FROM quotations q WHERE q.deployment_request_id = COALESCE(sr.deployment_request_id, l.converted_request_id) AND q.status != 'draft' AND q.approval_status = 'approved' ORDER BY q.version_number DESC, q.created_at DESC LIMIT 1) as quote_status,
               (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = COALESCE(sr.deployment_request_id, l.converted_request_id) ORDER BY ct.created_at DESC LIMIT 1) as contract_status,
-              (SELECT COUNT(*) FROM deployments d WHERE d.deployment_request_id = COALESCE(sr.deployment_request_id, l.converted_request_id) AND d.status = 'active') as active_deployments_count,
+              (SELECT COUNT(*) FROM deployments d WHERE (
+                  SELECT linked_contract.deployment_request_id
+                  FROM contracts linked_contract
+                  WHERE linked_contract.id = d.contract_id
+                ) = COALESCE(sr.deployment_request_id, l.converted_request_id) AND d.status = 'active') as active_deployments_count,
               (SELECT COUNT(*) FROM quotations q WHERE q.deployment_request_id = COALESCE(sr.deployment_request_id, l.converted_request_id) AND q.status != 'draft' AND q.approval_status = 'approved') as quotation_count
        FROM service_requests sr
        LEFT JOIN leads l ON l.id = COALESCE(
@@ -234,7 +238,11 @@ clientCommercialRoutes.get("/deployment-requests", requireClientPerm("client.req
                 (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
                 (SELECT q.status FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved' ORDER BY q.version_number DESC, q.created_at DESC LIMIT 1) as quote_status,
                 (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = dr.id ORDER BY ct.created_at DESC LIMIT 1) as contract_status,
-                (SELECT COUNT(*) FROM deployments d WHERE d.deployment_request_id = dr.id AND d.status = 'active') as active_deployments_count,
+                (SELECT COUNT(*) FROM deployments d WHERE (
+                  SELECT linked_contract.deployment_request_id
+                  FROM contracts linked_contract
+                  WHERE linked_contract.id = d.contract_id
+                ) = dr.id AND d.status = 'active') as active_deployments_count,
                 (SELECT COUNT(*) FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved') as quotation_count
          FROM deployment_requests dr
          LEFT JOIN leads l ON l.id = dr.lead_id
@@ -612,7 +620,11 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
           `SELECT d.id, d.deployment_code, d.status, d.start_date, cs.name as site_name
            FROM deployments d
            LEFT JOIN client_sites cs ON cs.id = d.site_id
-           WHERE d.deployment_request_id = ?
+           WHERE (
+                  SELECT linked_contract.deployment_request_id
+                  FROM contracts linked_contract
+                  WHERE linked_contract.id = d.contract_id
+                ) = ?
            ORDER BY d.created_at DESC`,
         )
         .all(effectiveDrId)) as Array<Record<string, any>>)
