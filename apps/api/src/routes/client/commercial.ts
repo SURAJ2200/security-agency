@@ -866,17 +866,45 @@ clientCommercialRoutes.post("/quotations/:id/respond", requireClientPerm("client
 
 clientCommercialRoutes.get("/contracts", requireClientPerm("client.contracts.read"), async (c) => {
   const ctx = c.get("clientCtx");
+
+  const contractScope = ctx.isProspect
+    ? `EXISTS (
+        SELECT 1 FROM service_requests sr
+        WHERE (sr.user_id = ? OR sr.created_by = ?)
+          AND (
+            sr.deployment_request_id = ct.deployment_request_id
+            OR EXISTS (
+              SELECT 1 FROM leads l
+              WHERE (l.id = sr.lead_id OR l.service_request_id = sr.id)
+                AND l.converted_request_id = ct.deployment_request_id
+            )
+          )
+      )`
+    : "ct.client_id = ?";
+
+  const contractParams = ctx.isProspect
+    ? [c.get("user").id, c.get("user").id]
+    : [ctx.clientId];
+
   const contracts = await db
     .prepare(
-      `SELECT ct.*, se.full_name as sales_executive_name
+      `SELECT ct.id, ct.contract_code, ct.contract_title,
+              ct.start_date, ct.end_date, ct.amount,
+              ct.status, ct.approval_status, ct.signing_status,
+              ct.billing_cycle, ct.notice_period_days,
+              ct.guards_count, ct.supervisors_count,
+              ct.payment_terms,
+              se.full_name as sales_executive_name
        FROM contracts ct
        LEFT JOIN users se ON se.id = ct.sales_executive_id
-       WHERE ct.client_id = ? AND ct.status != 'draft'
+       WHERE ${contractScope}
+       AND ct.approval_status = 'approved'
+       AND ct.status IN ('sent_for_signature', 'signed', 'active')
        ORDER BY ct.created_at DESC`,
     )
-    .all(ctx.clientId);
+    .all(...contractParams);
 
-  const renewals = await db
+  const renewals = ctx.isProspect ? [] : await db
     .prepare(
       `SELECT cr.*, ct.contract_code, ct.end_date
        FROM contract_renewals cr
@@ -891,15 +919,43 @@ clientCommercialRoutes.get("/contracts", requireClientPerm("client.contracts.rea
 
 clientCommercialRoutes.get("/contracts/:id", requireClientPerm("client.contracts.read"), async (c) => {
   const ctx = c.get("clientCtx");
+
+  const contractScope = ctx.isProspect
+    ? `EXISTS (
+        SELECT 1 FROM service_requests sr
+        WHERE (sr.user_id = ? OR sr.created_by = ?)
+          AND (
+            sr.deployment_request_id = ct.deployment_request_id
+            OR EXISTS (
+              SELECT 1 FROM leads l
+              WHERE (l.id = sr.lead_id OR l.service_request_id = sr.id)
+                AND l.converted_request_id = ct.deployment_request_id
+            )
+          )
+      )`
+    : "ct.client_id = ?";
+
+  const contractParams = ctx.isProspect
+    ? [c.get("user").id, c.get("user").id]
+    : [ctx.clientId];
+
   const contractId = c.req.param("id");
   const contract = await db
     .prepare(
-      `SELECT ct.*, se.full_name as sales_executive_name
+      `SELECT ct.id, ct.contract_code, ct.contract_title,
+              ct.start_date, ct.end_date, ct.amount,
+              ct.status, ct.approval_status, ct.signing_status,
+              ct.billing_cycle, ct.notice_period_days,
+              ct.guards_count, ct.supervisors_count,
+              ct.payment_terms,
+              se.full_name as sales_executive_name
        FROM contracts ct
        LEFT JOIN users se ON se.id = ct.sales_executive_id
-       WHERE ct.id = ? AND ct.client_id = ? AND ct.status != 'draft'`,
+       WHERE ct.id = ? AND ${contractScope}
+       AND ct.approval_status = 'approved'
+       AND ct.status IN ('sent_for_signature', 'signed', 'active')`,
     )
-    .get(contractId, ctx.clientId);
+    .get(contractId, ...contractParams);
   if (!contract) return c.json({ error: "Contract not found" }, 404);
   return c.json({ contract });
 });

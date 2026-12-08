@@ -31,6 +31,7 @@ clientFoundationRoutes.get("/session", async (c) => {
         "client.requests.read",
         "client.quotations.read",
         "client.quotations.respond",
+        "client.contracts.read",
       ],
     });
   }

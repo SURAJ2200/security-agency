@@ -1044,15 +1044,15 @@ export function ClientQuotationsPage() {
 // ─── Module 06: Contracts & Renewals ─────────────────────────────────────────
 
 export function ClientContractsPage() {
-  const { selectedClientId, canClient } = useClientPortal();
+  const { session, selectedClientId, canClient } = useClientPortal();
   const qc = useQueryClient();
   const [selected, setSelected] = useState<any | null>(null);
   const [renewalNotes, setRenewalNotes] = useState("");
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["client", "contracts", selectedClientId],
     queryFn: () => api<{ contracts: any[]; renewals: any[] }>(`/client/contracts${clientQueryParams(selectedClientId)}`),
-    enabled: Boolean(selectedClientId),
+    enabled: Boolean(session) && canClient("client.contracts.read"),
   });
 
   const renewMut = useMutation({
@@ -1070,6 +1070,13 @@ export function ClientContractsPage() {
   });
 
   if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isError) return (
+    <Card className="space-y-3 p-4">
+      <CardTitle>Unable to load contracts</CardTitle>
+      <p>{error instanceof Error ? error.message : "Request failed"}</p>
+      <Button onClick={() => refetch()}>Retry</Button>
+    </Card>
+  );
   const contracts = data?.contracts || [];
   const renewals = data?.renewals || [];
 
@@ -1077,7 +1084,7 @@ export function ClientContractsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Contracts & Renewals"
-        description="Review active security service agreements, commercial schedules, SLAs, and request contract renewals."
+        description="Review issued security service agreements and track signing and activation."
       />
 
       <Card className="overflow-x-auto p-0">
@@ -1103,6 +1110,9 @@ export function ClientContractsPage() {
                 <td className="px-4 py-3 font-semibold text-navy">{formatInr(ct.amount)}</td>
                 <td className="px-4 py-3">
                   <StatusBadge status={ct.status} />
+                  <p className="mt-1 text-xs text-slate">
+                    Signing: {String(ct.signing_status || "pending").replace(/_/g, " ")}
+                  </p>
                 </td>
                 <td className="px-4 py-3">
                   <Button size="sm" variant="outline" onClick={() => setSelected(ct)}>
