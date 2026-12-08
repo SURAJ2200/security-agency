@@ -71,7 +71,7 @@ export function ClientDashboardPage() {
     }));
   }, [session]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["client", "dashboard", selectedClientId, selectedSiteId],
     queryFn: () =>
       api<{ metrics: any; attendanceTrend: any[]; recentIncidents: any[]; isProspect?: boolean; recentServiceRequests?: any[] }>(
@@ -142,13 +142,38 @@ export function ClientDashboardPage() {
         additionalRequirements: "",
         supportingAttachments: [],
       }));
-      qc.invalidateQueries({ queryKey: ["client", "dashboard"] });
-      qc.invalidateQueries({ queryKey: ["client", "deployment-requests"] });
+      void qc.invalidateQueries({ queryKey: ["client", "dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["client", "deployment-requests"] });
+      void qc.invalidateQueries({ queryKey: ["client", "service-requests"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
   if (isLoading) return <Skeleton className="h-72 w-full" />;
+
+  if (isError && !data) {
+    return (
+      <Card className="space-y-3 border-red-200">
+        <CardTitle>Unable to load dashboard</CardTitle>
+        <p className="text-sm text-red-700">
+          Your security request may already be saved.
+          Please do not submit a duplicate request.
+        </p>
+        <p className="text-xs text-slate">
+          {error instanceof Error ? error.message : "Dashboard API failed"}
+        </p>
+        <Button size="sm" onClick={() => void refetch()}>
+          Retry
+        </Button>
+        <Link to="/app/client/deployment-requests">
+          <Button size="sm" variant="outline">
+            View Deployment Requests
+          </Button>
+        </Link>
+      </Card>
+    );
+  }
+
   const m = data?.metrics || {};
   const trend = data?.attendanceTrend || [];
   const incidents = data?.recentIncidents || [];

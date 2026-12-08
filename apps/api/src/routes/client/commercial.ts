@@ -191,21 +191,30 @@ clientCommercialRoutes.get("/deployment-requests", requireClientPerm("client.req
               sr.service_location, sr.city, sr.state, sr.pincode,
               sr.guards_required, sr.supervisors_required, sr.guards_not_sure,
               sr.expected_start_date, sr.expected_duration_months, sr.approval_status,
-              sr.customer_status as stored_customer_status, sr.deployment_request_id,
+              sr.customer_status as stored_customer_status, COALESCE(sr.deployment_request_id, l.converted_request_id) as deployment_request_id,
               sr.supporting_attachments, sr.created_at, sr.updated_at,
               l.status as lead_status, l.assigned_to as lead_assigned_to,
               dr.status as dr_status, dr.request_code as dr_request_code,
               dr.guards_required as dr_guards_required, dr.supervisors_required as dr_supervisors_required,
               dr.start_date as dr_start_date,
-              (SELECT ss.status FROM site_surveys ss WHERE ss.deployment_request_id = sr.deployment_request_id ORDER BY ss.created_at DESC LIMIT 1) as survey_status,
-              (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = sr.deployment_request_id ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
-              (SELECT q.status FROM quotations q WHERE q.deployment_request_id = sr.deployment_request_id AND q.status != 'draft' AND q.approval_status = 'approved' ORDER BY q.version_number DESC, q.created_at DESC LIMIT 1) as quote_status,
-              (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = sr.deployment_request_id ORDER BY ct.created_at DESC LIMIT 1) as contract_status,
-              (SELECT COUNT(*) FROM deployments d WHERE d.deployment_request_id = sr.deployment_request_id AND d.status = 'active') as active_deployments_count,
-              (SELECT COUNT(*) FROM quotations q WHERE q.deployment_request_id = sr.deployment_request_id AND q.status != 'draft' AND q.approval_status = 'approved') as quotation_count
+              (SELECT ss.status FROM site_surveys ss WHERE ss.deployment_request_id = COALESCE(sr.deployment_request_id, l.converted_request_id) ORDER BY ss.created_at DESC LIMIT 1) as survey_status,
+              (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = COALESCE(sr.deployment_request_id, l.converted_request_id) ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
+              (SELECT q.status FROM quotations q WHERE q.deployment_request_id = COALESCE(sr.deployment_request_id, l.converted_request_id) AND q.status != 'draft' AND q.approval_status = 'approved' ORDER BY q.version_number DESC, q.created_at DESC LIMIT 1) as quote_status,
+              (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = COALESCE(sr.deployment_request_id, l.converted_request_id) ORDER BY ct.created_at DESC LIMIT 1) as contract_status,
+              (SELECT COUNT(*) FROM deployments d WHERE d.deployment_request_id = COALESCE(sr.deployment_request_id, l.converted_request_id) AND d.status = 'active') as active_deployments_count,
+              (SELECT COUNT(*) FROM quotations q WHERE q.deployment_request_id = COALESCE(sr.deployment_request_id, l.converted_request_id) AND q.status != 'draft' AND q.approval_status = 'approved') as quotation_count
        FROM service_requests sr
-       LEFT JOIN leads l ON l.id = sr.lead_id
-       LEFT JOIN deployment_requests dr ON dr.id = sr.deployment_request_id
+       LEFT JOIN leads l ON l.id = COALESCE(
+           sr.lead_id,
+           (
+             SELECT legacy_lead.id
+             FROM leads legacy_lead
+             WHERE legacy_lead.service_request_id = sr.id
+             ORDER BY legacy_lead.created_at DESC, legacy_lead.id DESC
+             LIMIT 1
+           )
+         )
+       LEFT JOIN deployment_requests dr ON dr.id = COALESCE(sr.deployment_request_id, l.converted_request_id)
        WHERE ${srScopeClause}
          AND COALESCE(sr.approval_status, 'pending') != 'cancelled'
        ORDER BY sr.updated_at DESC, sr.created_at DESC`,
@@ -505,9 +514,20 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
   const srParams = ctx.clientId ? [reqId, ctx.clientId, actor.id, actor.id] : [reqId, actor.id, actor.id];
   let sr = (await db
     .prepare(
-      `SELECT sr.*, l.status as lead_status, l.assigned_to as lead_assigned_to
+      `SELECT sr.*,
+              COALESCE(sr.deployment_request_id, l.converted_request_id) as resolved_deployment_request_id,
+              l.status as lead_status, l.assigned_to as lead_assigned_to
        FROM service_requests sr
-       LEFT JOIN leads l ON l.id = sr.lead_id
+       LEFT JOIN leads l ON l.id = COALESCE(
+           sr.lead_id,
+           (
+             SELECT legacy_lead.id
+             FROM leads legacy_lead
+             WHERE legacy_lead.service_request_id = sr.id
+             ORDER BY legacy_lead.created_at DESC, legacy_lead.id DESC
+             LIMIT 1
+           )
+         )
        WHERE sr.id = ? AND ${srScopeClause}`,
     )
     .get(...srParams)) as Record<string, any> | undefined;
@@ -515,15 +535,26 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
   if (!sr) {
     sr = (await db
       .prepare(
-        `SELECT sr.*, l.status as lead_status, l.assigned_to as lead_assigned_to
+        `SELECT sr.*,
+              COALESCE(sr.deployment_request_id, l.converted_request_id) as resolved_deployment_request_id,
+              l.status as lead_status, l.assigned_to as lead_assigned_to
          FROM service_requests sr
-         LEFT JOIN leads l ON l.id = sr.lead_id
-         WHERE sr.deployment_request_id = ? AND ${srScopeClause}`,
+         LEFT JOIN leads l ON l.id = COALESCE(
+           sr.lead_id,
+           (
+             SELECT legacy_lead.id
+             FROM leads legacy_lead
+             WHERE legacy_lead.service_request_id = sr.id
+             ORDER BY legacy_lead.created_at DESC, legacy_lead.id DESC
+             LIMIT 1
+           )
+         )
+         WHERE COALESCE(sr.deployment_request_id, l.converted_request_id) = ? AND ${srScopeClause}`,
       )
       .get(...srParams)) as Record<string, any> | undefined;
   }
 
-  const drIdToLoad = sr?.deployment_request_id || (!sr ? reqId : null);
+  const drIdToLoad = sr?.resolved_deployment_request_id || sr?.deployment_request_id || (!sr ? reqId : null);
   const drScopeClause = ctx.clientId
     ? "(dr.client_id = ? OR dr.created_by = ?)"
     : "(dr.created_by = ? OR dr.id IN (SELECT deployment_request_id FROM service_requests WHERE user_id = ? OR created_by = ?))";
@@ -540,7 +571,7 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
 
   if (!sr && !dr) return c.json({ error: "Deployment request not found" }, 404);
 
-  const effectiveDrId = dr?.id || sr?.deployment_request_id || null;
+  const effectiveDrId = dr?.id || sr?.resolved_deployment_request_id || sr?.deployment_request_id || null;
 
   const surveys = effectiveDrId
     ? ((await db
