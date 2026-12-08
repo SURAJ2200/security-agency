@@ -487,7 +487,13 @@ export function ClientDeploymentRequestsPage() {
     enabled: Boolean(session),
   });
 
-  const { data: detailData } = useQuery({
+  const {
+    data: detailData,
+    isLoading: detailLoading,
+    isError: detailError,
+    error: detailErrorValue,
+    refetch: retryDetails,
+  } = useQuery({
     queryKey: ["client", "deployment-request", selectedId, selectedClientId],
     queryFn: () => api<any>(`/client/deployment-requests/${selectedId}${clientQueryParams(selectedClientId)}`),
     enabled: Boolean(selectedId && session),
@@ -574,6 +580,24 @@ export function ClientDeploymentRequestsPage() {
           </tbody>
         </table>
       </Card>
+
+      {selectedId && detailLoading && (
+        <Skeleton className="h-48 w-full" />
+      )}
+
+      {selectedId && detailError && (
+        <Card className="space-y-3">
+          <CardTitle>Unable to load request details</CardTitle>
+          <p className="text-sm text-slate">
+            {detailErrorValue instanceof Error
+              ? detailErrorValue.message : "Request failed"}
+          </p>
+          <div className="flex gap-2">
+            <Button onClick={() => retryDetails()}>Retry</Button>
+            <Button variant="outline" onClick={closeDetails}>Close</Button>
+          </div>
+        </Card>
+      )}
 
       {selectedId && detailData?.request && (
         <Card className="space-y-5 border-navy/15">
@@ -680,6 +704,81 @@ export function ClientDeploymentRequestsPage() {
             </div>
           </div>
 
+          <div className="space-y-3 border-t border-navy/10 pt-4">
+            <CardTitle>Site Survey Details</CardTitle>
+            {(detailData.surveys || []).length === 0 && (
+              <p className="text-sm text-slate">
+                Your site survey has not been scheduled yet.
+              </p>
+            )}
+            {(detailData.surveys || []).map((survey: any) => (
+              <div key={survey.id} className="space-y-3 rounded-lg border border-navy/10 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">{survey.survey_code || "Site Survey"}</span>
+                  <StatusBadge status={survey.status} />
+                </div>
+                <div className="grid gap-3 text-sm md:grid-cols-2">
+                  <div>
+                    <p className="text-xs text-slate">Scheduled Date &amp; Time</p>
+                    <p>{survey.scheduled_at ? new Date(survey.scheduled_at).toLocaleString() : "Pending"}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate">Completed On</p>
+                    <p>{survey.completed_at ? new Date(survey.completed_at).toLocaleString() : "Pending"}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate">Survey Review</p>
+                    <StatusBadge status={survey.review_status || "pending"} />
+                  </div>
+                  {survey.review_status === "approved" && (
+                    <div>
+                      <p className="text-xs text-slate">Recommended Manpower</p>
+                      <p>{survey.recommended_guards ?? "Pending"} Guards / {survey.recommended_supervisors ?? "Pending"} Supervisors</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-3 border-t border-navy/10 pt-4">
+            <CardTitle>Quotation Details</CardTitle>
+            {(detailData.quotations || []).length === 0 && (
+              <p className="text-sm text-slate">
+                Your approved quotation has not been issued yet.
+              </p>
+            )}
+            {(detailData.quotations || []).map((q: any) => (
+              <div key={q.id} className="space-y-3 rounded-lg border border-navy/10 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">{q.quote_code} · V{q.version_number}</span>
+                  <StatusBadge status={q.status} />
+                </div>
+                <p className="text-sm">{q.service_title}</p>
+                <div className="grid gap-3 text-sm md:grid-cols-2">
+                  <div>
+                    <p className="text-xs text-slate">Monthly Charges</p>
+                    <p className="text-lg font-bold">{q.currency || "INR"} {Number(q.monthly_total).toLocaleString("en-IN")}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate">Contract Value</p>
+                    <p className="text-lg font-bold">{q.currency || "INR"} {Number(q.contract_total).toLocaleString("en-IN")}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate">Valid Until</p>
+                    <p>{q.valid_until || "Not specified"}</p>
+                  </div>
+                </div>
+                <Link
+                  to={`/app/client/quotations?id=${encodeURIComponent(q.id)}`}
+                  className="inline-flex rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white"
+                >
+                  View Full Quotation
+                </Link>
+              </div>
+            ))}
+          </div>
+
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate">Workflow Synchronization</p>
             <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
@@ -729,12 +828,20 @@ export function ClientQuotationsPage() {
   const qc = useQueryClient();
   const [selected, setSelected] = useState<any | null>(null);
   const [responseNotes, setResponseNotes] = useState("");
+  const [quoteSearchParams] = useSearchParams();
+  const linkedQuoteId = quoteSearchParams.get("id");
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["client", "quotations", selectedClientId],
     queryFn: () => api<{ quotations: any[] }>(`/client/quotations${clientQueryParams(selectedClientId)}`),
     enabled: Boolean(session) && canClient("client.quotations.read"),
   });
+
+  useEffect(() => {
+    if (!linkedQuoteId || !data?.quotations) return;
+    const linkedQuote = data.quotations.find((q) => q.id === linkedQuoteId);
+    if (linkedQuote) setSelected(linkedQuote);
+  }, [linkedQuoteId, data]);
 
   const respondMut = useMutation({
     mutationFn: ({ id, action }: { id: string; action: "accept" | "reject" | "request_revision" }) =>

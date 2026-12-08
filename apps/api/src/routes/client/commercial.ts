@@ -584,7 +584,11 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
   const surveys = effectiveDrId
     ? ((await db
         .prepare(
-          `SELECT id, survey_code, status, review_status, scheduled_at, completed_at, recommended_guards, recommended_supervisors, recommendations
+          `SELECT id, survey_code, status, review_status, scheduled_at, completed_at,
+           CASE WHEN review_status = 'approved'
+             THEN recommended_guards ELSE NULL END AS recommended_guards,
+           CASE WHEN review_status = 'approved'
+             THEN recommended_supervisors ELSE NULL END AS recommended_supervisors
            FROM site_surveys
            WHERE deployment_request_id = ?
            ORDER BY created_at DESC`,
@@ -660,9 +664,9 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
   });
 
   const confirmedGuards =
-    surveys[0]?.recommended_guards ?? dr?.guards_required ?? null;
+    surveys[0]?.recommended_guards ?? null;
   const confirmedSupervisors =
-    surveys[0]?.recommended_supervisors ?? dr?.supervisors_required ?? null;
+    surveys[0]?.recommended_supervisors ?? null;
 
   return c.json({
     request: {

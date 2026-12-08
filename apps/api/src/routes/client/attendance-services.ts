@@ -24,7 +24,7 @@ export function deriveSynchronizedCustomerStatus(row: Record<string, any>): Clie
   if (contractStatus === "signing" || contractStatus === "pending_signature") return "contract_signing";
   if (contractStatus === "draft" || contractStatus === "pending_approval") return "contract_preparation";
   if (quoteStatus === "accepted") return "quotation_accepted";
-  if (quoteStatus === "sent" || quoteStatus === "negotiation" || drStatus === "quotation_sent" || drStatus === "negotiation") {
+  if (["sent", "negotiation", "revision_requested", "rejected"].includes(quoteStatus)) {
     return "quotation_received";
   }
   if (surveyStatus === "completed" || row.survey_review_status === "approved") return "site_survey_completed";
