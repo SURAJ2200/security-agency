@@ -732,7 +732,7 @@ export function ContractsPage() {
                 Awaiting Customer Signature
               </span>
             )}
-            {c.status === "sent_for_signature" && c.customer_signed_at && c.signed_document && can("clients", "edit") && (
+            {c.status === "sent_for_signature" && c.customer_signed_at && (c.signed_document || c.signing_status === "partially_signed") && can("clients", "edit") && (
               <Button
                 size="sm"
                 variant="outline"
@@ -744,13 +744,13 @@ export function ContractsPage() {
                     customerRepDesignation: c.customer_rep_designation || "",
                     companyRepName: c.company_rep_name || "",
                     companyRepDesignation: c.company_rep_designation || "Authorized Signatory",
-                    customerSignedAt: c.customer_signed_at || "",
-                    companySignedAt: c.company_signed_at || "",
+                    customerSignedAt: String(c.customer_signed_at || "").slice(0, 10),
+                    companySignedAt: new Date().toISOString().slice(0, 10),
                     signedDocument: c.signed_document || null,
                   });
                 }}
               >
-                <Upload className="mr-1 h-3 w-3" /> Record Company Signature
+                <Upload className="mr-1 h-3 w-3" /> Sign on Behalf of Company
               </Button>
             )}
             {c.status === "signed" && can("clients", "approve") && (
@@ -896,6 +896,9 @@ export function ContractsPage() {
               className="space-y-3"
               onSubmit={(e) => {
                 e.preventDefault();
+                if (!window.confirm(
+                  "I confirm that I am authorized to sign this agreement on behalf of the company and accept its terms."
+                )) return;
                 signMutation.mutate({ id: signingContract.id, body: signForm });
               }}
             >

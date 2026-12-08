@@ -510,7 +510,22 @@ clientAdminRoutes.post("/contracts/:id/sign", requirePermission("clients", "edit
     return c.json({ error: "Contract must be approved and issued before signing" }, 400);
   }
 
-  if (!existing.customer_signed_at || !existing.signed_document) {
+  const customerHistory = JSON.parse(
+    String(existing.approval_history || "[]")
+  ) as any[];
+
+  const typedSignature = customerHistory.some((h) =>
+    h.action === "customer_typed_signature" &&
+    h.consent === true &&
+    h.method === "typed_name" &&
+    Boolean(h.byId) &&
+    h.by === existing.customer_rep_name &&
+    h.at === existing.customer_signed_at &&
+    Number(h.version) === Number(existing.version_number)
+  );
+
+  if (!existing.customer_signed_at ||
+      (!existing.signed_document && !typedSignature)) {
     return c.json({ error: "Awaiting customer signed agreement" }, 409);
   }
 
@@ -525,14 +540,30 @@ clientAdminRoutes.post("/contracts/:id/sign", requirePermission("clients", "edit
   };
 
   const customerSignedAt = existing.customer_signed_at;
-  const companySignedAt = body.companySignedAt?.trim() || existing.company_signed_at || null;
+  if (
+    typeof body.companyRepName !== "string" ||
+    body.companyRepName.trim().length < 2 ||
+    body.companyRepName.trim().toLowerCase() !==
+      String(actor.full_name || "").trim().toLowerCase() ||
+    body.companyRepName.trim().toLowerCase() !==
+      String(existing.company_rep_name || "").trim().toLowerCase()
+  ) {
+    return c.json({
+      error: "The designated company representative must sign using their own account and full name"
+    }, 400);
+  }
+
+  const companySignedAt = nowIso();
   const bothSigned = Boolean(customerSignedAt && companySignedAt);
   const signingStatus = bothSigned ? "signed" : customerSignedAt || companySignedAt ? "partially_signed" : existing.signing_status;
   const nextStatus = bothSigned ? "signed" : existing.status;
   const now = nowIso();
   const history = JSON.parse(String(existing.approval_history || "[]")) as any[];
   history.push({
-    action: bothSigned ? "fully_signed" : "signature_recorded",
+    action: bothSigned ? "company_typed_signature" : "signature_recorded",
+    method: "typed_name",
+    consent: true,
+    version: Number(existing.version_number),
     by: actor.full_name,
     byId: actor.id,
     at: now,
