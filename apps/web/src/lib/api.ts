@@ -39,12 +39,7 @@ export async function api<T = unknown>(
     if (res.status === 401 && !path.startsWith("/auth/login") && !path.startsWith("/auth/session")) {
       setToken(null);
       if (typeof window !== "undefined" && window.location.pathname.startsWith("/app/")) {
-        const loginTarget = window.location.pathname.startsWith("/app/admin")
-          ? "/login/admin"
-          : window.location.pathname.startsWith("/app/employee")
-            ? "/login/employee"
-            : "/login/client";
-        window.location.assign(loginTarget);
+        window.location.assign("/login");
       }
     }
     throw new ApiError(

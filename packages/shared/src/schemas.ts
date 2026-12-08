@@ -446,3 +446,31 @@ export const supervisorDailyReportSchema = z.object({
   photoPaths: z.array(z.string()).default([]),
 });
 
+export const clientServiceRequestCreateSchema = z.object({
+  siteId: z.string().optional().nullable(),
+  companyName: z.string().trim().min(2, "Company name is required").max(200),
+  contactPerson: z.string().trim().min(2, "Contact person is required").max(160),
+  phoneNumber: z.string().trim().min(8, "Valid phone number is required").max(20),
+  emailAddress: z.string().trim().email("Valid email address is required").max(180),
+  serviceType: z.string().trim().min(2, "Select a service type").max(120),
+  industryType: z.string().trim().min(2, "Select an industry type").max(120),
+  serviceLocation: z.string().trim().min(5, "Complete service location is required").max(500),
+  city: z.string().trim().min(2, "City is required").max(100),
+  state: z.string().trim().min(2, "State is required").max(100),
+  pincode: z.string().trim().min(4, "PIN code is required").max(12),
+  guardsNotSure: z.boolean().default(false),
+  guardsRequired: z.coerce.number().int().min(0).max(500).default(0),
+  supervisorsRequired: z.coerce.number().int().min(0).max(100).default(0),
+  shiftRequirements: z.string().trim().min(2, "Shift requirements are required").max(200),
+  expectedStartDate: z.string().trim().min(4, "Expected start date is required").max(40),
+  expectedDurationMonths: z.coerce.number().int().min(1).max(60).default(12),
+  additionalRequirements: z.string().trim().max(3000).optional().nullable(),
+  supportingAttachments: z
+    .array(z.object({ fileName: z.string().max(220), objectKey: z.string().max(400) }))
+    .max(10)
+    .default([]),
+  priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
+});
+
+export type ClientServiceRequestCreateInput = z.infer<typeof clientServiceRequestCreateSchema>;
+

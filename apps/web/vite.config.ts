@@ -33,6 +33,7 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/api\//, /^\/sitemap\.xml$/],
         runtimeCaching: [
           {
             urlPattern: /\/api\/cms\/.*/i,

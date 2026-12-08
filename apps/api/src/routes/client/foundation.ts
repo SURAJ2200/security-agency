@@ -13,6 +13,24 @@ clientFoundationRoutes.get("/session", async (c) => {
   const ctx = await resolveClientContext(c);
   if ("error" in ctx) return c.json({ error: ctx.error }, ctx.status);
 
+  if (ctx.isProspect || !ctx.clientId) {
+    return c.json({
+      activeClientId: "",
+      isProspect: true,
+      role: ctx.role,
+      isAdminPreview: false,
+      client: null,
+      userProfile: {
+        fullName: user.full_name,
+        email: user.email,
+        phone: user.phone || "",
+      },
+      memberships: [],
+      sites: [],
+      permissions: ["client.requests.read", "client.services.request"],
+    });
+  }
+
   const client = await db
     .prepare(
       `SELECT c.id, c.client_code, c.name, c.display_name, c.legal_name, c.logo_url, c.industry, c.status,
@@ -50,9 +68,15 @@ clientFoundationRoutes.get("/session", async (c) => {
 
   return c.json({
     activeClientId: ctx.clientId,
+    isProspect: false,
     role: ctx.role,
     isAdminPreview: ctx.isAdminPreview,
     client,
+    userProfile: {
+      fullName: user.full_name,
+      email: user.email,
+      phone: user.phone || "",
+    },
     memberships,
     sites,
     permissions: Array.from(new Set(basePerms)),

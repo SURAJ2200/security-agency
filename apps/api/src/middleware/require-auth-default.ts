@@ -23,6 +23,8 @@ function isPublicPath(method: string, path: string): boolean {
     { method: "GET", match: "/api/cms/blocks" },
     { method: "GET", match: "/api/cms/services" },
     { method: "GET", match: /^\/api\/cms\/services\/[^/]+$/ },
+    { method: "GET", match: "/api/cms/posts" },
+    { method: "GET", match: /^\/api\/cms\/posts\/[^/]+$/ },
     { method: "POST", match: "/api/leads" },
     // Deployment requests require login (removed from public allowlist)
     { method: "GET", match: "/api/public/jobs" },

@@ -67,3 +67,20 @@ export const SERVICE_SLUGS = [
 ] as const;
 
 export type ServiceSlug = (typeof SERVICE_SLUGS)[number];
+
+export const CLIENT_SERVICE_REQUEST_STAGES = [
+  { key: "submitted", label: "Submitted" },
+  { key: "under_review", label: "Under Review" },
+  { key: "requirement_discussion", label: "Requirement Discussion" },
+  { key: "site_survey_scheduled", label: "Site Survey Scheduled" },
+  { key: "site_survey_completed", label: "Site Survey Completed" },
+  { key: "quotation_received", label: "Quotation Received" },
+  { key: "quotation_accepted", label: "Quotation Accepted" },
+  { key: "contract_preparation", label: "Contract Preparation" },
+  { key: "contract_signing", label: "Contract Signing" },
+  { key: "service_confirmed", label: "Service Confirmed" },
+  { key: "deployment_scheduled", label: "Deployment Scheduled" },
+  { key: "service_started", label: "Service Started" },
+] as const;
+
+export type ClientServiceRequestStage = (typeof CLIENT_SERVICE_REQUEST_STAGES)[number]["key"] | "cancelled";

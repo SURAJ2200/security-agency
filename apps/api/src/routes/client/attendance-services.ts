@@ -1,8 +1,44 @@
+import { clientServiceRequestCreateSchema, type ClientServiceRequestStage } from "@sentricore/shared";
 import { Hono } from "hono";
 import { z } from "zod";
-import { db, id } from "../../db/index.js";
+import { db, id, nowIso } from "../../db/index.js";
 import { assertSiteAllowed, requireClientPerm, siteFilterSql } from "../../middleware/client-scope.js";
 import { auditExtended } from "../../services/audit.js";
+import { notifyRole } from "../../services/notifications.js";
+
+export function deriveSynchronizedCustomerStatus(row: Record<string, any>): ClientServiceRequestStage {
+  if (row.approval_status === "cancelled" || row.customer_status === "cancelled") return "cancelled";
+
+  const drStatus = String(row.dr_status || "");
+  const contractStatus = String(row.contract_status || "");
+  const quoteStatus = String(row.quote_status || "");
+  const surveyStatus = String(row.survey_status || "");
+  const leadStatus = String(row.lead_status || "");
+  const activeDepCount = Number(row.active_deployments_count || 0);
+
+  if (activeDepCount > 0 || drStatus === "deployment_active" || drStatus === "completed" || drStatus === "renewed") {
+    return "service_started";
+  }
+  if (drStatus === "workforce_assigned") return "deployment_scheduled";
+  if (drStatus === "contract_approved" || contractStatus === "active") return "service_confirmed";
+  if (contractStatus === "signing" || contractStatus === "pending_signature") return "contract_signing";
+  if (contractStatus === "draft" || contractStatus === "pending_approval") return "contract_preparation";
+  if (quoteStatus === "accepted") return "quotation_accepted";
+  if (quoteStatus === "sent" || quoteStatus === "negotiation" || drStatus === "quotation_sent" || drStatus === "negotiation") {
+    return "quotation_received";
+  }
+  if (surveyStatus === "completed" || row.survey_review_status === "approved") return "site_survey_completed";
+  if (surveyStatus === "scheduled" || surveyStatus === "in_progress" || drStatus === "site_survey" || leadStatus === "survey_scheduled") {
+    return "site_survey_scheduled";
+  }
+  if (leadStatus === "contacted" || leadStatus === "follow_up" || leadStatus === "qualified") {
+    return "requirement_discussion";
+  }
+  if (leadStatus === "assigned" || drStatus === "under_review" || row.approval_status === "under_review") {
+    return "under_review";
+  }
+  return "submitted";
+}
 
 export const clientAttendanceServiceRoutes = new Hono();
 
@@ -125,22 +161,52 @@ clientAttendanceServiceRoutes.post("/attendance/disputes", requireClientPerm("cl
 
 clientAttendanceServiceRoutes.get("/service-requests", requireClientPerm("client.requests.read"), async (c) => {
   const ctx = c.get("clientCtx");
+  const actor = c.get("user");
   const filter = siteFilterSql(ctx, "sr.site_id");
-  const requests = await db
-    .prepare(
-      `SELECT sr.*, s.name as site_name, u.full_name as created_by_name
-       FROM service_requests sr
-       LEFT JOIN client_sites s ON s.id = sr.site_id
-       LEFT JOIN users u ON u.id = sr.created_by
-       WHERE sr.client_id = ?${filter.clause}
-       ORDER BY sr.created_at DESC`,
-    )
-    .all(ctx.clientId, ...filter.params);
+
+  const baseSelect = `
+    SELECT sr.*, s.name as site_name, u.full_name as created_by_name,
+           l.lead_code, l.status as lead_status, l.assigned_to as lead_assigned_to,
+           dr.id as linked_dr_id, dr.request_code as dr_code, dr.status as dr_status,
+           (SELECT ss.status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_status,
+           (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
+           (SELECT q.status FROM quotations q WHERE q.deployment_request_id = dr.id ORDER BY q.created_at DESC LIMIT 1) as quote_status,
+           (SELECT ct.status FROM contracts ct WHERE ct.client_id = sr.client_id ORDER BY ct.created_at DESC LIMIT 1) as contract_status,
+           (SELECT COUNT(*) FROM deployments d WHERE d.client_id = sr.client_id AND d.status = 'active') as active_deployments_count
+    FROM service_requests sr
+    LEFT JOIN client_sites s ON s.id = sr.site_id
+    LEFT JOIN users u ON u.id = sr.created_by
+    LEFT JOIN leads l ON (l.id = sr.lead_id OR l.service_request_id = sr.id)
+    LEFT JOIN deployment_requests dr ON (dr.id = sr.deployment_request_id OR dr.id = l.converted_request_id)
+  `;
+
+  let rows: Array<Record<string, any>>;
+  if (ctx.isProspect || !ctx.clientId) {
+    rows = (await db
+      .prepare(`${baseSelect} WHERE sr.user_id = ? OR sr.created_by = ? ORDER BY sr.created_at DESC`)
+      .all(actor.id, actor.id)) as Array<Record<string, any>>;
+  } else {
+    rows = (await db
+      .prepare(`${baseSelect} WHERE (sr.client_id = ? OR sr.user_id = ? OR sr.created_by = ?)${filter.clause} ORDER BY sr.created_at DESC`)
+      .all(ctx.clientId, actor.id, actor.id, ...filter.params)) as Array<Record<string, any>>;
+  }
+
+  const requests = rows.map((r) => ({
+    ...r,
+    supporting_attachments: (() => {
+      try {
+        return JSON.parse(String(r.supporting_attachments || "[]"));
+      } catch {
+        return [];
+      }
+    })(),
+    customer_status: deriveSynchronizedCustomerStatus(r),
+  }));
 
   return c.json({ requests });
 });
 
-const serviceRequestSchema = z.object({
+const legacyServiceRequestSchema = z.object({
   siteId: z.string().optional().nullable(),
   requestType: z.string().min(2).max(80),
   description: z.string().min(4).max(1000),
@@ -151,44 +217,223 @@ const serviceRequestSchema = z.object({
 clientAttendanceServiceRoutes.post("/service-requests", requireClientPerm("client.services.request"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
-  const parsed = serviceRequestSchema.safeParse(await c.req.json().catch(() => ({})));
+  const rawBody = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+
+  const isLegacyQuick =
+    typeof rawBody.requestType === "string" &&
+    typeof rawBody.description === "string" &&
+    !rawBody.companyName;
+
+  if (isLegacyQuick) {
+    if (ctx.isProspect || !ctx.clientId) {
+      return c.json({ error: "Complete the security service request form to submit as a new client." }, 400);
+    }
+    const parsed = legacyServiceRequestSchema.safeParse(rawBody);
+    if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+    const d = parsed.data;
+    if (d.siteId) {
+      if (!await assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
+      const site = await db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
+      if (!site) return c.json({ error: "Site not found" }, 404);
+    }
+
+    const srId = id("sr_");
+    const requestCode = `SR-${new Date().getFullYear()}-${id("").slice(0, 6).toUpperCase()}`;
+    await db.prepare(
+      `INSERT INTO service_requests (
+         id, request_code, client_id, user_id, site_id, request_type, service_type, description,
+         effective_date, priority, approval_status, customer_status, created_by
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'submitted', ?)`,
+    ).run(srId, requestCode, ctx.clientId, actor.id, d.siteId || null, d.requestType.trim(), d.requestType.trim(), d.description.trim(), d.effectiveDate || null, d.priority, actor.id);
+
+    await auditExtended({
+      actorUserId: actor.id,
+      action: "client_service_request_created",
+      entityType: "service_request",
+      entityId: srId,
+      newValue: { requestCode, clientId: ctx.clientId, requestType: d.requestType },
+    });
+
+    return c.json({ id: srId, request_code: requestCode, approval_status: "pending", customer_status: "submitted" }, 201);
+  }
+
+  const parsed = clientServiceRequestCreateSchema.safeParse(rawBody);
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  if (d.siteId) {
+  if (d.siteId && ctx.clientId) {
     if (!await assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
     const site = await db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
     if (!site) return c.json({ error: "Site not found" }, 404);
   }
 
+  // Prevent duplicate active submissions within 10 minutes
+  const cutoffIso = new Date(Date.now() - 10 * 60_000).toISOString();
+  const recentDup = await db
+    .prepare(
+      `SELECT id, request_code FROM service_requests
+       WHERE created_by = ?
+         AND LOWER(COALESCE(company_name, '')) = LOWER(?)
+         AND LOWER(COALESCE(service_type, request_type)) = LOWER(?)
+         AND LOWER(COALESCE(city, '')) = LOWER(?)
+         AND approval_status != 'cancelled'
+         AND created_at >= ?
+       LIMIT 1`,
+    )
+    .get(actor.id, d.companyName, d.serviceType, d.city, cutoffIso) as { id: string; request_code: string } | undefined;
+
+  if (recentDup) {
+    return c.json(
+      { error: `A matching service request (${recentDup.request_code}) was already submitted recently.` },
+      409,
+    );
+  }
+
   const srId = id("sr_");
-  const requestCode = `SR-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-  await db.prepare(
-    `INSERT INTO service_requests (
-       id, request_code, client_id, site_id, request_type, description,
-       effective_date, priority, approval_status, created_by
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
-  ).run(
-    srId,
-    requestCode,
-    ctx.clientId,
-    d.siteId || null,
-    d.requestType.trim(),
-    d.description.trim(),
-    d.effectiveDate || null,
-    d.priority,
-    actor.id,
-  );
+  const requestCode = `SR-${new Date().getFullYear()}-${id("").slice(0, 6).toUpperCase()}`;
+  const leadId = id("lead_");
+  const leadCode = `LD-${id("").slice(0, 6).toUpperCase()}`;
+  const now = nowIso();
+  const manpowerTotal = d.guardsNotSure ? 0 : d.guardsRequired + d.supervisorsRequired;
+
+  await db.transaction(async () => {
+    await db.prepare(
+      `INSERT INTO service_requests (
+         id, request_code, client_id, user_id, lead_id, site_id, request_type, service_type, industry_type,
+         company_name, contact_name, contact_phone, contact_email, service_location, city, state, pincode,
+         guards_required, supervisors_required, guards_not_sure, shift_requirements, expected_start_date,
+         expected_duration_months, description, effective_date, supporting_attachments, priority,
+         approval_status, customer_status, created_by, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'submitted', ?, ?, ?)`,
+    ).run(
+      srId,
+      requestCode,
+      ctx.clientId ?? null,
+      actor.id,
+      leadId,
+      d.siteId || null,
+      d.serviceType,
+      d.serviceType,
+      d.industryType,
+      d.companyName,
+      d.contactPerson,
+      d.phoneNumber,
+      d.emailAddress.toLowerCase(),
+      d.serviceLocation,
+      d.city,
+      d.state,
+      d.pincode,
+      d.guardsNotSure ? 0 : d.guardsRequired,
+      d.guardsNotSure ? 0 : d.supervisorsRequired,
+      d.guardsNotSure ? 1 : 0,
+      d.shiftRequirements,
+      d.expectedStartDate,
+      d.expectedDurationMonths,
+      d.additionalRequirements || `${d.serviceType} at ${d.serviceLocation}, ${d.city}`,
+      d.expectedStartDate,
+      JSON.stringify(d.supportingAttachments || []),
+      d.priority,
+      actor.id,
+      now,
+      now,
+    );
+
+    await db.prepare(
+      `INSERT INTO leads (
+         id, lead_code, name, email, phone, organization, industry, service_requirement,
+         estimated_manpower, location, priority, source, status, assigned_to,
+         service_request_id, customer_user_id, message, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Client Portal', 'new', NULL, ?, ?, ?, ?, ?)`,
+    ).run(
+      leadId,
+      leadCode,
+      d.contactPerson,
+      d.emailAddress.toLowerCase(),
+      d.phoneNumber,
+      d.companyName,
+      d.industryType,
+      d.serviceType,
+      manpowerTotal,
+      `${d.city}, ${d.state} (${d.pincode})`,
+      d.priority === "urgent" || d.priority === "high" ? "high" : "medium",
+      srId,
+      actor.id,
+      `Client Portal Service Request ${requestCode}: ${d.serviceType} · Shifts: ${d.shiftRequirements} · Start: ${d.expectedStartDate}`,
+      now,
+      now,
+    );
+  })();
 
   await auditExtended({
     actorUserId: actor.id,
-    action: "client_service_request_created",
+    action: "client_service_request_submitted",
     entityType: "service_request",
     entityId: srId,
-    newValue: { requestCode, clientId: ctx.clientId, requestType: d.requestType },
+    newValue: { requestCode, leadId, leadCode, clientId: ctx.clientId, isProspect: ctx.isProspect },
   });
 
-  return c.json({ id: srId, request_code: requestCode, approval_status: "pending" }, 201);
+  await notifyRole("sales_manager", {
+    title: "New Client Portal Service Request",
+    body: `${requestCode} from ${d.companyName} (${d.city}) — Lead ${leadCode} created`,
+    category: "lead",
+    meta: { serviceRequestId: srId, requestCode, leadId, leadCode },
+  });
+
+  return c.json(
+    {
+      id: srId,
+      request_code: requestCode,
+      lead_id: leadId,
+      lead_code: leadCode,
+      approval_status: "pending",
+      customer_status: "submitted",
+    },
+    201,
+  );
+});
+
+clientAttendanceServiceRoutes.post("/service-requests/:id/cancel", requireClientPerm("client.services.request"), async (c) => {
+  const ctx = c.get("clientCtx");
+  const actor = c.get("user");
+  const srId = c.req.param("id");
+
+  const existing = (await db.prepare(`SELECT * FROM service_requests WHERE id = ?`).get(srId)) as
+    | Record<string, any>
+    | undefined;
+  if (!existing) return c.json({ error: "Service request not found" }, 404);
+
+  const owns =
+    existing.user_id === actor.id ||
+    existing.created_by === actor.id ||
+    (ctx.clientId && existing.client_id === ctx.clientId);
+  if (!owns) return c.json({ error: "Forbidden" }, 403);
+
+  const curStatus = String(existing.customer_status || "submitted");
+  if (!["submitted", "under_review", "requirement_discussion", "pending"].includes(curStatus)) {
+    return c.json({ error: "Cancellation is only permitted before site survey or quotation stages begin." }, 409);
+  }
+
+  const now = nowIso();
+  await db.transaction(async () => {
+    await db.prepare(
+      `UPDATE service_requests SET approval_status = 'cancelled', customer_status = 'cancelled', updated_at = ? WHERE id = ?`,
+    ).run(now, srId);
+    if (existing.lead_id) {
+      await db.prepare(
+        `UPDATE leads SET status = 'lost', lost_reason = 'Cancelled by customer in Client Portal', updated_at = ? WHERE id = ? AND converted_request_id IS NULL`,
+      ).run(now, existing.lead_id);
+    }
+  })();
+
+  await auditExtended({
+    actorUserId: actor.id,
+    action: "client_service_request_cancelled",
+    entityType: "service_request",
+    entityId: srId,
+    newValue: { requestCode: existing.request_code },
+  });
+
+  return c.json({ ok: true, customer_status: "cancelled" });
 });
 
 // ─── Module 12: Replacements ─────────────────────────────────────────────────

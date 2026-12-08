@@ -14,6 +14,12 @@ function loadHandler(): Promise<NodeHandler> {
 }
 
 export async function handleVercelRequest(req: IncomingMessage, res: ServerResponse) {
+  const rawUrl = req.url || "/";
+  if (rawUrl === "/sitemap.xml" || rawUrl.startsWith("/sitemap.xml?")) {
+    req.url = "/api/public/sitemap.xml";
+  } else if (!rawUrl.startsWith("/api")) {
+    req.url = `/api${rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`}`;
+  }
   const fn = await loadHandler();
   return fn(req, res);
 }

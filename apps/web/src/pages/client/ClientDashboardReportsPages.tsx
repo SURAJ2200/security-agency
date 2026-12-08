@@ -37,30 +37,43 @@ export function ClientDashboardPage() {
   const { data, isLoading } = useQuery({
     queryKey: ["client", "dashboard", selectedClientId, selectedSiteId],
     queryFn: () =>
-      api<{ metrics: any; attendanceTrend: any[]; recentIncidents: any[] }>(
+      api<{ metrics: any; attendanceTrend: any[]; recentIncidents: any[]; isProspect?: boolean; recentServiceRequests?: any[] }>(
         `/client/dashboard${buildParams(selectedClientId, selectedSiteId)}`,
       ),
-    enabled: Boolean(selectedClientId),
+    enabled: Boolean(session),
   });
 
   if (isLoading) return <Skeleton className="h-72 w-full" />;
   const m = data?.metrics || {};
   const trend = data?.attendanceTrend || [];
   const incidents = data?.recentIncidents || [];
+  const isProspect = Boolean(session?.isProspect || data?.isProspect);
+  const recentRequests = data?.recentServiceRequests || [];
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Welcome, ${session?.client?.display_name || session?.client?.name || "Client Portal"}`}
-        description="Real-time security coverage, attendance compliance, active incidents, and commercial overview."
+        title={`Welcome, ${session?.client?.display_name || session?.client?.name || session?.userProfile?.fullName || "Client Portal"}`}
+        description={
+          isProspect
+            ? "Submit security service requirements, track consultation & site survey progress, and review proposals."
+            : "Real-time security coverage, attendance compliance, active incidents, and commercial overview."
+        }
         actions={
           <div className="flex flex-wrap gap-2">
-            <Link to="/app/client/dashboard/live">
-              <Button size="sm" variant="outline">
-                <Activity className="h-4 w-4" />
-                Live Operations
-              </Button>
-            </Link>
+            {canClient("client.services.request") && (
+              <Link to="/app/client/service-requests?new=1">
+                <Button size="sm">+ Request Security Services</Button>
+              </Link>
+            )}
+            {!isProspect && (
+              <Link to="/app/client/dashboard/live">
+                <Button size="sm" variant="outline">
+                  <Activity className="h-4 w-4" />
+                  Live Operations
+                </Button>
+              </Link>
+            )}
             {canClient("client.incidents.create") && (
               <Link to="/app/client/incidents">
                 <Button size="sm" variant="danger">
@@ -72,6 +85,48 @@ export function ClientDashboardPage() {
           </div>
         }
       />
+
+      {isProspect && (
+        <Card className="border-royal/25 bg-gradient-to-r from-navy to-slate-900 text-white">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wider text-gold">Prospect Account</p>
+              <h2 className="font-display text-lg font-bold">Ready to deploy trained security personnel at your site?</h2>
+              <p className="text-xs text-slate-300">
+                Submit your security service requirements. Our sales & operations team will review, schedule a site survey, and share a formal quotation.
+              </p>
+            </div>
+            <Link to="/app/client/service-requests?new=1" className="shrink-0">
+              <Button size="sm" className="bg-gold text-navy hover:bg-gold/90">
+                + Request Security Services
+              </Button>
+            </Link>
+          </div>
+          {recentRequests.length > 0 && (
+            <div className="mt-4 border-t border-white/10 pt-3">
+              <p className="mb-2 text-xs font-semibold text-slate-300">Recent Service Requests</p>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {recentRequests.slice(0, 3).map((sr: any) => (
+                  <Link
+                    key={sr.id}
+                    to="/app/client/service-requests"
+                    className="rounded-lg border border-white/15 bg-white/5 p-2.5 text-xs transition hover:bg-white/10"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-gold">{sr.request_code}</span>
+                      <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] capitalize">
+                        {String(sr.customer_status || sr.approval_status || "submitted").replace(/_/g, " ")}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate font-medium text-white">{sr.service_type || sr.request_type}</p>
+                    <p className="truncate text-[11px] text-slate-300">{sr.city || sr.service_location || "Location pending"}</p>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>

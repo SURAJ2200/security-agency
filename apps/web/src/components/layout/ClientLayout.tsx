@@ -69,7 +69,13 @@ const ICON_MAP: Record<string, typeof LayoutDashboard> = {
 };
 
 export type ClientSessionData = {
-  activeClientId: string;
+  activeClientId: string | null;
+  isProspect?: boolean;
+  userProfile?: {
+    fullName: string;
+    email: string;
+    phone: string;
+  };
   role: string;
   isAdminPreview: boolean;
   client: {
@@ -181,7 +187,10 @@ export function ClientLayout() {
 
   const brandName = brandingData?.branding?.name || "SentriCore";
   const brandLogoUrl = brandingData?.branding?.logoUrl || null;
-  const activeOrgName = sessionData?.client?.display_name || sessionData?.client?.name || "Client Portal";
+  const activeOrgName =
+    sessionData?.client?.display_name ||
+    sessionData?.client?.name ||
+    (sessionData?.isProspect ? sessionData?.userProfile?.fullName || "Client Prospect" : "Client Portal");
 
   const renderSidebar = (isMobile = false) => (
     <div className="flex h-full flex-col">
@@ -308,7 +317,8 @@ export function ClientLayout() {
                 <div className="min-w-0">
                   <p className="truncate font-display text-sm font-bold">{activeOrgName}</p>
                   <p className="text-[11px] text-slategray">
-                    {sessionData?.client?.branch_name || "Client Security Command"}
+                    {sessionData?.client?.branch_name ||
+                      (sessionData?.isProspect ? "Prospect Account · Request Security Services" : "Client Security Command")}
                   </p>
                 </div>
               </div>
@@ -352,9 +362,11 @@ export function ClientLayout() {
                   <Button
                     size="sm"
                     onClick={() => navigate("/app/client/service-requests?new=1")}
-                    className="hidden h-8 gap-1 px-2.5 text-xs md:inline-flex"
+                    className="inline-flex h-8 gap-1 px-2.5 text-xs"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Service Request
+                    <Plus className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Request Security Services</span>
+                    <span className="sm:hidden">Request</span>
                   </Button>
                 )}
 

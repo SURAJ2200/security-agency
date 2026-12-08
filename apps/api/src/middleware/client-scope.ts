@@ -4,7 +4,8 @@ import type { Context, Next } from "hono";
 import { db } from "../db/index.js";
 
 export type ClientContext = {
-  clientId: string;
+  clientId: string | null;
+  isProspect: boolean;
   role: string;
   isAdminPreview: boolean;
   allowedSiteIds: string[] | null; // null means all sites in clientId
@@ -36,6 +37,7 @@ export async function resolveClientContext(c: Context): Promise<ClientContext | 
     if (!cid) return { error: "No client organization found", status: 400 };
     return {
       clientId: cid,
+      isProspect: false,
       role: user.role,
       isAdminPreview: true,
       allowedSiteIds: null,
@@ -80,7 +82,14 @@ export async function resolveClientContext(c: Context): Promise<ClientContext | 
   }
 
   if (!activeClientId) {
-    return { error: "No client organization linked to this account", status: 403 };
+    return {
+      clientId: null,
+      isProspect: true,
+      role: activeRole,
+      isAdminPreview: false,
+      allowedSiteIds: null,
+      delegatedPermissions: [],
+    };
   }
 
   let allowedSiteIds: string[] | null = null;
@@ -93,6 +102,7 @@ export async function resolveClientContext(c: Context): Promise<ClientContext | 
 
   return {
     clientId: activeClientId,
+    isProspect: false,
     role: activeRole,
     isAdminPreview: false,
     allowedSiteIds,
@@ -100,11 +110,19 @@ export async function resolveClientContext(c: Context): Promise<ClientContext | 
   };
 }
 
+const PROSPECT_ALLOWED_PERMISSIONS: ClientPermission[] = [
+  "client.requests.read",
+  "client.services.request",
+];
+
 export function requireClientPerm(permission: ClientPermission) {
   return async (c: Context, next: Next) => {
     const ctx = await resolveClientContext(c);
     if ("error" in ctx) {
       return c.json({ error: ctx.error }, ctx.status);
+    }
+    if (ctx.isProspect && !PROSPECT_ALLOWED_PERMISSIONS.includes(permission)) {
+      return c.json({ error: "Active client organization required for this module" }, 403);
     }
     if (!hasClientPermission(ctx.role, permission, ctx.delegatedPermissions)) {
       return c.json({ error: `Forbidden: missing permission ${permission}` }, 403);
@@ -115,6 +133,7 @@ export function requireClientPerm(permission: ClientPermission) {
 }
 
 export async function assertSiteAllowed(ctx: ClientContext, siteId: string): Promise<boolean> {
+  if (!ctx.clientId) return false;
   const site = (await db
     .prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`)
     .get(siteId, ctx.clientId)) as { id: string } | undefined;

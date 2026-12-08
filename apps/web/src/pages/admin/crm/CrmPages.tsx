@@ -130,6 +130,11 @@ export function LeadsPage() {
           <p className="truncate text-xs text-slate-500" title={row.original.location || ""}>
             {row.original.location || "—"}
           </p>
+          {(row.original.source === "Client Portal" || row.original.service_request_code) && (
+            <span className="mt-1 inline-block rounded bg-royal/10 px-1.5 py-0.5 text-[10px] font-semibold text-royal">
+              {row.original.service_request_code ? `Client Portal · ${row.original.service_request_code}` : "Client Portal"}
+            </span>
+          )}
         </div>
       ),
     },

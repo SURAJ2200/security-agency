@@ -8,8 +8,41 @@ export const clientDashboardReportRoutes = new Hono();
 // ─── Module 01: Client Dashboard & Live Operations ───────────────────────────
 
 clientDashboardReportRoutes.get("/dashboard", async (c) => {
+  const user = c.get("user");
   const ctx = await resolveClientContext(c);
   if ("error" in ctx) return c.json({ error: ctx.error }, ctx.status);
+
+  if (ctx.isProspect || !ctx.clientId) {
+    const recentServiceRequests = await db
+      .prepare(
+        `SELECT id, request_code, service_type, industry_type, company_name, city, state,
+                guards_required, supervisors_required, guards_not_sure, customer_status, approval_status, created_at
+         FROM service_requests
+         WHERE user_id = ? OR created_by = ?
+         ORDER BY created_at DESC LIMIT 10`,
+      )
+      .all(user.id, user.id);
+
+    return c.json({
+      isProspect: true,
+      metrics: {
+        activeDeploymentLocations: 0,
+        totalAssignedPersonnel: 0,
+        currentlyOnDuty: 0,
+        absentEmployees: 0,
+        attendancePercentage: 0,
+        openIncidents: 0,
+        pendingReplacements: 0,
+        pendingQuotations: 0,
+        unpaidInvoicesCount: 0,
+        outstandingAmount: 0,
+        totalServiceRequests: recentServiceRequests.length,
+      },
+      attendanceTrend: [],
+      recentIncidents: [],
+      recentServiceRequests,
+    });
+  }
 
   const siteId = c.req.query("siteId");
   if (siteId && siteId !== "all" && !await assertSiteAllowed(ctx, siteId)) {

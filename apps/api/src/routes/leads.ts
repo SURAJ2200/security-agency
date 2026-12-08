@@ -95,9 +95,10 @@ leadRoutes.get(
   async (c) => {
     const status = c.req.query("status");
     let sql = `
-      SELECT l.*, u.full_name as assigned_name
+      SELECT l.*, u.full_name as assigned_name, sr.request_code as service_request_code
       FROM leads l
       LEFT JOIN users u ON u.id = l.assigned_to
+      LEFT JOIN service_requests sr ON sr.id = l.service_request_id
       WHERE 1=1
     `;
     const params: unknown[] = [];
@@ -292,6 +293,9 @@ leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"),
       nowIso(),
       leadId,
     );
+    await db.prepare(
+      `UPDATE service_requests SET deployment_request_id = ?, customer_status = 'under_review', updated_at = ? WHERE lead_id = ? OR id = (SELECT service_request_id FROM leads WHERE id = ?)`,
+    ).run(reqId, nowIso(), leadId, leadId);
   })();
 
   await auditExtended({
