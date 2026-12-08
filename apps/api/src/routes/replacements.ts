@@ -10,8 +10,8 @@ replacementRoutes.get(
   "/",
   requireAuth,
   requireRoles("super_admin", "operations_manager", "field_supervisor", "branch_admin"),
-  (c) => {
-    const rows = db
+  async (c) => {
+    const rows = await db
       .prepare(
         `SELECT rr.*, s.name as site_name, e.full_name as suggested_name
          FROM replacement_requests rr
@@ -31,7 +31,7 @@ replacementRoutes.post(
   async (c) => {
     const body = await c.req.json();
     const replacementId = id("rep_");
-    db.prepare(
+    await db.prepare(
       `INSERT INTO replacement_requests (id, site_id, shift_id, reason, status, created_at)
        VALUES (?, ?, ?, ?, 'open', ?)`,
     ).run(
@@ -41,7 +41,7 @@ replacementRoutes.post(
       body.reason || "Missed shift",
       nowIso(),
     );
-    notifyRole("operations_manager", {
+    await notifyRole("operations_manager", {
       title: "Replacement request created",
       body: body.reason || "Missed shift coverage needed",
       category: "replacement",
@@ -55,13 +55,13 @@ replacementRoutes.get(
   "/:id/suggestions",
   requireAuth,
   requireRoles("operations_manager", "super_admin", "field_supervisor"),
-  (c) => {
-    const replacement = db
+  async (c) => {
+    const replacement = await db
       .prepare(`SELECT * FROM replacement_requests WHERE id = ?`)
       .get(c.req.param("id")) as { site_id: string } | undefined;
     if (!replacement) return c.json({ error: "Not found" }, 404);
     const today = new Date().toISOString().slice(0, 10);
-    const suggestions = db
+    const suggestions = await db
       .prepare(
         `SELECT e.id, e.full_name, e.employee_code, e.designation, e.training_status, e.verification_status
          FROM employees e
@@ -87,7 +87,7 @@ replacementRoutes.post(
   requireRoles("operations_manager", "super_admin", "branch_admin"),
   async (c) => {
     const body = await c.req.json();
-    const replacement = db
+    const replacement = await db
       .prepare(`SELECT * FROM replacement_requests WHERE id = ?`)
       .get(c.req.param("id")) as
       | { id: string; site_id: string; shift_id: string | null; shift_date?: string | null; status: string }
@@ -97,26 +97,26 @@ replacementRoutes.post(
       return c.json({ error: "Already handled" }, 409);
     }
 
-    const employee = db
+    const employee = await db
       .prepare(`SELECT * FROM employees WHERE id = ?`)
       .get(body.employeeId) as { id: string; designation: string; status: string; user_id: string | null } | undefined;
     if (!employee || employee.status !== "active") return c.json({ error: "Active employee required" }, 404);
 
     const checkDate = replacement.shift_date || new Date().toISOString().slice(0, 10);
-    const leaveConflict = db
+    const leaveConflict = await db
       .prepare(`SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ?`)
       .get(employee.id, checkDate, checkDate);
     if (leaveConflict) {
       return c.json({ error: "Employee is on approved leave on target replacement date" }, 409);
     }
 
-    const site = db
+    const site = await db
       .prepare(`SELECT client_id FROM client_sites WHERE id = ?`)
       .get(replacement.site_id) as { client_id: string };
 
     const deploymentId = id("dep_");
-    db.transaction(() => {
-      db.prepare(
+    await db.transaction(async () => {
+      await db.prepare(
         `INSERT INTO deployments (id, client_id, site_id, employee_id, designation, shift_start, shift_end, start_date, status)
          VALUES (?, ?, ?, ?, ?, '08:00', '20:00', ?, 'active')`,
       ).run(
@@ -128,23 +128,23 @@ replacementRoutes.post(
         checkDate,
       );
 
-      db.prepare(
+      await db.prepare(
         `UPDATE replacement_requests SET status = 'assigned', assigned_employee_id = ?, approved_by = ?, suggested_employee_id = COALESCE(suggested_employee_id, ?) WHERE id = ?`,
       ).run(employee.id, c.get("user").id, employee.id, replacement.id);
 
       if (replacement.shift_id) {
-        db.prepare(
+        await db.prepare(
           `UPDATE shifts SET uncovered = 0, status = 'scheduled', employee_id = ? WHERE id = ?`,
         ).run(employee.id, replacement.shift_id);
       } else {
-        db.prepare(
+        await db.prepare(
           `UPDATE shifts SET uncovered = 0, status = 'scheduled', employee_id = ? WHERE site_id = ? AND uncovered = 1`,
         ).run(employee.id, replacement.site_id);
       }
     })();
 
     if (employee.user_id) {
-      notify({
+      await notify({
         userId: employee.user_id,
         title: "Replacement assignment",
         body: "You have been assigned as replacement coverage.",
@@ -152,11 +152,11 @@ replacementRoutes.post(
         meta: { deploymentId },
       });
     }
-    const clients = db
+    const clients = await db
       .prepare(`SELECT id FROM users WHERE client_id = ?`)
       .all(site.client_id) as Array<{ id: string }>;
     for (const u of clients) {
-      notify({
+      await notify({
         userId: u.id,
         title: "Coverage updated",
         body: "A replacement has been assigned to your site.",
@@ -164,7 +164,7 @@ replacementRoutes.post(
         meta: { replacementId: replacement.id },
       });
     }
-    audit(c.get("user").id, "assign", "replacement", replacement.id);
+    await audit(c.get("user").id, "assign", "replacement", replacement.id);
     return c.json({ ok: true, deploymentId });
   },
 );

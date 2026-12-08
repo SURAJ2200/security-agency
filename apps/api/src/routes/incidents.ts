@@ -19,7 +19,7 @@ incidentRoutes.post("/", requireAuth, async (c) => {
   const rowId = id("inc_");
   const code = incidentCode();
   const deliveryStatus = "queued";
-  db.prepare(
+  await db.prepare(
     `INSERT INTO incidents (
       id, incident_code, site_id, reporter_user_id, category, severity, description, status,
       is_emergency, delivery_status, created_at, updated_at
@@ -38,7 +38,7 @@ incidentRoutes.post("/", requireAuth, async (c) => {
     nowIso(),
   );
 
-  notifyRole("operations_manager", {
+  await notifyRole("operations_manager", {
     title: parsed.data.isEmergency ? "EMERGENCY incident" : "Incident reported",
     body: `${code}: ${parsed.data.category}`,
     category: "incident",
@@ -47,14 +47,14 @@ incidentRoutes.post("/", requireAuth, async (c) => {
       ? ["in_app", "email", "sms", "whatsapp"]
       : ["in_app", "email"],
   });
-  notifyRole("field_supervisor", {
+  await notifyRole("field_supervisor", {
     title: "Incident alert",
     body: `${code} requires attention`,
     category: "incident",
     meta: { id: rowId },
   });
 
-  audit(user.id, "report", "incident", rowId);
+  await audit(user.id, "report", "incident", rowId);
   return c.json({
     id: rowId,
     incidentCode: code,
@@ -64,11 +64,11 @@ incidentRoutes.post("/", requireAuth, async (c) => {
   }, 201);
 });
 
-incidentRoutes.get("/", requireAuth, (c) => {
+incidentRoutes.get("/", requireAuth, async (c) => {
   const user = c.get("user");
   let rows;
   if (user.client_id) {
-    rows = db
+    rows = await db
       .prepare(
         `SELECT i.*, s.name as site_name FROM incidents i
          JOIN client_sites s ON s.id = i.site_id
@@ -76,7 +76,7 @@ incidentRoutes.get("/", requireAuth, (c) => {
       )
       .all(user.client_id);
   } else {
-    rows = db
+    rows = await db
       .prepare(
         `SELECT i.*, s.name as site_name FROM incidents i
          JOIN client_sites s ON s.id = i.site_id
@@ -100,7 +100,7 @@ incidentRoutes.patch("/:id", requireAuth, async (c) => {
     return c.json({ error: "Forbidden" }, 403);
   }
   const body = await c.req.json();
-  db.prepare(
+  await db.prepare(
     `UPDATE incidents SET status = COALESCE(?, status), assigned_responder = COALESCE(?, assigned_responder),
      resolution_notes = COALESCE(?, resolution_notes), updated_at = ? WHERE id = ?`,
   ).run(
@@ -111,17 +111,17 @@ incidentRoutes.patch("/:id", requireAuth, async (c) => {
     c.req.param("id"),
   );
 
-  const incident = db
+  const incident = await db
     .prepare(
       `SELECT i.*, s.client_id FROM incidents i JOIN client_sites s ON s.id = i.site_id WHERE i.id = ?`,
     )
     .get(c.req.param("id")) as { id: string; incident_code: string; client_id: string; status: string };
 
-  const clients = db
+  const clients = await db
     .prepare(`SELECT id FROM users WHERE client_id = ?`)
     .all(incident.client_id) as Array<{ id: string }>;
   for (const u of clients) {
-    notify({
+    await notify({
       userId: u.id,
       title: "Incident status update",
       body: `${incident.incident_code} is now ${body.status || incident.status}`,

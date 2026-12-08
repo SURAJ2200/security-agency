@@ -1,10 +1,9 @@
-PRAGMA foreign_keys = ON;
-
+-- SentriCore PostgreSQL Schema (Local Postgres / DBeaver & Supabase Production)
 CREATE TABLE IF NOT EXISTS organizations (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   type TEXT NOT NULL DEFAULT 'agency',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS branches (
@@ -13,7 +12,7 @@ CREATE TABLE IF NOT EXISTS branches (
   name TEXT NOT NULL,
   city TEXT NOT NULL,
   state TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -30,8 +29,8 @@ CREATE TABLE IF NOT EXISTS users (
   locale TEXT NOT NULL DEFAULT 'en',
   mfa_enabled INTEGER NOT NULL DEFAULT 0,
   is_active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS clients (
@@ -41,7 +40,7 @@ CREATE TABLE IF NOT EXISTS clients (
   industry TEXT,
   gstin TEXT,
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS client_contacts (
@@ -62,11 +61,11 @@ CREATE TABLE IF NOT EXISTS client_sites (
   city TEXT NOT NULL,
   state TEXT NOT NULL,
   pincode TEXT,
-  latitude REAL,
-  longitude REAL,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
   geofence_radius_m INTEGER NOT NULL DEFAULT 150,
   qr_token TEXT NOT NULL UNIQUE,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS employees (
@@ -84,7 +83,7 @@ CREATE TABLE IF NOT EXISTS employees (
   training_status TEXT NOT NULL DEFAULT 'pending',
   verification_status TEXT NOT NULL DEFAULT 'pending',
   hire_date TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS employee_documents (
@@ -94,7 +93,7 @@ CREATE TABLE IF NOT EXISTS employee_documents (
   file_path TEXT NOT NULL,
   is_sensitive INTEGER NOT NULL DEFAULT 1,
   expires_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS training_records (
@@ -115,7 +114,7 @@ CREATE TABLE IF NOT EXISTS leads (
   message TEXT,
   source TEXT NOT NULL DEFAULT 'contact',
   status TEXT NOT NULL DEFAULT 'new',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS deployment_requests (
@@ -146,8 +145,8 @@ CREATE TABLE IF NOT EXISTS deployment_requests (
   access_instructions TEXT,
   created_by TEXT REFERENCES users(id),
   assigned_to TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS site_surveys (
@@ -172,7 +171,7 @@ CREATE TABLE IF NOT EXISTS site_surveys (
   reviewed_by TEXT REFERENCES users(id),
   reviewed_at TEXT,
   updated_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS quotations (
@@ -188,12 +187,12 @@ CREATE TABLE IF NOT EXISTS quotations (
   contract_months INTEGER DEFAULT 12,
   billing_cycle TEXT DEFAULT 'monthly',
   discount_type TEXT DEFAULT 'fixed',
-  discount_value REAL DEFAULT 0,
-  taxable_amount REAL DEFAULT 0,
+  discount_value DOUBLE PRECISION DEFAULT 0,
+  taxable_amount DOUBLE PRECISION DEFAULT 0,
   tax_treatment TEXT DEFAULT 'gst_18',
-  monthly_total REAL DEFAULT 0,
-  contract_total REAL DEFAULT 0,
-  amount REAL NOT NULL,
+  monthly_total DOUBLE PRECISION DEFAULT 0,
+  contract_total DOUBLE PRECISION DEFAULT 0,
+  amount DOUBLE PRECISION NOT NULL,
   currency TEXT NOT NULL DEFAULT 'INR',
   valid_until TEXT NOT NULL,
   notes TEXT,
@@ -205,7 +204,7 @@ CREATE TABLE IF NOT EXISTS quotations (
   status TEXT NOT NULL DEFAULT 'sent',
   created_by TEXT REFERENCES users(id),
   updated_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS contracts (
@@ -219,10 +218,10 @@ CREATE TABLE IF NOT EXISTS contracts (
   contract_code TEXT NOT NULL UNIQUE,
   start_date TEXT NOT NULL,
   end_date TEXT NOT NULL,
-  amount REAL NOT NULL,
+  amount DOUBLE PRECISION NOT NULL,
   status TEXT NOT NULL DEFAULT 'draft',
   document_path TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS deployments (
@@ -238,7 +237,7 @@ CREATE TABLE IF NOT EXISTS deployments (
   start_date TEXT NOT NULL,
   end_date TEXT,
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS shifts (
@@ -251,7 +250,7 @@ CREATE TABLE IF NOT EXISTS shifts (
   end_time TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'scheduled',
   uncovered INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS attendance (
@@ -263,14 +262,14 @@ CREATE TABLE IF NOT EXISTS attendance (
   recorded_at TEXT NOT NULL,
   server_validated INTEGER NOT NULL DEFAULT 0,
   validation_status TEXT NOT NULL DEFAULT 'pending',
-  latitude REAL,
-  longitude REAL,
-  accuracy_meters REAL,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
+  accuracy_meters DOUBLE PRECISION,
   qr_verified INTEGER NOT NULL DEFAULT 0,
   late_minutes INTEGER NOT NULL DEFAULT 0,
   overtime_minutes INTEGER NOT NULL DEFAULT 0,
   notes TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS attendance_corrections (
@@ -278,7 +277,7 @@ CREATE TABLE IF NOT EXISTS attendance_corrections (
   attendance_id TEXT REFERENCES attendance(id),
   employee_id TEXT NOT NULL REFERENCES employees(id),
   reason TEXT NOT NULL,
-  requested_at TEXT NOT NULL DEFAULT (datetime('now')),
+  requested_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   status TEXT NOT NULL DEFAULT 'pending',
   reviewed_by TEXT REFERENCES users(id)
 );
@@ -296,7 +295,7 @@ CREATE TABLE IF NOT EXISTS leave_balances (
   id TEXT PRIMARY KEY,
   employee_id TEXT NOT NULL REFERENCES employees(id),
   leave_type_id TEXT NOT NULL REFERENCES leave_types(id),
-  balance_days REAL NOT NULL DEFAULT 0,
+  balance_days DOUBLE PRECISION NOT NULL DEFAULT 0,
   UNIQUE(employee_id, leave_type_id)
 );
 
@@ -310,7 +309,7 @@ CREATE TABLE IF NOT EXISTS leave_requests (
   status TEXT NOT NULL DEFAULT 'pending',
   reviewed_by TEXT REFERENCES users(id),
   review_notes TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS replacement_requests (
@@ -323,7 +322,7 @@ CREATE TABLE IF NOT EXISTS replacement_requests (
   suggested_employee_id TEXT REFERENCES employees(id),
   assigned_employee_id TEXT REFERENCES employees(id),
   approved_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS patrol_checkpoints (
@@ -338,7 +337,7 @@ CREATE TABLE IF NOT EXISTS patrol_logs (
   id TEXT PRIMARY KEY,
   checkpoint_id TEXT NOT NULL REFERENCES patrol_checkpoints(id),
   employee_id TEXT NOT NULL REFERENCES employees(id),
-  scanned_at TEXT NOT NULL DEFAULT (datetime('now')),
+  scanned_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   notes TEXT
 );
 
@@ -350,7 +349,7 @@ CREATE TABLE IF NOT EXISTS site_inspections (
   uniform_compliant INTEGER NOT NULL DEFAULT 1,
   equipment_compliant INTEGER NOT NULL DEFAULT 1,
   photo_paths TEXT NOT NULL DEFAULT '[]',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS incidents (
@@ -366,8 +365,8 @@ CREATE TABLE IF NOT EXISTS incidents (
   assigned_responder TEXT REFERENCES users(id),
   resolution_notes TEXT,
   delivery_status TEXT NOT NULL DEFAULT 'queued',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS complaints (
@@ -379,7 +378,7 @@ CREATE TABLE IF NOT EXISTS complaints (
   description TEXT NOT NULL,
   severity TEXT NOT NULL DEFAULT 'medium',
   status TEXT NOT NULL DEFAULT 'open',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS support_tickets (
@@ -389,7 +388,7 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   subject TEXT NOT NULL,
   body TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'open',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS notifications (
@@ -400,7 +399,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   category TEXT NOT NULL,
   read_at TEXT,
   meta TEXT NOT NULL DEFAULT '{}',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS notification_deliveries (
@@ -411,7 +410,7 @@ CREATE TABLE IF NOT EXISTS notification_deliveries (
   provider TEXT,
   attempts INTEGER NOT NULL DEFAULT 0,
   last_error TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS payroll_runs (
@@ -419,40 +418,40 @@ CREATE TABLE IF NOT EXISTS payroll_runs (
   organization_id TEXT NOT NULL REFERENCES organizations(id),
   period_month TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'draft',
-  total_amount REAL NOT NULL DEFAULT 0,
+  total_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
   reviewed_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS payslips (
   id TEXT PRIMARY KEY,
   payroll_run_id TEXT NOT NULL REFERENCES payroll_runs(id),
   employee_id TEXT NOT NULL REFERENCES employees(id),
-  gross REAL NOT NULL,
-  deductions REAL NOT NULL,
-  net REAL NOT NULL,
-  epf REAL NOT NULL DEFAULT 0,
-  esi REAL NOT NULL DEFAULT 0,
+  gross DOUBLE PRECISION NOT NULL,
+  deductions DOUBLE PRECISION NOT NULL,
+  net DOUBLE PRECISION NOT NULL,
+  epf DOUBLE PRECISION NOT NULL DEFAULT 0,
+  esi DOUBLE PRECISION NOT NULL DEFAULT 0,
   details TEXT NOT NULL DEFAULT '{}',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS invoices (
   id TEXT PRIMARY KEY,
   client_id TEXT NOT NULL REFERENCES clients(id),
   invoice_code TEXT NOT NULL UNIQUE,
-  amount REAL NOT NULL,
-  gst_amount REAL NOT NULL DEFAULT 0,
+  amount DOUBLE PRECISION NOT NULL,
+  gst_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'issued',
   due_date TEXT NOT NULL,
   period_month TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY,
   invoice_id TEXT NOT NULL REFERENCES invoices(id),
-  amount REAL NOT NULL,
+  amount DOUBLE PRECISION NOT NULL,
   paid_at TEXT NOT NULL,
   method TEXT NOT NULL DEFAULT 'bank_transfer',
   reference TEXT
@@ -471,7 +470,7 @@ CREATE TABLE IF NOT EXISTS equipment_assignments (
   id TEXT PRIMARY KEY,
   inventory_item_id TEXT NOT NULL REFERENCES inventory_items(id),
   employee_id TEXT NOT NULL REFERENCES employees(id),
-  assigned_at TEXT NOT NULL DEFAULT (datetime('now')),
+  assigned_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   returned_at TEXT,
   status TEXT NOT NULL DEFAULT 'issued'
 );
@@ -483,7 +482,7 @@ CREATE TABLE IF NOT EXISTS job_listings (
   location TEXT NOT NULL,
   description TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'open',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS job_applications (
@@ -494,7 +493,7 @@ CREATE TABLE IF NOT EXISTS job_applications (
   phone TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'submitted',
   notes TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS compliance_records (
@@ -506,7 +505,7 @@ CREATE TABLE IF NOT EXISTS compliance_records (
   document_path TEXT,
   expires_at TEXT,
   notes TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS cms_pages (
@@ -516,7 +515,7 @@ CREATE TABLE IF NOT EXISTS cms_pages (
   seo_title TEXT,
   seo_description TEXT,
   published INTEGER NOT NULL DEFAULT 1,
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS cms_blocks (
@@ -525,13 +524,13 @@ CREATE TABLE IF NOT EXISTS cms_blocks (
   key TEXT NOT NULL UNIQUE,
   content TEXT NOT NULL DEFAULT '{}',
   published INTEGER NOT NULL DEFAULT 1,
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS system_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS audit_logs (
@@ -541,7 +540,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   entity_type TEXT NOT NULL,
   entity_id TEXT,
   meta TEXT NOT NULL DEFAULT '{}',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -549,7 +548,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_id TEXT NOT NULL REFERENCES users(id),
   token_hash TEXT NOT NULL UNIQUE,
   expires_at TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS departments (
@@ -561,8 +560,8 @@ CREATE TABLE IF NOT EXISTS departments (
   manager_user_id TEXT REFERENCES users(id),
   description TEXT,
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   UNIQUE(organization_id, code)
 );
 
@@ -576,8 +575,8 @@ CREATE TABLE IF NOT EXISTS designations (
   description TEXT,
   required_qualifications TEXT,
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   UNIQUE(organization_id, code)
 );
 
@@ -589,8 +588,8 @@ CREATE TABLE IF NOT EXISTS roles (
   scope TEXT NOT NULL DEFAULT 'branch',
   is_system INTEGER NOT NULL DEFAULT 0,
   permissions_json TEXT NOT NULL DEFAULT '{}',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS user_invitations (
@@ -606,7 +605,7 @@ CREATE TABLE IF NOT EXISTS user_invitations (
   invited_by TEXT REFERENCES users(id),
   expires_at TEXT NOT NULL,
   accepted_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
@@ -615,7 +614,7 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
   token_hash TEXT NOT NULL UNIQUE,
   expires_at TEXT NOT NULL,
   used_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS security_events (
@@ -627,7 +626,7 @@ CREATE TABLE IF NOT EXISTS security_events (
   ip_address TEXT,
   user_agent TEXT,
   details_json TEXT NOT NULL DEFAULT '{}',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS backup_history (
@@ -638,7 +637,7 @@ CREATE TABLE IF NOT EXISTS backup_history (
   notes TEXT,
   initiated_by TEXT REFERENCES users(id),
   verified_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS lead_notes (
@@ -646,7 +645,7 @@ CREATE TABLE IF NOT EXISTS lead_notes (
   lead_id TEXT NOT NULL REFERENCES leads(id),
   author_id TEXT REFERENCES users(id),
   note TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS lead_followups (
@@ -667,7 +666,7 @@ CREATE TABLE IF NOT EXISTS lead_followups (
   completed_by TEXT REFERENCES users(id),
   completed_at TEXT,
   updated_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS service_requests (
@@ -683,8 +682,8 @@ CREATE TABLE IF NOT EXISTS service_requests (
   approval_status TEXT NOT NULL DEFAULT 'pending',
   resolution TEXT,
   created_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS contract_renewals (
@@ -693,11 +692,11 @@ CREATE TABLE IF NOT EXISTS contract_renewals (
   client_id TEXT NOT NULL REFERENCES clients(id),
   responsible_user_id TEXT REFERENCES users(id),
   renewal_status TEXT NOT NULL DEFAULT 'upcoming',
-  proposed_amount REAL,
+  proposed_amount DOUBLE PRECISION,
   notes TEXT,
   next_reminder_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS employee_private_details (
@@ -716,7 +715,7 @@ CREATE TABLE IF NOT EXISTS employee_private_details (
   esic_number TEXT,
   uniform_size TEXT,
   shoe_size TEXT,
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS employee_verifications (
@@ -729,7 +728,7 @@ CREATE TABLE IF NOT EXISTS employee_verifications (
   evidence_notes TEXT,
   rejection_reason TEXT,
   expires_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS employee_id_cards (
@@ -741,7 +740,7 @@ CREATE TABLE IF NOT EXISTS employee_id_cards (
   verification_ref TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL DEFAULT 'active',
   revoked_reason TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS employee_exit_requests (
@@ -756,7 +755,7 @@ CREATE TABLE IF NOT EXISTS employee_exit_requests (
   settlement_ref TEXT,
   status TEXT NOT NULL DEFAULT 'initiated',
   approved_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS interviews (
@@ -769,7 +768,7 @@ CREATE TABLE IF NOT EXISTS interviews (
   score INTEGER,
   feedback TEXT,
   result TEXT NOT NULL DEFAULT 'pending',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS deployment_plans (
@@ -784,7 +783,7 @@ CREATE TABLE IF NOT EXISTS deployment_plans (
   start_date TEXT NOT NULL,
   end_date TEXT,
   status TEXT NOT NULL DEFAULT 'partial_staffing',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS shift_templates (
@@ -798,7 +797,7 @@ CREATE TABLE IF NOT EXISTS shift_templates (
   break_minutes INTEGER NOT NULL DEFAULT 30,
   grace_minutes INTEGER NOT NULL DEFAULT 15,
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS deployment_change_requests (
@@ -808,7 +807,7 @@ CREATE TABLE IF NOT EXISTS deployment_change_requests (
   description TEXT NOT NULL,
   requested_guards INTEGER,
   status TEXT NOT NULL DEFAULT 'pending',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS shift_change_requests (
@@ -818,7 +817,7 @@ CREATE TABLE IF NOT EXISTS shift_change_requests (
   reason TEXT NOT NULL,
   new_employee_id TEXT REFERENCES employees(id),
   status TEXT NOT NULL DEFAULT 'pending',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS attendance_corrections (
@@ -832,7 +831,7 @@ CREATE TABLE IF NOT EXISTS attendance_corrections (
   status TEXT NOT NULL DEFAULT 'pending',
   reviewer_id TEXT REFERENCES users(id),
   reviewed_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS overtime_requests (
@@ -840,13 +839,13 @@ CREATE TABLE IF NOT EXISTS overtime_requests (
   employee_id TEXT NOT NULL REFERENCES employees(id),
   site_id TEXT REFERENCES client_sites(id),
   shift_date TEXT NOT NULL,
-  recorded_hours REAL DEFAULT 0,
-  requested_hours REAL NOT NULL,
-  approved_hours REAL DEFAULT 0,
+  recorded_hours DOUBLE PRECISION DEFAULT 0,
+  requested_hours DOUBLE PRECISION NOT NULL,
+  approved_hours DOUBLE PRECISION DEFAULT 0,
   reason TEXT,
   status TEXT NOT NULL DEFAULT 'pending',
   approved_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS attendance_periods (
@@ -857,7 +856,7 @@ CREATE TABLE IF NOT EXISTS attendance_periods (
   finalized_by TEXT REFERENCES users(id),
   finalized_at TEXT,
   reopen_reason TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS holidays (
@@ -868,7 +867,7 @@ CREATE TABLE IF NOT EXISTS holidays (
   holiday_date TEXT NOT NULL,
   holiday_type TEXT NOT NULL DEFAULT 'national',
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS grievances (
@@ -882,7 +881,7 @@ CREATE TABLE IF NOT EXISTS grievances (
   investigation_notes TEXT,
   resolution TEXT,
   status TEXT NOT NULL DEFAULT 'open',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS corrective_actions (
@@ -899,7 +898,7 @@ CREATE TABLE IF NOT EXISTS corrective_actions (
   resolution_notes TEXT,
   status TEXT NOT NULL DEFAULT 'open',
   verified_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS escalation_rules (
@@ -910,7 +909,7 @@ CREATE TABLE IF NOT EXISTS escalation_rules (
   response_deadline_minutes INTEGER NOT NULL DEFAULT 30,
   escalation_target_role TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS ticket_messages (
@@ -919,23 +918,23 @@ CREATE TABLE IF NOT EXISTS ticket_messages (
   sender_user_id TEXT REFERENCES users(id),
   message TEXT NOT NULL,
   is_internal INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS salary_structures (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   designation TEXT NOT NULL,
-  basic_salary REAL NOT NULL,
-  hra REAL NOT NULL DEFAULT 0,
-  conveyance REAL NOT NULL DEFAULT 0,
-  special_allowance REAL NOT NULL DEFAULT 0,
-  epf_rate REAL NOT NULL DEFAULT 12,
-  esi_rate REAL NOT NULL DEFAULT 0.75,
-  overtime_hourly_rate REAL NOT NULL DEFAULT 120,
+  basic_salary DOUBLE PRECISION NOT NULL,
+  hra DOUBLE PRECISION NOT NULL DEFAULT 0,
+  conveyance DOUBLE PRECISION NOT NULL DEFAULT 0,
+  special_allowance DOUBLE PRECISION NOT NULL DEFAULT 0,
+  epf_rate DOUBLE PRECISION NOT NULL DEFAULT 12,
+  esi_rate DOUBLE PRECISION NOT NULL DEFAULT 0.75,
+  overtime_hourly_rate DOUBLE PRECISION NOT NULL DEFAULT 120,
   effective_from TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS salary_adjustments (
@@ -943,11 +942,11 @@ CREATE TABLE IF NOT EXISTS salary_adjustments (
   employee_id TEXT NOT NULL REFERENCES employees(id),
   period_month TEXT NOT NULL,
   adjustment_type TEXT NOT NULL,
-  amount REAL NOT NULL,
+  amount DOUBLE PRECISION NOT NULL,
   reason TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending',
   approved_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS salary_payments (
@@ -955,20 +954,20 @@ CREATE TABLE IF NOT EXISTS salary_payments (
   payroll_run_id TEXT NOT NULL REFERENCES payroll_runs(id),
   payslip_id TEXT NOT NULL REFERENCES payslips(id),
   employee_id TEXT NOT NULL REFERENCES employees(id),
-  amount REAL NOT NULL,
+  amount DOUBLE PRECISION NOT NULL,
   payment_date TEXT NOT NULL,
   method TEXT NOT NULL DEFAULT 'bank_transfer',
   reference TEXT,
   status TEXT NOT NULL DEFAULT 'paid',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS payment_allocations (
   id TEXT PRIMARY KEY,
   payment_id TEXT NOT NULL REFERENCES payments(id),
   invoice_id TEXT NOT NULL REFERENCES invoices(id),
-  allocated_amount REAL NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  allocated_amount DOUBLE PRECISION NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS credit_notes (
@@ -977,12 +976,12 @@ CREATE TABLE IF NOT EXISTS credit_notes (
   invoice_id TEXT NOT NULL REFERENCES invoices(id),
   client_id TEXT NOT NULL REFERENCES clients(id),
   reason TEXT NOT NULL,
-  amount REAL NOT NULL,
-  tax_amount REAL NOT NULL DEFAULT 0,
-  total_amount REAL NOT NULL,
+  amount DOUBLE PRECISION NOT NULL,
+  tax_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+  total_amount DOUBLE PRECISION NOT NULL,
   status TEXT NOT NULL DEFAULT 'issued',
   issued_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS expenses (
@@ -990,11 +989,11 @@ CREATE TABLE IF NOT EXISTS expenses (
   branch_id TEXT REFERENCES branches(id),
   category TEXT NOT NULL,
   description TEXT NOT NULL,
-  amount REAL NOT NULL,
+  amount DOUBLE PRECISION NOT NULL,
   expense_date TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'recorded',
   recorded_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS stock_movements (
@@ -1005,7 +1004,7 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   employee_id TEXT REFERENCES employees(id),
   notes TEXT,
   actor_user_id TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS insurance_policies (
@@ -1018,7 +1017,7 @@ CREATE TABLE IF NOT EXISTS insurance_policies (
   start_date TEXT NOT NULL,
   expiry_date TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS cms_items (
@@ -1033,7 +1032,7 @@ CREATE TABLE IF NOT EXISTS cms_items (
   version_number INTEGER NOT NULL DEFAULT 1,
   published_at TEXT,
   created_by TEXT REFERENCES users(id),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   UNIQUE(section_type, slug)
 );
 
@@ -1047,7 +1046,7 @@ CREATE TABLE IF NOT EXISTS announcements (
   status TEXT NOT NULL DEFAULT 'draft',
   published_at TEXT,
   expires_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS message_templates (
@@ -1058,7 +1057,7 @@ CREATE TABLE IF NOT EXISTS message_templates (
   subject TEXT,
   body TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS tasks (
@@ -1074,7 +1073,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   due_date TEXT,
   status TEXT NOT NULL DEFAULT 'open',
   completion_notes TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS export_history (
@@ -1083,10 +1082,10 @@ CREATE TABLE IF NOT EXISTS export_history (
   requested_by TEXT REFERENCES users(id),
   format TEXT NOT NULL DEFAULT 'csv',
   status TEXT NOT NULL DEFAULT 'completed',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
--- Client Portal Supporting Tables (Stages 1–8)
+-- Client Portal Supporting Tables
 CREATE TABLE IF NOT EXISTS client_account_memberships (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1094,7 +1093,7 @@ CREATE TABLE IF NOT EXISTS client_account_memberships (
   role TEXT NOT NULL CHECK(role IN ('client_org_admin', 'client_site_manager')),
   delegated_permissions TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   UNIQUE(user_id, client_id)
 );
 
@@ -1103,7 +1102,7 @@ CREATE TABLE IF NOT EXISTS user_site_scopes (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
   site_id TEXT NOT NULL REFERENCES client_sites(id) ON DELETE CASCADE,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   UNIQUE(user_id, site_id)
 );
 
@@ -1131,7 +1130,7 @@ CREATE TABLE IF NOT EXISTS client_site_requests (
   admin_notes TEXT,
   reviewed_by TEXT REFERENCES users(id),
   reviewed_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS client_payment_submissions (
@@ -1139,7 +1138,7 @@ CREATE TABLE IF NOT EXISTS client_payment_submissions (
   client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
   invoice_id TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
   submitted_by TEXT REFERENCES users(id),
-  amount REAL NOT NULL,
+  amount DOUBLE PRECISION NOT NULL,
   payment_date TEXT NOT NULL,
   payment_method TEXT NOT NULL DEFAULT 'neft',
   utr_reference TEXT NOT NULL,
@@ -1149,7 +1148,7 @@ CREATE TABLE IF NOT EXISTS client_payment_submissions (
   verified_by TEXT REFERENCES users(id),
   verified_at TEXT,
   admin_notes TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS client_attendance_disputes (
@@ -1167,7 +1166,7 @@ CREATE TABLE IF NOT EXISTS client_attendance_disputes (
   resolution_notes TEXT,
   resolved_by TEXT REFERENCES users(id),
   resolved_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS client_inspection_requests (
@@ -1180,7 +1179,7 @@ CREATE TABLE IF NOT EXISTS client_inspection_requests (
   notes TEXT,
   status TEXT NOT NULL DEFAULT 'submitted',
   inspection_id TEXT REFERENCES site_inspections(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS client_notification_preferences (
@@ -1195,7 +1194,7 @@ CREATE TABLE IF NOT EXISTS client_notification_preferences (
   operational_alerts INTEGER NOT NULL DEFAULT 1,
   date_format TEXT NOT NULL DEFAULT 'dd/MM/yyyy',
   theme TEXT NOT NULL DEFAULT 'system',
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS client_workforce_feedback (
@@ -1208,7 +1207,7 @@ CREATE TABLE IF NOT EXISTS client_workforce_feedback (
   comments TEXT NOT NULL,
   submitted_by TEXT REFERENCES users(id),
   status TEXT NOT NULL DEFAULT 'submitted',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
@@ -1225,7 +1224,7 @@ CREATE TABLE IF NOT EXISTS user_roles (
   role_code TEXT NOT NULL,
   is_primary INTEGER NOT NULL DEFAULT 0,
   assigned_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   UNIQUE(user_id, role_code)
 );
 
@@ -1238,8 +1237,8 @@ CREATE TABLE IF NOT EXISTS user_permission_overrides (
   effect TEXT NOT NULL DEFAULT 'allow',
   reason TEXT,
   granted_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   UNIQUE(user_id, module_key, effect)
 );
 
@@ -1248,7 +1247,7 @@ CREATE TABLE IF NOT EXISTS role_dashboard_configs (
   role_code TEXT NOT NULL UNIQUE,
   widgets_json TEXT NOT NULL DEFAULT '[]',
   updated_by TEXT REFERENCES users(id),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 -- Simple Employee Portal Supporting Tables
@@ -1261,7 +1260,7 @@ CREATE TABLE IF NOT EXISTS employee_profile_change_requests (
   status TEXT NOT NULL DEFAULT 'pending',
   reviewed_by TEXT REFERENCES users(id),
   reviewed_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS employee_tasks (
@@ -1274,7 +1273,7 @@ CREATE TABLE IF NOT EXISTS employee_tasks (
   status TEXT NOT NULL DEFAULT 'pending',
   evidence_notes TEXT,
   completed_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS employee_attendance_sync (
@@ -1286,7 +1285,7 @@ CREATE TABLE IF NOT EXISTS employee_attendance_sync (
   offline_recorded_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'needs_review',
   attendance_id TEXT REFERENCES attendance(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 -- Supervisor Portal Tables
@@ -1294,12 +1293,12 @@ CREATE TABLE IF NOT EXISTS supervisor_site_assignments (
   id TEXT PRIMARY KEY,
   supervisor_employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
   site_id TEXT NOT NULL REFERENCES client_sites(id) ON DELETE CASCADE,
-  effective_from TEXT NOT NULL DEFAULT (date('now')),
+  effective_from TEXT NOT NULL DEFAULT (CURRENT_DATE::text),
   effective_to TEXT,
   status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'expired', 'revoked')),
   assigned_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   UNIQUE(supervisor_employee_id, site_id)
 );
 
@@ -1314,8 +1313,8 @@ CREATE TABLE IF NOT EXISTS site_issue_reports (
   status TEXT NOT NULL DEFAULT 'open',
   ops_response TEXT,
   reviewed_by TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS workforce_observations (
@@ -1331,7 +1330,7 @@ CREATE TABLE IF NOT EXISTS workforce_observations (
   evidence_path TEXT,
   escalated_to_ops INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'recorded',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS attendance_verifications (
@@ -1341,7 +1340,7 @@ CREATE TABLE IF NOT EXISTS attendance_verifications (
   supervisor_user_id TEXT NOT NULL REFERENCES users(id),
   decision TEXT NOT NULL CHECK(decision IN ('verified', 'flagged', 'clarification_requested')),
   remarks TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS attendance_manual_requests (
@@ -1360,7 +1359,7 @@ CREATE TABLE IF NOT EXISTS attendance_manual_requests (
   reviewed_at TEXT,
   review_notes TEXT,
   attendance_id TEXT REFERENCES attendance(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS patrol_flag_exceptions (
@@ -1373,7 +1372,7 @@ CREATE TABLE IF NOT EXISTS patrol_flag_exceptions (
   reason TEXT NOT NULL,
   escalated_to_ops INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'flagged',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS inspection_templates (
@@ -1383,7 +1382,7 @@ CREATE TABLE IF NOT EXISTS inspection_templates (
   checklist_json TEXT NOT NULL DEFAULT '[]',
   is_default INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS incident_updates (
@@ -1394,7 +1393,7 @@ CREATE TABLE IF NOT EXISTS incident_updates (
   notes TEXT NOT NULL,
   evidence_path TEXT,
   is_client_visible INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS emergency_acknowledgements (
@@ -1402,7 +1401,7 @@ CREATE TABLE IF NOT EXISTS emergency_acknowledgements (
   incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id),
   response_notes TEXT,
-  acknowledged_at TEXT NOT NULL DEFAULT (datetime('now')),
+  acknowledged_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   UNIQUE(incident_id, user_id)
 );
 
@@ -1428,8 +1427,8 @@ CREATE TABLE IF NOT EXISTS daily_site_reports (
   reviewed_by TEXT REFERENCES users(id),
   reviewed_at TEXT,
   review_notes TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   UNIQUE(site_id, supervisor_user_id, report_date)
 );
 
@@ -1440,7 +1439,7 @@ CREATE TABLE IF NOT EXISTS daily_site_report_versions (
   snapshot_json TEXT NOT NULL DEFAULT '{}',
   status TEXT NOT NULL,
   actor_user_id TEXT REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE TABLE IF NOT EXISTS supervisor_notification_preferences (
@@ -1452,10 +1451,318 @@ CREATE TABLE IF NOT EXISTS supervisor_notification_preferences (
   daily_report_reminder INTEGER NOT NULL DEFAULT 1,
   date_format TEXT NOT NULL DEFAULT 'dd/MM/yyyy',
   theme TEXT NOT NULL DEFAULT 'light',
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_sup_site_assign ON supervisor_site_assignments(supervisor_employee_id, site_id, status);
 CREATE INDEX IF NOT EXISTS idx_daily_reports_site ON daily_site_reports(site_id, report_date);
 CREATE INDEX IF NOT EXISTS idx_att_verif_att ON attendance_verifications(attendance_id);
 CREATE INDEX IF NOT EXISTS idx_workforce_obs_emp ON workforce_observations(employee_id, site_id);
+
+-- Schema column extensions (idempotent)
+ALTER TABLE contracts ALTER COLUMN client_id DROP NOT NULL;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS legal_name TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS display_name TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS tagline TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS registration_number TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS website TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS registered_office TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS city TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS state TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS pin_code TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS gstin TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS pan TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS financial_year TEXT DEFAULT '2026-27';
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS currency TEXT DEFAULT 'INR';
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS timezone TEXT DEFAULT 'Asia/Kolkata';
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS logo_url TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS invoice_branding TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS letterhead_branding TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS updated_at TEXT;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS code TEXT;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS address TEXT;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS pin_code TEXT;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS manager_user_id TEXT;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS operating_region TEXT;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS archived_at TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_demo INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS organization_id TEXT;
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS branch_id TEXT;
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS request_id TEXT;
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS previous_value TEXT;
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS new_value TEXT;
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS reason TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS lead_code TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS industry TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS service_requirement TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS estimated_manpower INTEGER DEFAULT 0;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS location TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'medium';
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS assigned_to TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS next_follow_up TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS lost_reason TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS converted_request_id TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS updated_at TEXT;
+ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS conversation_notes TEXT;
+ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS next_action TEXT;
+ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS interaction_at TEXT;
+ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS call_duration_minutes INTEGER;
+ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS completed_by TEXT;
+ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS updated_at TEXT;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS survey_code TEXT;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS surveyor_id TEXT;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS survey_instructions TEXT;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS completed_by TEXT;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS updated_at TEXT;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS entry_exit_observations TEXT;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS existing_arrangements TEXT;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS risk_observations TEXT;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS recommended_guards INTEGER DEFAULT 0;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS recommended_supervisors INTEGER DEFAULT 0;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS equipment_requirements TEXT;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS recommendations TEXT;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS review_status TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+ALTER TABLE site_surveys ADD COLUMN IF NOT EXISTS reviewed_at TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS version_number INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS subtotal DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS discount_amount DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS tax_rate DOUBLE PRECISION DEFAULT 18;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS tax_amount DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS additional_charges DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS payment_terms TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS service_terms TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS approved_by TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS approved_at TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS lead_id TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS site_survey_id TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS sales_executive_id TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS quotation_date TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS service_title TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS service_start_date TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS contract_months INTEGER DEFAULT 12;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS billing_cycle TEXT DEFAULT 'monthly';
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS discount_type TEXT DEFAULT 'fixed';
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS discount_value DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS taxable_amount DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS tax_treatment TEXT DEFAULT 'gst_18';
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS monthly_total DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS contract_total DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS internal_remarks TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS manpower_override_reason TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS customer_response_notes TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS parent_quote_id TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS updated_at TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS client_code TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS branch_id TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS account_manager_id TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS billing_address TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS payment_terms TEXT DEFAULT 'Net 30';
+ALTER TABLE client_contacts ADD COLUMN IF NOT EXISTS contact_type TEXT DEFAULT 'primary';
+ALTER TABLE client_contacts ADD COLUMN IF NOT EXISTS billing_responsibility INTEGER DEFAULT 0;
+ALTER TABLE client_contacts ADD COLUMN IF NOT EXISTS escalation_responsibility INTEGER DEFAULT 0;
+ALTER TABLE client_contacts ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE client_sites ADD COLUMN IF NOT EXISTS site_code TEXT;
+ALTER TABLE client_sites ADD COLUMN IF NOT EXISTS branch_id TEXT;
+ALTER TABLE client_sites ADD COLUMN IF NOT EXISTS supervisor_id TEXT;
+ALTER TABLE client_sites ADD COLUMN IF NOT EXISTS required_guards INTEGER DEFAULT 0;
+ALTER TABLE client_sites ADD COLUMN IF NOT EXISTS required_supervisors INTEGER DEFAULT 0;
+ALTER TABLE client_sites ADD COLUMN IF NOT EXISTS security_instructions TEXT;
+ALTER TABLE client_sites ADD COLUMN IF NOT EXISTS emergency_contacts TEXT;
+ALTER TABLE client_sites ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS version_number INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS payment_terms TEXT DEFAULT 'Net 30';
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS billing_frequency TEXT DEFAULT 'monthly';
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS service_obligations TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS signed_at TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS approved_by TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS approved_at TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS lead_id TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS site_survey_id TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS sales_executive_id TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS company_name TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS contact_person TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS contact_phone TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS contact_email TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS billing_address TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS service_location TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS quotation_code TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS quotation_version INTEGER DEFAULT 1;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS contract_title TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS contract_type TEXT DEFAULT 'Security Services Agreement';
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS contract_date TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS contract_months INTEGER DEFAULT 12;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS service_type TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS billing_cycle TEXT DEFAULT 'monthly';
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS notice_period_days INTEGER DEFAULT 30;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS renewal_terms TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS line_items TEXT DEFAULT '[]';
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS total_manpower INTEGER DEFAULT 0;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS guards_count INTEGER DEFAULT 0;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS supervisors_count INTEGER DEFAULT 0;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS subtotal DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS discount_amount DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS taxable_amount DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS tax_rate DOUBLE PRECISION DEFAULT 18;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS tax_amount DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS monthly_amount DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS contract_value DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS payment_due_days INTEGER DEFAULT 15;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS scope_of_services TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS duty_hours TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS attendance_requirements TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS replacement_policy TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS client_responsibilities TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS agency_responsibilities TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS sla_requirements TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS termination_conditions TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS renewal_conditions TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS additional_terms TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS internal_remarks TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS customer_rep_name TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS customer_rep_designation TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS company_rep_name TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS company_rep_designation TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS supporting_document TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS signed_document TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS customer_signed_at TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS company_signed_at TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS approval_remarks TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS approval_history TEXT DEFAULT '[]';
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS signing_status TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS created_by TEXT;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS updated_at TEXT;
+ALTER TABLE deployment_change_requests ADD COLUMN IF NOT EXISTS client_id TEXT;
+ALTER TABLE deployment_change_requests ADD COLUMN IF NOT EXISTS site_id TEXT;
+ALTER TABLE deployment_change_requests ADD COLUMN IF NOT EXISTS requested_by TEXT;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS date_of_birth TEXT;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS preferred_language TEXT DEFAULT 'en';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS department_id TEXT;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS employment_type TEXT DEFAULT 'full_time';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS availability_status TEXT DEFAULT 'available';
+ALTER TABLE ticket_messages ADD COLUMN IF NOT EXISTS is_internal INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS client_visible INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE export_history ADD COLUMN IF NOT EXISTS client_id TEXT;
+ALTER TABLE export_history ADD COLUMN IF NOT EXISTS filters_json TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS logo_url TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS gstin TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS registered_address TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS display_name TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS legal_name TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TEXT;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS source_application_id TEXT;
+ALTER TABLE employee_documents ADD COLUMN IF NOT EXISTS review_status TEXT DEFAULT 'pending';
+ALTER TABLE employee_documents ADD COLUMN IF NOT EXISTS reviewer_id TEXT;
+ALTER TABLE employee_documents ADD COLUMN IF NOT EXISTS issue_date TEXT;
+ALTER TABLE job_listings ADD COLUMN IF NOT EXISTS job_code TEXT;
+ALTER TABLE job_listings ADD COLUMN IF NOT EXISTS designation TEXT;
+ALTER TABLE job_listings ADD COLUMN IF NOT EXISTS branch_id TEXT;
+ALTER TABLE job_listings ADD COLUMN IF NOT EXISTS vacancies INTEGER DEFAULT 1;
+ALTER TABLE job_listings ADD COLUMN IF NOT EXISTS qualifications TEXT;
+ALTER TABLE job_listings ADD COLUMN IF NOT EXISTS salary_range TEXT;
+ALTER TABLE job_listings ADD COLUMN IF NOT EXISTS closing_date TEXT;
+ALTER TABLE job_listings ADD COLUMN IF NOT EXISTS published INTEGER DEFAULT 1;
+ALTER TABLE job_applications ADD COLUMN IF NOT EXISTS applicant_code TEXT;
+ALTER TABLE job_applications ADD COLUMN IF NOT EXISTS experience_years DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE job_applications ADD COLUMN IF NOT EXISTS qualifications TEXT;
+ALTER TABLE job_applications ADD COLUMN IF NOT EXISTS source TEXT DEFAULT 'website';
+ALTER TABLE job_applications ADD COLUMN IF NOT EXISTS stage TEXT DEFAULT 'applied';
+ALTER TABLE job_applications ADD COLUMN IF NOT EXISTS converted_employee_id TEXT;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'employee_gps_qr';
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS manual_reason TEXT;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS entered_by TEXT;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS overtime_minutes INTEGER DEFAULT 0;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS shift_date TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS original_status TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS proposed_status TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS reviewer_id TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS reviewed_at TEXT;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS approved_by TEXT;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS approved_at TEXT;
+ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS reorder_level INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS portal_access TEXT NOT NULL DEFAULT 'employee';
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS is_active INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS data_scope TEXT NOT NULL DEFAULT 'own';
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS dashboard_config_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS employee_modules_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS department_id TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS designation_id TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reporting_manager_id TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS portal_access TEXT;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS department_id TEXT;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS reporting_manager_id TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS audio_assist INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS acknowledged_at TEXT;
+ALTER TABLE grievances ADD COLUMN IF NOT EXISTS is_sensitive INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS verification_remarks TEXT;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS flagged INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS flag_reason TEXT;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS verified_by TEXT;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS verified_at TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS supervisor_recommendation TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS supervisor_notes TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS supervisor_recommended_by TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS supervisor_recommended_at TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS evidence_path TEXT;
+ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS supervisor_recommendation TEXT;
+ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS supervisor_notes TEXT;
+ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS supervisor_recommended_by TEXT;
+ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS supervisor_recommended_at TEXT;
+ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS clarification_request TEXT;
+ALTER TABLE shift_change_requests ADD COLUMN IF NOT EXISTS site_id TEXT;
+ALTER TABLE shift_change_requests ADD COLUMN IF NOT EXISTS employee_id TEXT;
+ALTER TABLE shift_change_requests ADD COLUMN IF NOT EXISTS requested_by TEXT;
+ALTER TABLE shift_change_requests ADD COLUMN IF NOT EXISTS effective_date TEXT;
+ALTER TABLE shift_change_requests ADD COLUMN IF NOT EXISTS requested_start_time TEXT;
+ALTER TABLE shift_change_requests ADD COLUMN IF NOT EXISTS requested_end_time TEXT;
+ALTER TABLE shift_change_requests ADD COLUMN IF NOT EXISTS additional_manpower INTEGER DEFAULT 0;
+ALTER TABLE shift_change_requests ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+ALTER TABLE shift_change_requests ADD COLUMN IF NOT EXISTS reviewed_at TEXT;
+ALTER TABLE shift_change_requests ADD COLUMN IF NOT EXISTS review_notes TEXT;
+ALTER TABLE replacement_requests ADD COLUMN IF NOT EXISTS shift_date TEXT;
+ALTER TABLE replacement_requests ADD COLUMN IF NOT EXISTS shift_start TEXT;
+ALTER TABLE replacement_requests ADD COLUMN IF NOT EXISTS shift_end TEXT;
+ALTER TABLE replacement_requests ADD COLUMN IF NOT EXISTS required_designation TEXT;
+ALTER TABLE replacement_requests ADD COLUMN IF NOT EXISTS original_employee_id TEXT;
+ALTER TABLE replacement_requests ADD COLUMN IF NOT EXISTS priority TEXT DEFAULT 'medium';
+ALTER TABLE replacement_requests ADD COLUMN IF NOT EXISTS instructions TEXT;
+ALTER TABLE replacement_requests ADD COLUMN IF NOT EXISTS requested_by TEXT;
+ALTER TABLE site_inspections ADD COLUMN IF NOT EXISTS inspection_code TEXT;
+ALTER TABLE site_inspections ADD COLUMN IF NOT EXISTS shift_id TEXT;
+ALTER TABLE site_inspections ADD COLUMN IF NOT EXISTS inspection_date TEXT;
+ALTER TABLE site_inspections ADD COLUMN IF NOT EXISTS inspection_type TEXT DEFAULT 'routine';
+ALTER TABLE site_inspections ADD COLUMN IF NOT EXISTS checklist_json TEXT DEFAULT '[]';
+ALTER TABLE site_inspections ADD COLUMN IF NOT EXISTS overall_result TEXT DEFAULT 'satisfactory';
+ALTER TABLE site_inspections ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'submitted';
+ALTER TABLE site_inspections ADD COLUMN IF NOT EXISTS client_visible INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE site_inspections ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+ALTER TABLE site_inspections ADD COLUMN IF NOT EXISTS reviewed_at TEXT;
+ALTER TABLE site_inspections ADD COLUMN IF NOT EXISTS review_notes TEXT;
+ALTER TABLE employee_tasks ADD COLUMN IF NOT EXISTS shift_id TEXT;
+ALTER TABLE employee_tasks ADD COLUMN IF NOT EXISTS assigned_by_user_id TEXT;
+ALTER TABLE employee_tasks ADD COLUMN IF NOT EXISTS priority TEXT DEFAULT 'medium';
+ALTER TABLE employee_tasks ADD COLUMN IF NOT EXISTS required_evidence INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE employee_tasks ADD COLUMN IF NOT EXISTS evidence_path TEXT;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS occurrence_at TEXT;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS immediate_action TEXT;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS employee_id TEXT;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS evidence_paths TEXT DEFAULT '[]';
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS acknowledged_by TEXT;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS acknowledged_at TEXT;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS escalated_to_ops INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS escalated_at TEXT;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS escalated_reason TEXT;

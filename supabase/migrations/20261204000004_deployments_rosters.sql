@@ -1,4 +1,4 @@
--- Stage 4: Deployments & Rosters
+-- Deployments & Rosters
 
 CREATE TABLE IF NOT EXISTS deployment_plans (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

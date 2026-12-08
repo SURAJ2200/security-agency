@@ -1,0 +1,19 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+type NodeHandler = (req: IncomingMessage, res: ServerResponse) => unknown | Promise<unknown>;
+
+let cached: Promise<NodeHandler> | null = null;
+
+function loadHandler(): Promise<NodeHandler> {
+  if (!cached) {
+    cached = import("../apps/api/dist/vercel.js").then(
+      (m) => (m.default?.default ?? m.default ?? m) as NodeHandler,
+    );
+  }
+  return cached;
+}
+
+export async function handleVercelRequest(req: IncomingMessage, res: ServerResponse) {
+  const fn = await loadHandler();
+  return fn(req, res);
+}

@@ -17,7 +17,7 @@ financeRoutes.post(
     const invoiceId = id("invc_");
     const code = `INV-${id("").slice(0, 6).toUpperCase()}`;
     const gst = Math.round((body.amount || 0) * 0.18);
-    db.prepare(
+    await db.prepare(
       `INSERT INTO invoices (id, client_id, invoice_code, amount, gst_amount, status, due_date, period_month, created_at)
        VALUES (?, ?, ?, ?, ?, 'issued', ?, ?, ?)`,
     ).run(
@@ -30,11 +30,11 @@ financeRoutes.post(
       body.periodMonth || null,
       nowIso(),
     );
-    const clients = db
+    const clients = await db
       .prepare(`SELECT id FROM users WHERE client_id = ?`)
       .all(body.clientId) as Array<{ id: string }>;
     for (const u of clients) {
-      notify({
+      await notify({
         userId: u.id,
         title: "Invoice generated",
         body: `${code} for INR ${body.amount + gst}`,
@@ -42,7 +42,7 @@ financeRoutes.post(
         meta: { invoiceId },
       });
     }
-    audit(c.get("user").id, "create", "invoice", invoiceId);
+    await audit(c.get("user").id, "create", "invoice", invoiceId);
     return c.json({ id: invoiceId, invoiceCode: code, gstAmount: gst }, 201);
   },
 );
@@ -50,11 +50,11 @@ financeRoutes.post(
 financeRoutes.get(
   "/invoices",
   requireAuth,
-  (c) => {
+  async (c) => {
     const user = c.get("user");
     const rows = user.client_id
-      ? db.prepare(`SELECT * FROM invoices WHERE client_id = ? ORDER BY created_at DESC`).all(user.client_id)
-      : db.prepare(`SELECT * FROM invoices ORDER BY created_at DESC`).all();
+      ? await db.prepare(`SELECT * FROM invoices WHERE client_id = ? ORDER BY created_at DESC`).all(user.client_id)
+      : await db.prepare(`SELECT * FROM invoices ORDER BY created_at DESC`).all();
     return c.json({ invoices: rows });
   },
 );
@@ -66,7 +66,7 @@ financeRoutes.post(
   async (c) => {
     const body = await c.req.json();
     const paymentId = id("paym_");
-    db.prepare(
+    await db.prepare(
       `INSERT INTO payments (id, invoice_id, amount, paid_at, method, reference)
        VALUES (?, ?, ?, ?, ?, ?)`,
     ).run(
@@ -77,8 +77,8 @@ financeRoutes.post(
       body.method || "bank_transfer",
       body.reference || null,
     );
-    db.prepare(`UPDATE invoices SET status = 'paid' WHERE id = ?`).run(body.invoiceId);
-    audit(c.get("user").id, "payment", "invoice", body.invoiceId);
+    await db.prepare(`UPDATE invoices SET status = 'paid' WHERE id = ?`).run(body.invoiceId);
+    await audit(c.get("user").id, "payment", "invoice", body.invoiceId);
     return c.json({ id: paymentId }, 201);
   },
 );
@@ -87,19 +87,19 @@ financeRoutes.get(
   "/summary",
   requireAuth,
   requireRoles("finance_manager", "super_admin", "operations_manager"),
-  (c) => {
-    const outstanding = db
+  async (c) => {
+    const outstanding = await db
       .prepare(
         `SELECT COALESCE(SUM(amount + gst_amount),0) as c FROM invoices WHERE status != 'paid'`,
       )
       .get() as { c: number };
-    const monthly = db
+    const monthly = await db
       .prepare(
         `SELECT COALESCE(SUM(amount + gst_amount),0) as c FROM invoices
-         WHERE substr(created_at, 1, 7) = substr(datetime('now'), 1, 7)`,
+         WHERE substr(created_at, 1, 7) = to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM')`,
       )
       .get() as { c: number };
-    const renewals = db
+    const renewals = await db
       .prepare(
         `SELECT COUNT(*) as c FROM contracts WHERE end_date <= date('now', '+60 days') AND status = 'approved'`,
       )

@@ -22,9 +22,9 @@ import { auditExtended, recordSecurityEvent } from "../services/audit.js";
 export const adminFoundationRoutes = new Hono();
 
 // --- Admin Users & Invitations ---
-adminFoundationRoutes.get("/users", requirePermission("administration", "view"), (c) => {
+adminFoundationRoutes.get("/users", requirePermission("administration", "view"), async (c) => {
   const user = c.get("user");
-  const orgWide = isOrgWideUser(user);
+  const orgWide = await isOrgWideUser(user);
   const search = c.req.query("q")?.trim().toLowerCase() || "";
   const roleFilter = c.req.query("role") || "";
   const statusFilter = c.req.query("status") || "";
@@ -57,8 +57,8 @@ adminFoundationRoutes.get("/users", requirePermission("administration", "view"),
   }
   sql += ` ORDER BY u.created_at DESC`;
 
-  const users = db.prepare(sql).all(...params);
-  const invitations = db
+  const users = await db.prepare(sql).all(...params);
+  const invitations = await db
     .prepare(
       `SELECT i.id, i.email, i.full_name, i.phone, i.role, i.branch_id, b.name as branch_name,
               i.status, i.expires_at, i.created_at
@@ -81,19 +81,19 @@ adminFoundationRoutes.post("/users/invite", requirePermission("administration", 
   if (d.role === "super_admin" && actor.role !== "super_admin") {
     return c.json({ error: "Forbidden", message: "Privilege escalation prevented" }, 403);
   }
-  if (d.branch_id && !assertBranchAccess(actor, d.branch_id)) {
+  if (d.branch_id && !await assertBranchAccess(actor, d.branch_id)) {
     return c.json({ error: "Forbidden", message: "Cross-branch invitation denied" }, 403);
   }
 
   const email = d.email.toLowerCase();
-  const existingUser = db.prepare(`SELECT id FROM users WHERE email = ?`).get(email);
+  const existingUser = await db.prepare(`SELECT id FROM users WHERE email = ?`).get(email);
   if (existingUser) return c.json({ error: "A user with this email already exists" }, 409);
 
   const rawToken = randomBytes(24).toString("hex");
   const invId = id("inv_");
   const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 72).toISOString();
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO user_invitations (id, organization_id, branch_id, email, full_name, phone, role, token_hash, status, invited_by, expires_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
   ).run(
@@ -109,7 +109,7 @@ adminFoundationRoutes.post("/users/invite", requirePermission("administration", 
     expiresAt,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "user_invited",
     entityType: "user_invitation",
@@ -129,15 +129,15 @@ adminFoundationRoutes.post("/users/invite", requirePermission("administration", 
   );
 });
 
-adminFoundationRoutes.post("/invitations/:id/revoke", requirePermission("administration", "edit"), (c) => {
+adminFoundationRoutes.post("/invitations/:id/revoke", requirePermission("administration", "edit"), async (c) => {
   const actor = c.get("user");
   const invId = c.req.param("id");
-  const inv = db
+  const inv = await db
     .prepare(`SELECT * FROM user_invitations WHERE id = ? AND organization_id = ?`)
     .get(invId, actor.organization_id);
   if (!inv) return c.json({ error: "Invitation not found" }, 404);
-  db.prepare(`UPDATE user_invitations SET status = 'revoked' WHERE id = ?`).run(invId);
-  auditExtended({
+  await db.prepare(`UPDATE user_invitations SET status = 'revoked' WHERE id = ?`).run(invId);
+  await auditExtended({
     actorUserId: actor.id,
     action: "invitation_revoked",
     entityType: "user_invitation",
@@ -150,13 +150,13 @@ adminFoundationRoutes.post("/invitations/:id/revoke", requirePermission("adminis
 adminFoundationRoutes.put("/users/:id", requirePermission("administration", "edit"), async (c) => {
   const actor = c.get("user");
   const targetId = c.req.param("id");
-  const target = db
+  const target = await db
     .prepare(`SELECT * FROM users WHERE id = ? AND organization_id = ?`)
     .get(targetId, actor.organization_id) as
     | { id: string; role: string; branch_id: string | null; is_active: number; full_name: string }
     | undefined;
   if (!target) return c.json({ error: "User not found" }, 404);
-  if (!assertBranchAccess(actor, target.branch_id)) {
+  if (!await assertBranchAccess(actor, target.branch_id)) {
     return c.json({ error: "Forbidden", message: "Cross-branch access denied" }, 403);
   }
 
@@ -178,7 +178,7 @@ adminFoundationRoutes.put("/users/:id", requirePermission("administration", "edi
     ((d.role && d.role !== "super_admin") || d.is_active === false)
   ) {
     const activeSuperAdmins = (
-      db
+      await db
         .prepare(`SELECT COUNT(*) as c FROM users WHERE organization_id = ? AND role = 'super_admin' AND is_active = 1`)
         .get(actor.organization_id) as { c: number }
     ).c;
@@ -187,7 +187,7 @@ adminFoundationRoutes.put("/users/:id", requirePermission("administration", "edi
     }
   }
 
-  db.prepare(
+  await db.prepare(
     `UPDATE users SET
        full_name = COALESCE(?, full_name),
        phone = COALESCE(?, phone),
@@ -208,7 +208,7 @@ adminFoundationRoutes.put("/users/:id", requirePermission("administration", "edi
     targetId,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "admin_user_updated",
     entityType: "user",
@@ -219,7 +219,7 @@ adminFoundationRoutes.put("/users/:id", requirePermission("administration", "edi
     newValue: d,
   });
 
-  const updated = db
+  const updated = await db
     .prepare(
       `SELECT id, email, full_name, phone, role, organization_id, branch_id, locale, mfa_enabled, is_active, last_login_at
        FROM users WHERE id = ?`,
@@ -228,22 +228,22 @@ adminFoundationRoutes.put("/users/:id", requirePermission("administration", "edi
   return c.json({ user: updated });
 });
 
-adminFoundationRoutes.post("/users/:id/suspend", requirePermission("administration", "edit"), (c) => {
+adminFoundationRoutes.post("/users/:id/suspend", requirePermission("administration", "edit"), async (c) => {
   const actor = c.get("user");
   const targetId = c.req.param("id");
-  const target = db
+  const target = await db
     .prepare(`SELECT id, role, branch_id, is_active FROM users WHERE id = ? AND organization_id = ?`)
     .get(targetId, actor.organization_id) as
     | { id: string; role: string; branch_id: string | null; is_active: number }
     | undefined;
   if (!target) return c.json({ error: "User not found" }, 404);
-  if (!assertBranchAccess(actor, target.branch_id)) return c.json({ error: "Forbidden" }, 403);
+  if (!await assertBranchAccess(actor, target.branch_id)) return c.json({ error: "Forbidden" }, 403);
   if (target.id === actor.id) return c.json({ error: "Cannot suspend your own account" }, 400);
 
   if (target.role === "super_admin") {
     if (actor.role !== "super_admin") return c.json({ error: "Forbidden" }, 403);
     const activeCount = (
-      db
+      await db
         .prepare(`SELECT COUNT(*) as c FROM users WHERE organization_id = ? AND role = 'super_admin' AND is_active = 1`)
         .get(actor.organization_id) as { c: number }
     ).c;
@@ -252,19 +252,19 @@ adminFoundationRoutes.post("/users/:id/suspend", requirePermission("administrati
     }
   }
 
-  db.transaction(() => {
-    db.prepare(`UPDATE users SET is_active = 0, updated_at = ? WHERE id = ?`).run(nowIso(), targetId);
-    db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(targetId);
+  await db.transaction(async () => {
+    await db.prepare(`UPDATE users SET is_active = 0, updated_at = ? WHERE id = ?`).run(nowIso(), targetId);
+    await db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(targetId);
   })();
 
-  recordSecurityEvent({
+  await recordSecurityEvent({
     organizationId: actor.organization_id,
     userId: targetId,
     eventType: "user_suspended",
     severity: "warning",
     details: { suspended_by: actor.id },
   });
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "user_suspended",
     entityType: "user",
@@ -274,20 +274,20 @@ adminFoundationRoutes.post("/users/:id/suspend", requirePermission("administrati
   return c.json({ ok: true });
 });
 
-adminFoundationRoutes.post("/users/:id/reactivate", requirePermission("administration", "edit"), (c) => {
+adminFoundationRoutes.post("/users/:id/reactivate", requirePermission("administration", "edit"), async (c) => {
   const actor = c.get("user");
   const targetId = c.req.param("id");
-  const target = db
+  const target = await db
     .prepare(`SELECT id, branch_id FROM users WHERE id = ? AND organization_id = ?`)
     .get(targetId, actor.organization_id) as { id: string; branch_id: string | null } | undefined;
   if (!target) return c.json({ error: "User not found" }, 404);
-  if (!assertBranchAccess(actor, target.branch_id)) return c.json({ error: "Forbidden" }, 403);
+  if (!await assertBranchAccess(actor, target.branch_id)) return c.json({ error: "Forbidden" }, 403);
 
-  db.prepare(`UPDATE users SET is_active = 1, locked_until = NULL, failed_login_attempts = 0, updated_at = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE users SET is_active = 1, locked_until = NULL, failed_login_attempts = 0, updated_at = ? WHERE id = ?`).run(
     nowIso(),
     targetId,
   );
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "user_reactivated",
     entityType: "user",
@@ -297,24 +297,24 @@ adminFoundationRoutes.post("/users/:id/reactivate", requirePermission("administr
   return c.json({ ok: true });
 });
 
-adminFoundationRoutes.post("/users/:id/revoke-sessions", requirePermission("administration", "edit"), (c) => {
+adminFoundationRoutes.post("/users/:id/revoke-sessions", requirePermission("administration", "edit"), async (c) => {
   const actor = c.get("user");
   const targetId = c.req.param("id");
-  const target = db
+  const target = await db
     .prepare(`SELECT id, branch_id FROM users WHERE id = ? AND organization_id = ?`)
     .get(targetId, actor.organization_id) as { id: string; branch_id: string | null } | undefined;
   if (!target) return c.json({ error: "User not found" }, 404);
-  if (!assertBranchAccess(actor, target.branch_id)) return c.json({ error: "Forbidden" }, 403);
+  if (!await assertBranchAccess(actor, target.branch_id)) return c.json({ error: "Forbidden" }, 403);
 
-  const info = db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(targetId);
-  recordSecurityEvent({
+  const info = await db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(targetId);
+  await recordSecurityEvent({
     organizationId: actor.organization_id,
     userId: targetId,
     eventType: "sessions_revoked",
     severity: "info",
     details: { revoked_by: actor.id, count: info.changes },
   });
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "sessions_revoked",
     entityType: "user",
@@ -325,15 +325,15 @@ adminFoundationRoutes.post("/users/:id/revoke-sessions", requirePermission("admi
 });
 
 // --- Roles & Permissions ---
-adminFoundationRoutes.get("/permissions", requirePermission("administration", "view"), (c) => {
+adminFoundationRoutes.get("/permissions", requirePermission("administration", "view"), async (c) => {
   return c.json({
     modules: ADMIN_MODULES.map((m) => ({ code: m, label: ADMIN_MODULE_LABELS[m] })),
     actions: PERMISSION_ACTIONS,
   });
 });
 
-adminFoundationRoutes.get("/roles", requirePermission("administration", "view"), (c) => {
-  const rows = db.prepare(`SELECT * FROM roles ORDER BY is_system DESC, name ASC`).all() as Array<{
+adminFoundationRoutes.get("/roles", requirePermission("administration", "view"), async (c) => {
+  const rows = await db.prepare(`SELECT * FROM roles ORDER BY is_system DESC, name ASC`).all() as Array<{
     id: string;
     code: string;
     name: string;
@@ -356,16 +356,16 @@ adminFoundationRoutes.post("/roles", requirePermission("administration", "manage
   const body = roleCreateSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  const dup = db.prepare(`SELECT id FROM roles WHERE code = ?`).get(body.data.code);
+  const dup = await db.prepare(`SELECT id FROM roles WHERE code = ?`).get(body.data.code);
   if (dup) return c.json({ error: "Role code already exists" }, 409);
 
   const roleId = id("role_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO roles (id, code, name, description, scope, is_system, permissions_json)
      VALUES (?, ?, ?, ?, ?, 0, '{}')`,
   ).run(roleId, body.data.code, body.data.name, body.data.description ?? null, body.data.scope);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "role_created",
     entityType: "role",
@@ -382,7 +382,7 @@ adminFoundationRoutes.put("/roles/:code/permissions", requirePermission("adminis
   if (code === "super_admin") {
     return c.json({ error: "Super Admin permissions are locked to full access" }, 400);
   }
-  const role = db.prepare(`SELECT * FROM roles WHERE code = ?`).get(code) as
+  const role = await db.prepare(`SELECT * FROM roles WHERE code = ?`).get(code) as
     | { id: string; permissions_json: string }
     | undefined;
   if (!role) return c.json({ error: "Role not found" }, 404);
@@ -390,13 +390,13 @@ adminFoundationRoutes.put("/roles/:code/permissions", requirePermission("adminis
   const body = rolePermissionsUpdateSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  db.prepare(`UPDATE roles SET permissions_json = ?, updated_at = ? WHERE code = ?`).run(
+  await db.prepare(`UPDATE roles SET permissions_json = ?, updated_at = ? WHERE code = ?`).run(
     JSON.stringify(body.data.permissions),
     nowIso(),
     code,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "role_permissions_updated",
     entityType: "role",
@@ -410,8 +410,8 @@ adminFoundationRoutes.put("/roles/:code/permissions", requirePermission("adminis
 });
 
 // --- System Settings ---
-adminFoundationRoutes.get("/settings", requirePermission("administration", "view"), (c) => {
-  const row = db.prepare(`SELECT value, updated_at FROM system_settings WHERE key = 'system.config'`).get() as
+adminFoundationRoutes.get("/settings", requirePermission("administration", "view"), async (c) => {
+  const row = await db.prepare(`SELECT value, updated_at FROM system_settings WHERE key = 'system.config'`).get() as
     | { value: string; updated_at: string }
     | undefined;
   const settings = row ? JSON.parse(row.value) : {};
@@ -420,22 +420,22 @@ adminFoundationRoutes.get("/settings", requirePermission("administration", "view
 
 adminFoundationRoutes.put("/settings", requirePermission("administration", "edit"), async (c) => {
   const actor = c.get("user");
-  if (!isOrgWideUser(actor)) {
+  if (!await isOrgWideUser(actor)) {
     return c.json({ error: "Forbidden", message: "Only organization-wide admins can modify system settings" }, 403);
   }
   const body = systemSettingsUpdateSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  const prevRow = db.prepare(`SELECT value FROM system_settings WHERE key = 'system.config'`).get() as
+  const prevRow = await db.prepare(`SELECT value FROM system_settings WHERE key = 'system.config'`).get() as
     | { value: string }
     | undefined;
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO system_settings (key, value, updated_at) VALUES ('system.config', ?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
   ).run(JSON.stringify(body.data), nowIso());
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "system_settings_updated",
     entityType: "system_settings",
@@ -448,13 +448,13 @@ adminFoundationRoutes.put("/settings", requirePermission("administration", "edit
 });
 
 // --- Integrations (Sanitized status — no secrets exposed) ---
-adminFoundationRoutes.get("/integrations", requirePermission("administration", "view"), (c) => {
+adminFoundationRoutes.get("/integrations", requirePermission("administration", "view"), async (c) => {
   const integrations = [
     {
       key: "supabase",
       name: "Supabase (Auth, Postgres, Storage, Realtime)",
       configured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY),
-      mode: process.env.SUPABASE_URL ? "live" : "local_sqlite_fallback",
+      mode: process.env.SUPABASE_URL ? "live" : "local_postgresql",
       secretConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     },
     {
@@ -490,9 +490,9 @@ adminFoundationRoutes.get("/integrations", requirePermission("administration", "
 });
 
 // --- Audit Logs (Read-only, redacted) ---
-adminFoundationRoutes.get("/audit-logs", requirePermission("administration", "view"), (c) => {
+adminFoundationRoutes.get("/audit-logs", requirePermission("administration", "view"), async (c) => {
   const user = c.get("user");
-  const orgWide = isOrgWideUser(user);
+  const orgWide = await isOrgWideUser(user);
   const q = c.req.query("q")?.trim().toLowerCase() || "";
   const entityType = c.req.query("entityType") || "";
   const limit = Math.min(Number(c.req.query("limit") || 100), 500);
@@ -519,17 +519,17 @@ adminFoundationRoutes.get("/audit-logs", requirePermission("administration", "vi
   sql += ` ORDER BY a.created_at DESC LIMIT ?`;
   params.push(limit);
 
-  const logs = db.prepare(sql).all(...params);
+  const logs = await db.prepare(sql).all(...params);
   return c.json({ logs });
 });
 
 // --- Security Policies & Events ---
-adminFoundationRoutes.get("/security", requirePermission("administration", "view"), (c) => {
+adminFoundationRoutes.get("/security", requirePermission("administration", "view"), async (c) => {
   const user = c.get("user");
-  const policyRow = db.prepare(`SELECT value, updated_at FROM system_settings WHERE key = 'security.policy'`).get() as
+  const policyRow = await db.prepare(`SELECT value, updated_at FROM system_settings WHERE key = 'security.policy'`).get() as
     | { value: string; updated_at: string }
     | undefined;
-  const events = db
+  const events = await db
     .prepare(
       `SELECT s.*, u.full_name as user_name, u.email as user_email
        FROM security_events s
@@ -539,12 +539,12 @@ adminFoundationRoutes.get("/security", requirePermission("administration", "view
     )
     .all(user.organization_id);
   const activeSessions = (
-    db
+    (await db
       .prepare(
         `SELECT COUNT(*) as c FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE u.organization_id = ? AND s.expires_at > datetime('now')`,
       )
-      .get(user.organization_id) as { c: number }
+      .get(user.organization_id)) as { c: number }
   ).c;
 
   return c.json({
@@ -559,19 +559,19 @@ adminFoundationRoutes.put("/security/policy", requirePermission("administration"
   const body = securityPolicyUpdateSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO system_settings (key, value, updated_at) VALUES ('security.policy', ?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
   ).run(JSON.stringify(body.data), nowIso());
 
-  recordSecurityEvent({
+  await recordSecurityEvent({
     organizationId: actor.organization_id,
     userId: actor.id,
     eventType: "security_policy_updated",
     severity: "warning",
     details: body.data,
   });
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "security_policy_updated",
     entityType: "security_policy",
@@ -584,9 +584,9 @@ adminFoundationRoutes.put("/security/policy", requirePermission("administration"
 });
 
 // --- Backup & Recovery History ---
-adminFoundationRoutes.get("/backups", requirePermission("administration", "view"), (c) => {
+adminFoundationRoutes.get("/backups", requirePermission("administration", "view"), async (c) => {
   const user = c.get("user");
-  const history = db
+  const history = await db
     .prepare(
       `SELECT b.*, u.full_name as initiated_by_name
        FROM backup_history b
@@ -598,22 +598,22 @@ adminFoundationRoutes.get("/backups", requirePermission("administration", "view"
 
   return c.json({
     history,
-    infrastructureMode: process.env.SUPABASE_URL ? "supabase_managed" : "local_sqlite_wal",
+    infrastructureMode: process.env.NODE_ENV === "production" || process.env.VERCEL === "1" ? "supabase_managed" : "local_postgresql",
     notice:
       "Production database backups and point-in-time recovery must be executed via verified Supabase/PostgreSQL infrastructure procedures.",
   });
 });
 
 // --- Global Authorized Search ---
-adminFoundationRoutes.get("/search", (c) => {
+adminFoundationRoutes.get("/search", async (c) => {
   const user = c.get("user");
   const q = c.req.query("q")?.trim().toLowerCase() || "";
   if (q.length < 2) return c.json({ results: [] });
 
-  const orgWide = isOrgWideUser(user);
+  const orgWide = await isOrgWideUser(user);
   const results: Array<{ type: string; id: string; title: string; subtitle: string; to: string }> = [];
 
-  const branches = db
+  const branches = await db
     .prepare(
       `SELECT id, name, city, code FROM branches
        WHERE organization_id = ? AND (lower(name) LIKE ? OR lower(COALESCE(code,'')) LIKE ?)
@@ -633,7 +633,7 @@ adminFoundationRoutes.get("/search", (c) => {
     });
   }
 
-  const employees = db
+  const employees = await db
     .prepare(
       `SELECT id, full_name, employee_code, designation FROM employees
        WHERE organization_id = ? AND (lower(full_name) LIKE ? OR lower(employee_code) LIKE ?)
@@ -653,7 +653,7 @@ adminFoundationRoutes.get("/search", (c) => {
     });
   }
 
-  const clients = db
+  const clients = await db
     .prepare(
       `SELECT id, name, industry FROM clients
        WHERE organization_id = ? AND lower(name) LIKE ? LIMIT 5`,

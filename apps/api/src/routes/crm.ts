@@ -8,14 +8,14 @@ import { notify, notifyRole } from "../services/notifications.js";
 
 export const crmRoutes = new Hono();
 
-crmRoutes.get("/quotations/prefill/:deploymentRequestId", requireAuth, (c) => {
+crmRoutes.get("/quotations/prefill/:deploymentRequestId", requireAuth, async (c) => {
   const reqId = c.req.param("deploymentRequestId");
-  const req = db.prepare(`SELECT * FROM deployment_requests WHERE id = ?`).get(reqId) as
+  const req = await db.prepare(`SELECT * FROM deployment_requests WHERE id = ?`).get(reqId) as
     | Record<string, any>
     | undefined;
   if (!req) return c.json({ error: "Deployment request not found" }, 404);
 
-  const lead = db
+  const lead = await db
     .prepare(
       `SELECT l.id, l.lead_code, l.assigned_to, u.full_name as assigned_name
        FROM leads l
@@ -27,7 +27,7 @@ crmRoutes.get("/quotations/prefill/:deploymentRequestId", requireAuth, (c) => {
     | { id: string; lead_code: string | null; assigned_to: string | null; assigned_name: string | null }
     | undefined;
 
-  const survey = db
+  const survey = await db
     .prepare(
       `SELECT id, survey_code, status, review_status, recommended_guards, recommended_supervisors
        FROM site_surveys
@@ -87,7 +87,7 @@ crmRoutes.post(
     if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
     const d = parsed.data;
 
-    const req = db
+    const req = await db
       .prepare(`SELECT * FROM deployment_requests WHERE id = ?`)
       .get(d.deploymentRequestId) as
       | {
@@ -121,13 +121,13 @@ crmRoutes.post(
     }
 
     // Duplicate click / double-submit protection
-    const recentDup = db
+    const recentDup = await db
       .prepare(
         `SELECT id, quote_code FROM quotations
          WHERE deployment_request_id = ?
            AND status IN ('draft', 'sent', 'revised')
            AND ABS(amount - ?) < 0.01
-           AND created_at >= datetime('now', '-15 seconds')
+           AND NULLIF(created_at, '')::timestamptz >= CURRENT_TIMESTAMP - interval '15 seconds'
          LIMIT 1`,
       )
       .get(req.id, totals.monthlyTotal) as { id: string; quote_code: string } | undefined;
@@ -135,10 +135,10 @@ crmRoutes.post(
       return c.json({ id: recentDup.id, quoteCode: recentDup.quote_code, duplicatePrevented: true }, 200);
     }
 
-    const linkedLead = db
+    const linkedLead = await db
       .prepare(`SELECT id, assigned_to FROM leads WHERE converted_request_id = ? ORDER BY created_at DESC LIMIT 1`)
       .get(req.id) as { id: string; assigned_to: string | null } | undefined;
-    const linkedSurvey = db
+    const linkedSurvey = await db
       .prepare(
         `SELECT id, recommended_guards, recommended_supervisors, status, review_status
          FROM site_surveys WHERE deployment_request_id = ? ORDER BY created_at DESC LIMIT 1`,
@@ -180,7 +180,7 @@ crmRoutes.post(
       amount: Math.round((li.quantity * li.unitPrice + Number.EPSILON) * 100) / 100,
     }));
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO quotations (
          id, deployment_request_id, lead_id, site_survey_id, sales_executive_id,
          quote_code, version_number, quotation_date, service_title, service_start_date,
@@ -227,20 +227,20 @@ crmRoutes.post(
     );
 
     if (status === "sent") {
-      db.prepare(`UPDATE deployment_requests SET status = 'quotation_sent', updated_at = ? WHERE id = ?`).run(
+      await db.prepare(`UPDATE deployment_requests SET status = 'quotation_sent', updated_at = ? WHERE id = ?`).run(
         now,
         req.id,
       );
-      db.prepare(
+      await db.prepare(
         `UPDATE leads SET status = 'quotation_sent', updated_at = ?
          WHERE converted_request_id = ? AND status NOT IN ('won', 'lost')`,
       ).run(now, req.id);
 
-      const clientUser = db
+      const clientUser = await db
         .prepare(`SELECT id FROM users WHERE email = ?`)
         .get(req.contact_email) as { id: string } | undefined;
       if (clientUser) {
-        notify({
+        await notify({
           userId: clientUser.id,
           title: "Quotation ready",
           body: `${quoteCode} for ${req.request_code}`,
@@ -250,13 +250,13 @@ crmRoutes.post(
       }
     }
 
-    audit(c.get("user").id, status === "draft" ? "create_draft" : "create", "quotation", quoteId);
+    await audit(c.get("user").id, status === "draft" ? "create_draft" : "create", "quotation", quoteId);
     return c.json({ id: quoteId, quoteCode, status, totals }, 201);
   },
 );
 
-crmRoutes.get("/quotations", requireAuth, (c) => {
-  const rows = db
+crmRoutes.get("/quotations", requireAuth, async (c) => {
+  const rows = await db
     .prepare(
       `SELECT q.*,
               dr.request_code, dr.organization_name, dr.contact_name, dr.contact_email, dr.contact_phone,
@@ -289,7 +289,7 @@ crmRoutes.patch(
   requireRoles("super_admin", "sales_manager", "operations_manager"),
   async (c) => {
     const quoteId = c.req.param("id");
-    const existing = db.prepare(`SELECT * FROM quotations WHERE id = ?`).get(quoteId) as
+    const existing = await db.prepare(`SELECT * FROM quotations WHERE id = ?`).get(quoteId) as
       | Record<string, any>
       | undefined;
     if (!existing) return c.json({ error: "Quotation not found" }, 404);
@@ -323,7 +323,7 @@ crmRoutes.patch(
       amount: Math.round((li.quantity * li.unitPrice + Number.EPSILON) * 100) / 100,
     }));
 
-    db.prepare(
+    await db.prepare(
       `UPDATE quotations SET
          quotation_date = ?, service_title = ?, service_start_date = ?,
          contract_months = ?, billing_cycle = ?, subtotal = ?,
@@ -364,17 +364,17 @@ crmRoutes.patch(
     );
 
     if (nextStatus === "sent") {
-      db.prepare(`UPDATE deployment_requests SET status = 'quotation_sent', updated_at = ? WHERE id = ?`).run(
+      await db.prepare(`UPDATE deployment_requests SET status = 'quotation_sent', updated_at = ? WHERE id = ?`).run(
         now,
         existing.deployment_request_id,
       );
-      db.prepare(
+      await db.prepare(
         `UPDATE leads SET status = 'quotation_sent', updated_at = ?
          WHERE converted_request_id = ? AND status NOT IN ('won', 'lost')`,
       ).run(now, existing.deployment_request_id);
     }
 
-    audit(c.get("user").id, nextStatus === "sent" ? "finalize" : "update_draft", "quotation", quoteId);
+    await audit(c.get("user").id, nextStatus === "sent" ? "finalize" : "update_draft", "quotation", quoteId);
     return c.json({ ok: true, status: nextStatus, totals });
   },
 );
@@ -385,7 +385,7 @@ crmRoutes.post(
   requireRoles("super_admin", "sales_manager", "operations_manager"),
   async (c) => {
     const quoteId = c.req.param("id");
-    const quote = db.prepare(`SELECT * FROM quotations WHERE id = ?`).get(quoteId) as
+    const quote = await db.prepare(`SELECT * FROM quotations WHERE id = ?`).get(quoteId) as
       | { id: string; deployment_request_id: string; quote_code: string; status: string }
       | undefined;
     if (!quote) return c.json({ error: "Quotation not found" }, 404);
@@ -393,16 +393,16 @@ crmRoutes.post(
       return c.json({ error: "Only draft or revised quotations can be sent" }, 400);
     }
     const now = nowIso();
-    db.prepare(`UPDATE quotations SET status = 'sent', updated_at = ? WHERE id = ?`).run(now, quoteId);
-    db.prepare(`UPDATE deployment_requests SET status = 'quotation_sent', updated_at = ? WHERE id = ?`).run(
+    await db.prepare(`UPDATE quotations SET status = 'sent', updated_at = ? WHERE id = ?`).run(now, quoteId);
+    await db.prepare(`UPDATE deployment_requests SET status = 'quotation_sent', updated_at = ? WHERE id = ?`).run(
       now,
       quote.deployment_request_id,
     );
-    db.prepare(
+    await db.prepare(
       `UPDATE leads SET status = 'quotation_sent', updated_at = ?
        WHERE converted_request_id = ? AND status NOT IN ('won', 'lost')`,
     ).run(now, quote.deployment_request_id);
-    audit(c.get("user").id, "send", "quotation", quoteId);
+    await audit(c.get("user").id, "send", "quotation", quoteId);
     return c.json({ ok: true, status: "sent" });
   },
 );
@@ -420,7 +420,7 @@ crmRoutes.post(
     if (!body.status || !["negotiation", "accepted", "rejected", "expired"].includes(body.status)) {
       return c.json({ error: "Invalid customer response status" }, 400);
     }
-    const quote = db.prepare(`SELECT * FROM quotations WHERE id = ?`).get(quoteId) as
+    const quote = await db.prepare(`SELECT * FROM quotations WHERE id = ?`).get(quoteId) as
       | { id: string; deployment_request_id: string; status: string }
       | undefined;
     if (!quote) return c.json({ error: "Quotation not found" }, 404);
@@ -429,23 +429,23 @@ crmRoutes.post(
     }
 
     const now = nowIso();
-    db.prepare(
+    await db.prepare(
       `UPDATE quotations SET status = ?, customer_response_notes = ?, updated_at = ? WHERE id = ?`,
     ).run(body.status, body.responseNotes?.trim() || null, now, quoteId);
 
     if (body.status === "negotiation") {
-      db.prepare(
+      await db.prepare(
         `UPDATE leads SET status = 'negotiation', updated_at = ?
          WHERE converted_request_id = ? AND status NOT IN ('won', 'lost')`,
       ).run(now, quote.deployment_request_id);
     } else if (body.status === "rejected") {
-      db.prepare(
+      await db.prepare(
         `UPDATE leads SET status = 'lost', lost_reason = ?, updated_at = ?
          WHERE converted_request_id = ? AND status NOT IN ('won', 'lost')`,
       ).run(body.responseNotes?.trim() || "Quotation rejected by customer", now, quote.deployment_request_id);
     }
 
-    audit(c.get("user").id, `customer_${body.status}`, "quotation", quoteId);
+    await audit(c.get("user").id, `customer_${body.status}`, "quotation", quoteId);
     return c.json({ ok: true, status: body.status });
   },
 );
@@ -467,14 +467,14 @@ crmRoutes.post(
     if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
     const body = parsed.data;
 
-    const req = db
+    const req = await db
       .prepare(`SELECT id, request_code, organization_name FROM deployment_requests WHERE id = ?`)
       .get(body.deploymentRequestId) as
       | { id: string; request_code: string; organization_name: string }
       | undefined;
     if (!req) return c.json({ error: "Deployment request not found" }, 404);
 
-    const existingSurvey = db
+    const existingSurvey = await db
       .prepare(
         `SELECT id, survey_code FROM site_surveys
          WHERE deployment_request_id = ? AND status IN ('scheduled', 'in_progress', 'completed')
@@ -492,7 +492,7 @@ crmRoutes.post(
 
     const surveyorId = body.surveyorId?.trim() || null;
     if (surveyorId) {
-      const surveyor = db
+      const surveyor = await db
         .prepare(`SELECT id FROM users WHERE id = ? AND is_active = 1`)
         .get(surveyorId) as { id: string } | undefined;
       if (!surveyor) return c.json({ error: "Selected survey officer not found" }, 404);
@@ -502,8 +502,8 @@ crmRoutes.post(
     const surveyCode = `SV-${id("").slice(0, 6).toUpperCase()}`;
     const now = nowIso();
 
-    db.transaction(() => {
-      db.prepare(
+    await db.transaction(async () => {
+      await db.prepare(
         `INSERT INTO site_surveys (
            id, survey_code, deployment_request_id, surveyor_id, scheduled_at,
            survey_instructions, findings, status, created_at, updated_at
@@ -519,18 +519,18 @@ crmRoutes.post(
         now,
         now,
       );
-      db.prepare(`UPDATE deployment_requests SET status = 'site_survey', updated_at = ? WHERE id = ?`).run(
+      await db.prepare(`UPDATE deployment_requests SET status = 'site_survey', updated_at = ? WHERE id = ?`).run(
         now,
         body.deploymentRequestId,
       );
-      db.prepare(
+      await db.prepare(
         `UPDATE leads SET status = 'survey_scheduled', updated_at = ?
          WHERE converted_request_id = ? AND status NOT IN ('won', 'lost')`,
       ).run(now, body.deploymentRequestId);
     })();
 
     if (surveyorId) {
-      notify({
+      await notify({
         userId: surveyorId,
         title: "Site survey scheduled",
         body: `You are assigned to survey ${req.organization_name} (${surveyCode}).`,
@@ -538,14 +538,14 @@ crmRoutes.post(
         meta: { surveyId },
       });
     }
-    audit(c.get("user").id, "schedule", "site_survey", surveyId);
+    await audit(c.get("user").id, "schedule", "site_survey", surveyId);
     return c.json({ id: surveyId, surveyCode }, 201);
   },
 );
 
-crmRoutes.get("/contracts/prefill/:quotationId", requireAuth, (c) => {
+crmRoutes.get("/contracts/prefill/:quotationId", requireAuth, async (c) => {
   const quoteId = c.req.param("quotationId");
-  const q = db
+  const q = await db
     .prepare(
       `SELECT q.*,
               dr.request_code, dr.organization_name, dr.contact_name, dr.contact_email, dr.contact_phone,
@@ -568,7 +568,7 @@ crmRoutes.get("/contracts/prefill/:quotationId", requireAuth, (c) => {
   if (q.status !== "accepted" || q.approval_status !== "approved") {
     return c.json({ error: "Only approved and customer-accepted quotations can be converted to contracts." }, 400);
   }
-  const existingContract = db
+  const existingContract = await db
     .prepare(`SELECT id, contract_code FROM contracts WHERE quotation_id = ? AND status != 'cancelled' LIMIT 1`)
     .get(quoteId) as { id: string; contract_code: string } | undefined;
   if (existingContract) {
@@ -648,7 +648,7 @@ crmRoutes.post(
     if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
     const d = parsed.data;
 
-    const q = db
+    const q = await db
       .prepare(
         `SELECT q.*,
                 dr.request_code, dr.organization_name, dr.contact_name, dr.contact_email, dr.contact_phone,
@@ -668,7 +668,7 @@ crmRoutes.post(
       return c.json({ error: "Quotation must be approved and accepted before creating a contract." }, 400);
     }
 
-    const existingContract = db
+    const existingContract = await db
       .prepare(`SELECT id, contract_code FROM contracts WHERE quotation_id = ? AND status != 'cancelled' LIMIT 1`)
       .get(q.id) as { id: string; contract_code: string } | undefined;
     if (existingContract) {
@@ -709,7 +709,7 @@ crmRoutes.post(
       },
     ];
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO contracts (
          id, client_id, quotation_id, deployment_request_id, lead_id, site_survey_id, sales_executive_id,
          contract_code, version_number, quotation_code, quotation_version,
@@ -795,7 +795,7 @@ crmRoutes.post(
     );
 
     if (!isDraft) {
-      notifyRole("super_admin", {
+      await notifyRole("super_admin", {
         title: "Contract pending approval",
         body: `${contractCode} for ${q.organization_name} awaiting approval.`,
         category: "contract",
@@ -803,7 +803,7 @@ crmRoutes.post(
       });
     }
 
-    auditExtended({
+    await auditExtended({
       actorUserId: actor.id,
       action: isDraft ? "contract_draft_created" : "contract_submitted_for_approval",
       entityType: "contract",
@@ -822,7 +822,7 @@ crmRoutes.post(
   requireRoles("super_admin", "sales_manager", "operations_manager", "finance_manager"),
   async (c) => {
     const body = await c.req.json();
-    const quote = db
+    const quote = await db
       .prepare(`SELECT * FROM quotations WHERE id = ?`)
       .get(body.quotationId) as
       | { id: string; deployment_request_id: string; amount: number; status: string; approval_status: string }
@@ -834,13 +834,13 @@ crmRoutes.post(
     if (quote.status !== "accepted") {
       return c.json({ error: "Quotation must be accepted by the customer before creating a contract." }, 400);
     }
-    const existingContract = db
+    const existingContract = await db
       .prepare(`SELECT id, contract_code FROM contracts WHERE quotation_id = ? LIMIT 1`)
       .get(quote.id) as { id: string; contract_code: string } | undefined;
     if (existingContract) {
       return c.json({ error: `Contract ${existingContract.contract_code} already exists for this quotation.` }, 409);
     }
-    const req = db
+    const req = await db
       .prepare(`SELECT * FROM deployment_requests WHERE id = ?`)
       .get(quote.deployment_request_id) as {
       id: string;
@@ -857,20 +857,20 @@ crmRoutes.post(
       industry_type: string;
     };
 
-    let client = db
+    let client = await db
       .prepare(`SELECT id FROM clients WHERE name = ?`)
       .get(req.organization_name) as { id: string } | undefined;
     if (!client) {
       const clientId = id("cli_");
-      const org = db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
-      db.prepare(
+      const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
+      await db.prepare(
         `INSERT INTO clients (id, organization_id, name, industry, status) VALUES (?, ?, ?, ?, 'active')`,
       ).run(clientId, org.id, req.organization_name, req.industry_type);
       client = { id: clientId };
     }
 
     const siteId = id("site_");
-    db.prepare(
+    await db.prepare(
       `INSERT INTO client_sites (id, client_id, name, address, city, state, pincode, latitude, longitude, qr_token)
        VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
     ).run(
@@ -888,7 +888,7 @@ crmRoutes.post(
     end.setMonth(end.getMonth() + req.contract_months);
     const contractId = id("ctr_");
     const contractCode = `CTR-${id("").slice(0, 6).toUpperCase()}`;
-    db.prepare(
+    await db.prepare(
       `INSERT INTO contracts (id, client_id, quotation_id, deployment_request_id, contract_code, start_date, end_date, amount, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?)`,
     ).run(
@@ -902,20 +902,20 @@ crmRoutes.post(
       quote.amount,
       nowIso(),
     );
-    db.prepare(
+    await db.prepare(
       `UPDATE deployment_requests SET status = 'contract_approved', client_id = ?, updated_at = ? WHERE id = ?`,
     ).run(client.id, nowIso(), req.id);
-    db.prepare(
+    await db.prepare(
       `UPDATE leads SET status = 'won', updated_at = ? WHERE converted_request_id = ?`,
     ).run(nowIso(), req.id);
 
-    notifyRole("operations_manager", {
+    await notifyRole("operations_manager", {
       title: "Contract approved",
       body: `${contractCode} ready for workforce assignment`,
       category: "contract",
       meta: { contractId, siteId },
     });
-    audit(c.get("user").id, "approve", "contract", contractId);
+    await audit(c.get("user").id, "approve", "contract", contractId);
     return c.json({ contractId, contractCode, clientId: client.id, siteId }, 201);
   },
 );
@@ -926,22 +926,22 @@ crmRoutes.post(
   requireRoles("super_admin", "operations_manager", "branch_admin"),
   async (c) => {
     const body = await c.req.json();
-    const contract = db
+    const contract = await db
       .prepare(`SELECT * FROM contracts WHERE id = ?`)
       .get(body.contractId) as
       | { id: string; client_id: string; start_date: string }
       | undefined;
     if (!contract) return c.json({ error: "Contract not found" }, 404);
-    const site = db
+    const site = await db
       .prepare(`SELECT * FROM client_sites WHERE id = ?`)
       .get(body.siteId) as { id: string } | undefined;
     if (!site) return c.json({ error: "Site not found" }, 404);
-    const employee = db
+    const employee = await db
       .prepare(`SELECT * FROM employees WHERE id = ?`)
       .get(body.employeeId) as { id: string; designation: string; user_id: string | null } | undefined;
     if (!employee) return c.json({ error: "Employee not found" }, 404);
 
-    const overlap = db
+    const overlap = await db
       .prepare(
         `SELECT id FROM deployments WHERE employee_id = ? AND status = 'active' AND site_id = ?`,
       )
@@ -949,7 +949,7 @@ crmRoutes.post(
     if (overlap) return c.json({ error: "Overlapping active assignment exists" }, 409);
 
     const deploymentId = id("dep_");
-    db.prepare(
+    await db.prepare(
       `INSERT INTO deployments (id, contract_id, client_id, site_id, employee_id, supervisor_id, designation, shift_start, shift_end, start_date, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
     ).run(
@@ -966,7 +966,7 @@ crmRoutes.post(
     );
 
     const today = new Date().toISOString().slice(0, 10);
-    db.prepare(
+    await db.prepare(
       `INSERT INTO shifts (id, deployment_id, site_id, employee_id, shift_date, start_time, end_time, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled')`,
     ).run(
@@ -980,16 +980,16 @@ crmRoutes.post(
     );
 
     if (body.deploymentRequestId) {
-      db.prepare(
+      await db.prepare(
         `UPDATE deployment_requests SET status = 'workforce_assigned', updated_at = ? WHERE id = ?`,
       ).run(nowIso(), body.deploymentRequestId);
-      db.prepare(
+      await db.prepare(
         `UPDATE deployment_requests SET status = 'deployment_active', updated_at = ? WHERE id = ?`,
       ).run(nowIso(), body.deploymentRequestId);
     }
 
     if (employee.user_id) {
-      notify({
+      await notify({
         userId: employee.user_id,
         title: "New shift assignment",
         body: "You have been assigned to a deployment site.",
@@ -997,11 +997,11 @@ crmRoutes.post(
         meta: { deploymentId, siteId: site.id },
       });
     }
-    const clientAdmins = db
+    const clientAdmins = await db
       .prepare(`SELECT id FROM users WHERE client_id = ? AND role LIKE 'client_%'`)
       .all(contract.client_id) as Array<{ id: string }>;
     for (const admin of clientAdmins) {
-      notify({
+      await notify({
         userId: admin.id,
         title: "Workforce assigned",
         body: "A personnel assignment is now active on your site.",
@@ -1009,18 +1009,18 @@ crmRoutes.post(
         meta: { deploymentId },
       });
     }
-    audit(c.get("user").id, "assign", "deployment", deploymentId);
+    await audit(c.get("user").id, "assign", "deployment", deploymentId);
     return c.json({ deploymentId }, 201);
   },
 );
 
-// --- Stage 2 Extensions: Surveys, Quotation Revisions/Approvals, Pipeline ---
+// --- CRM Extensions: Surveys, Quotation Revisions/Approvals, Pipeline ---
 crmRoutes.get(
   "/surveyors",
   requireAuth,
   requireRoles("super_admin", "branch_admin", "sales_manager", "operations_manager"),
-  (c) => {
-    const surveyors = db
+  async (c) => {
+    const surveyors = await db
       .prepare(
         `SELECT id, full_name, email, role
          FROM users
@@ -1033,8 +1033,8 @@ crmRoutes.get(
   },
 );
 
-crmRoutes.get("/site-surveys", requireAuth, (c) => {
-  const surveys = db
+crmRoutes.get("/site-surveys", requireAuth, async (c) => {
+  const surveys = await db
     .prepare(
       `SELECT s.*,
               dr.request_code, dr.organization_name, dr.contact_name, dr.contact_phone, dr.contact_email,
@@ -1069,7 +1069,7 @@ crmRoutes.patch(
       return c.json({ error: "Survey date & time is required" }, 400);
     }
 
-    const survey = db
+    const survey = await db
       .prepare(
         `SELECT s.id, s.status, s.survey_code, dr.organization_name, dr.request_code
          FROM site_surveys s
@@ -1086,11 +1086,11 @@ crmRoutes.patch(
 
     const surveyorId = body.surveyorId?.trim() || null;
     if (surveyorId) {
-      const surveyor = db.prepare(`SELECT id FROM users WHERE id = ? AND is_active = 1`).get(surveyorId);
+      const surveyor = await db.prepare(`SELECT id FROM users WHERE id = ? AND is_active = 1`).get(surveyorId);
       if (!surveyor) return c.json({ error: "Selected survey officer not found" }, 404);
     }
 
-    db.prepare(
+    await db.prepare(
       `UPDATE site_surveys
        SET scheduled_at = ?,
            surveyor_id = COALESCE(?, surveyor_id),
@@ -1106,7 +1106,7 @@ crmRoutes.patch(
     );
 
     if (surveyorId) {
-      notify({
+      await notify({
         userId: surveyorId,
         title: "Site survey rescheduled",
         body: `Survey ${survey.survey_code || survey.request_code} for ${survey.organization_name} was rescheduled.`,
@@ -1114,7 +1114,7 @@ crmRoutes.patch(
         meta: { surveyId },
       });
     }
-    audit(c.get("user").id, "reschedule", "site_survey", surveyId);
+    await audit(c.get("user").id, "reschedule", "site_survey", surveyId);
     return c.json({ ok: true });
   },
 );
@@ -1141,7 +1141,7 @@ crmRoutes.patch(
     if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
     const d = parsed.data;
 
-    const survey = db.prepare(`SELECT * FROM site_surveys WHERE id = ?`).get(surveyId) as
+    const survey = await db.prepare(`SELECT * FROM site_surveys WHERE id = ?`).get(surveyId) as
       | { id: string; deployment_request_id: string; status: string }
       | undefined;
     if (!survey) return c.json({ error: "Survey not found" }, 404);
@@ -1173,7 +1173,7 @@ crmRoutes.patch(
     const isComplete = d.mode === "submit_and_complete";
     const nextStatus = isComplete ? "completed" : "in_progress";
 
-    db.prepare(
+    await db.prepare(
       `UPDATE site_surveys SET
          findings = COALESCE(?, findings),
          entry_exit_observations = ?,
@@ -1209,11 +1209,11 @@ crmRoutes.patch(
     );
 
     if (isComplete) {
-      db.prepare(
+      await db.prepare(
         `UPDATE leads SET status = 'survey_completed', updated_at = ?
          WHERE converted_request_id = ? AND status NOT IN ('won', 'lost')`,
       ).run(now, survey.deployment_request_id);
-      notifyRole("operations_manager", {
+      await notifyRole("operations_manager", {
         title: "Site survey completed",
         body: `Survey findings submitted and awaiting review.`,
         category: "site_survey",
@@ -1221,7 +1221,7 @@ crmRoutes.patch(
       });
     }
 
-    audit(c.get("user").id, isComplete ? "complete" : "update", "site_survey", surveyId);
+    await audit(c.get("user").id, isComplete ? "complete" : "update", "site_survey", surveyId);
     return c.json({ ok: true, status: nextStatus });
   },
 );
@@ -1236,7 +1236,7 @@ crmRoutes.post(
     const surveyorId = body.surveyorId?.trim();
     if (!surveyorId) return c.json({ error: "Surveyor is required" }, 400);
 
-    const survey = db
+    const survey = await db
       .prepare(
         `SELECT s.id, s.survey_code, dr.organization_name, dr.request_code
          FROM site_surveys s
@@ -1248,21 +1248,21 @@ crmRoutes.post(
       | undefined;
     if (!survey) return c.json({ error: "Survey not found" }, 404);
 
-    const surveyor = db
+    const surveyor = await db
       .prepare(`SELECT id, full_name FROM users WHERE id = ? AND is_active = 1`)
       .get(surveyorId) as { id: string; full_name: string } | undefined;
     if (!surveyor) return c.json({ error: "Surveyor user not found" }, 404);
 
-    db.prepare(`UPDATE site_surveys SET surveyor_id = ? WHERE id = ?`).run(surveyor.id, surveyId);
+    await db.prepare(`UPDATE site_surveys SET surveyor_id = ? WHERE id = ?`).run(surveyor.id, surveyId);
 
-    notify({
+    await notify({
       userId: surveyor.id,
       title: "Site survey assigned",
       body: `You are assigned to survey ${survey.organization_name} (${survey.survey_code || survey.request_code}).`,
       category: "site_survey",
       meta: { surveyId },
     });
-    audit(c.get("user").id, "assign", "site_survey", surveyId);
+    await audit(c.get("user").id, "assign", "site_survey", surveyId);
     return c.json({ ok: true, surveyorId: surveyor.id, surveyorName: surveyor.full_name });
   },
 );
@@ -1283,12 +1283,12 @@ crmRoutes.post(
       equipment_requirements?: string;
       recommendations?: string;
     };
-    const survey = db.prepare(`SELECT * FROM site_surveys WHERE id = ?`).get(surveyId) as
+    const survey = await db.prepare(`SELECT * FROM site_surveys WHERE id = ?`).get(surveyId) as
       | { id: string; deployment_request_id: string }
       | undefined;
     if (!survey) return c.json({ error: "Survey not found" }, 404);
 
-    db.prepare(
+    await db.prepare(
       `UPDATE site_surveys SET
          findings = COALESCE(?, findings),
          entry_exit_observations = ?,
@@ -1319,11 +1319,11 @@ crmRoutes.post(
       surveyId,
     );
 
-    db.prepare(
+    await db.prepare(
       `UPDATE leads SET status = 'survey_completed', updated_at = ?
        WHERE converted_request_id = ? AND status NOT IN ('won', 'lost')`,
     ).run(nowIso(), survey.deployment_request_id);
-    audit(c.get("user").id, "complete", "site_survey", surveyId);
+    await audit(c.get("user").id, "complete", "site_survey", surveyId);
     return c.json({ ok: true });
   },
 );
@@ -1338,13 +1338,13 @@ crmRoutes.post(
     if (!decision || !["approved", "changes_requested"].includes(decision)) {
       return c.json({ error: "Invalid decision" }, 400);
     }
-    const survey = db
+    const survey = await db
       .prepare(`SELECT id, deployment_request_id FROM site_surveys WHERE id = ?`)
       .get(surveyId) as { id: string; deployment_request_id: string } | undefined;
     if (!survey) return c.json({ error: "Survey not found" }, 404);
 
     const now = nowIso();
-    db.prepare(
+    await db.prepare(
       `UPDATE site_surveys
        SET review_status = ?,
            reviewed_by = ?,
@@ -1355,13 +1355,13 @@ crmRoutes.post(
     ).run(decision, c.get("user").id, now, decision, now, surveyId);
 
     if (decision === "approved") {
-      db.prepare(
+      await db.prepare(
         `UPDATE deployment_requests SET status = 'survey_approved', updated_at = ?
          WHERE id = ? AND status IN ('submitted', 'site_survey')`,
       ).run(now, survey.deployment_request_id);
     }
 
-    audit(c.get("user").id, `review_${decision}`, "site_survey", surveyId);
+    await audit(c.get("user").id, `review_${decision}`, "site_survey", surveyId);
     return c.json({ ok: true, reviewStatus: decision });
   },
 );
@@ -1372,14 +1372,14 @@ crmRoutes.post(
   requireRoles("super_admin", "sales_manager", "finance_manager"),
   async (c) => {
     const quoteId = c.req.param("id");
-    const quote = db.prepare(`SELECT * FROM quotations WHERE id = ?`).get(quoteId) as
+    const quote = await db.prepare(`SELECT * FROM quotations WHERE id = ?`).get(quoteId) as
       | { id: string; approval_status: string }
       | undefined;
     if (!quote) return c.json({ error: "Quotation not found" }, 404);
-    db.prepare(
+    await db.prepare(
       `UPDATE quotations SET approval_status = 'approved', approved_by = ?, approved_at = ? WHERE id = ?`,
     ).run(c.get("user").id, nowIso(), quoteId);
-    audit(c.get("user").id, "approve", "quotation", quoteId);
+    await audit(c.get("user").id, "approve", "quotation", quoteId);
     return c.json({ ok: true });
   },
 );
@@ -1390,7 +1390,7 @@ crmRoutes.post(
   requireRoles("super_admin", "sales_manager", "operations_manager"),
   async (c) => {
     const prevId = c.req.param("id");
-    const prev = db.prepare(`SELECT * FROM quotations WHERE id = ?`).get(prevId) as
+    const prev = await db.prepare(`SELECT * FROM quotations WHERE id = ?`).get(prevId) as
       | Record<string, any>
       | undefined;
     if (!prev) return c.json({ error: "Quotation not found" }, 404);
@@ -1441,8 +1441,8 @@ crmRoutes.post(
     }));
     const nextStatus = body.mode === "draft" ? "draft" : "revised";
 
-    db.transaction(() => {
-      db.prepare(
+    await db.transaction(async () => {
+      await db.prepare(
         `INSERT INTO quotations (
            id, deployment_request_id, lead_id, site_survey_id, sales_executive_id,
            quote_code, version_number, parent_quote_id, quotation_date, service_title, service_start_date,
@@ -1489,22 +1489,22 @@ crmRoutes.post(
         now,
         now,
       );
-      db.prepare(`UPDATE quotations SET status = 'superseded', updated_at = ? WHERE id = ?`).run(now, prevId);
+      await db.prepare(`UPDATE quotations SET status = 'superseded', updated_at = ? WHERE id = ?`).run(now, prevId);
     })();
 
-    audit(c.get("user").id, "revise", "quotation", newId, { previousId: prevId, version: nextVersion });
+    await audit(c.get("user").id, "revise", "quotation", newId, { previousId: prevId, version: nextVersion });
     return c.json({ id: newId, quoteCode: newCode, amount: totals.monthlyTotal, status: nextStatus }, 201);
   },
 );
 
-crmRoutes.get("/pipeline", requireAuth, (c) => {
-  const leadsByStatus = db
+crmRoutes.get("/pipeline", requireAuth, async (c) => {
+  const leadsByStatus = await db
     .prepare(`SELECT status, COUNT(*) as count FROM leads GROUP BY status`)
     .all() as Array<{ status: string; count: number }>;
-  const requestsByStatus = db
+  const requestsByStatus = await db
     .prepare(`SELECT status, COUNT(*) as count FROM deployment_requests GROUP BY status`)
     .all() as Array<{ status: string; count: number }>;
-  const quoteSummary = db
+  const quoteSummary = await db
     .prepare(
       `SELECT status, COUNT(*) as count, COALESCE(SUM(amount), 0) as value FROM quotations GROUP BY status`,
     )

@@ -7,8 +7,8 @@ import { notify, notifyRole } from "../services/notifications.js";
 
 export const leaveRoutes = new Hono();
 
-leaveRoutes.get("/types", requireAuth, (c) => {
-  const types = db.prepare(`SELECT * FROM leave_types`).all();
+leaveRoutes.get("/types", requireAuth, async (c) => {
+  const types = await db.prepare(`SELECT * FROM leave_types`).all();
   return c.json({ types });
 });
 
@@ -21,7 +21,7 @@ leaveRoutes.post("/", requireAuth, async (c) => {
     return c.json({ error: "Invalid date range" }, 400);
   }
   const leaveId = id("lv_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO leave_requests (id, employee_id, leave_type_id, start_date, end_date, reason, status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
   ).run(
@@ -33,7 +33,7 @@ leaveRoutes.post("/", requireAuth, async (c) => {
     parsed.data.reason,
     nowIso(),
   );
-  notifyRole("field_supervisor", {
+  await notifyRole("field_supervisor", {
     title: "Leave request pending",
     body: `${user.full_name} requested leave`,
     category: "leave",
@@ -42,9 +42,9 @@ leaveRoutes.post("/", requireAuth, async (c) => {
   return c.json({ id: leaveId, status: "pending" }, 201);
 });
 
-leaveRoutes.get("/mine", requireAuth, (c) => {
+leaveRoutes.get("/mine", requireAuth, async (c) => {
   const user = c.get("user");
-  const rows = db
+  const rows = await db
     .prepare(
       `SELECT lr.*, lt.name as leave_type FROM leave_requests lr
        JOIN leave_types lt ON lt.id = lr.leave_type_id
@@ -58,11 +58,11 @@ leaveRoutes.get(
   "/pending",
   requireAuth,
   requireRoles("field_supervisor", "hr_manager", "operations_manager", "super_admin"),
-  (c) => {
+  async (c) => {
     const user = c.get("user");
     if (user.role === "field_supervisor") {
       const empId = user.employee_id || "__none__";
-      const rows = db
+      const rows = await db
         .prepare(
           `SELECT DISTINCT lr.*, lt.name as leave_type, e.full_name
            FROM leave_requests lr
@@ -77,7 +77,7 @@ leaveRoutes.get(
         .all(empId, empId);
       return c.json({ requests: rows });
     }
-    const rows = db
+    const rows = await db
       .prepare(
         `SELECT lr.*, lt.name as leave_type, e.full_name
          FROM leave_requests lr
@@ -98,7 +98,7 @@ leaveRoutes.post(
   async (c) => {
     const body = await c.req.json();
     const status = body.status === "approved" ? "approved" : "rejected";
-    const leave = db
+    const leave = await db
       .prepare(`SELECT * FROM leave_requests WHERE id = ?`)
       .get(c.req.param("id")) as
       | {
@@ -113,7 +113,7 @@ leaveRoutes.post(
     if (!leave) return c.json({ error: "Not found" }, 404);
     if (leave.status !== "pending") return c.json({ error: "Already reviewed" }, 409);
 
-    db.prepare(
+    await db.prepare(
       `UPDATE leave_requests SET status = ?, reviewed_by = ?, review_notes = ? WHERE id = ?`,
     ).run(status, c.get("user").id, body.notes || null, leave.id);
 
@@ -122,22 +122,22 @@ leaveRoutes.post(
       const end = new Date(leave.end_date);
       for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
         const day = d.toISOString().slice(0, 10);
-        db.prepare(
+        await db.prepare(
           `UPDATE shifts SET uncovered = 1, status = 'uncovered' WHERE employee_id = ? AND shift_date = ?`,
         ).run(leave.employee_id, day);
       }
-      db.prepare(
+      await db.prepare(
         `UPDATE leave_balances SET balance_days = balance_days - 1 WHERE employee_id = ? AND leave_type_id = ? AND balance_days > 0`,
       ).run(leave.employee_id, leave.leave_type_id);
 
-      const site = db
+      const site = await db
         .prepare(
           `SELECT site_id FROM deployments WHERE employee_id = ? AND status = 'active' LIMIT 1`,
         )
         .get(leave.employee_id) as { site_id: string } | undefined;
       if (site) {
         const replacementId = id("rep_");
-        db.prepare(
+        await db.prepare(
           `INSERT INTO replacement_requests (id, site_id, leave_request_id, reason, status, created_at)
            VALUES (?, ?, ?, ?, 'open', ?)`,
         ).run(
@@ -147,7 +147,7 @@ leaveRoutes.post(
           "Approved leave created uncovered shift",
           nowIso(),
         );
-        notifyRole("operations_manager", {
+        await notifyRole("operations_manager", {
           title: "Replacement required",
           body: "Approved leave flagged uncovered shifts",
           category: "replacement",
@@ -156,11 +156,11 @@ leaveRoutes.post(
       }
     }
 
-    const emp = db
+    const emp = await db
       .prepare(`SELECT user_id, full_name FROM employees WHERE id = ?`)
       .get(leave.employee_id) as { user_id: string | null; full_name: string };
     if (emp.user_id) {
-      notify({
+      await notify({
         userId: emp.user_id,
         title: `Leave ${status}`,
         body: `Your leave request was ${status}`,
@@ -168,18 +168,18 @@ leaveRoutes.post(
         meta: { leaveId: leave.id },
       });
     }
-    audit(c.get("user").id, status, "leave_request", leave.id);
+    await audit(c.get("user").id, status, "leave_request", leave.id);
     return c.json({ ok: true, status });
   },
 );
 
 leaveRoutes.post("/:id/cancel", requireAuth, async (c) => {
   const user = c.get("user");
-  const leave = db
+  const leave = await db
     .prepare(`SELECT * FROM leave_requests WHERE id = ?`)
     .get(c.req.param("id")) as { id: string; employee_id: string; status: string } | undefined;
   if (!leave || leave.employee_id !== user.employee_id) return c.json({ error: "Not found" }, 404);
   if (leave.status !== "pending") return c.json({ error: "Only pending leave can be cancelled" }, 409);
-  db.prepare(`UPDATE leave_requests SET status = 'cancelled' WHERE id = ?`).run(leave.id);
+  await db.prepare(`UPDATE leave_requests SET status = 'cancelled' WHERE id = ?`).run(leave.id);
   return c.json({ ok: true });
 });

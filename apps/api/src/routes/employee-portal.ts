@@ -13,7 +13,7 @@ employeePortalRoutes.route("/", employeeSelfServiceRoutes);
 
 // ─── Bootstrap: Effective Permissions, Dynamic Nav & Dashboard Config ────────
 
-employeePortalRoutes.get("/bootstrap", (c) => {
+employeePortalRoutes.get("/bootstrap", async (c) => {
   const user = c.get("user");
   const access = c.get("access");
 
@@ -28,7 +28,7 @@ employeePortalRoutes.get("/bootstrap", (c) => {
   }));
 
   const employee = user.employee_id
-    ? db
+    ? await db
         .prepare(
           `SELECT e.id, e.employee_code, e.full_name, e.designation, e.status, e.branch_id,
                   b.name as branch_name, d.name as department_name
@@ -60,7 +60,7 @@ employeePortalRoutes.get("/bootstrap", (c) => {
 
 // ─── Dynamic Dashboard Data (Strictly Filtered by Widgets & Scopes) ──────────
 
-employeePortalRoutes.get("/dashboard", requireEmployeePerm("dashboard", "view"), (c) => {
+employeePortalRoutes.get("/dashboard", requireEmployeePerm("dashboard", "view"), async (c) => {
   const access = c.get("access");
   const widgets = new Set(access.dashboardWidgets);
   const cards: Record<string, any> = {};
@@ -70,13 +70,13 @@ employeePortalRoutes.get("/dashboard", requireEmployeePerm("dashboard", "view"),
 
   if (widgets.has("kpi_my_leads") && hasEmployeePerm(access, "leads", "view")) {
     const f = buildScopeFilter(access, "leads", { assignedCol: "assigned_to", ownCol: "assigned_to" });
-    const row = db.prepare(`SELECT COUNT(*) as c FROM leads WHERE 1=1${f.clause}`).get(...f.params) as { c: number };
+    const row = await db.prepare(`SELECT COUNT(*) as c FROM leads WHERE 1=1${f.clause}`).get(...f.params) as { c: number };
     cards.kpi_my_leads = row.c;
   }
 
   if (widgets.has("kpi_assigned_surveys") && hasEmployeePerm(access, "site_surveys", "view")) {
     const f = buildScopeFilter(access, "site_surveys", { assignedCol: "surveyor_id", ownCol: "surveyor_id" });
-    const row = db
+    const row = await db
       .prepare(`SELECT COUNT(*) as c FROM site_surveys WHERE status != 'completed'${f.clause}`)
       .get(...f.params) as { c: number };
     cards.kpi_assigned_surveys = row.c;
@@ -84,19 +84,19 @@ employeePortalRoutes.get("/dashboard", requireEmployeePerm("dashboard", "view"),
 
   if (widgets.has("kpi_quotations") && hasEmployeePerm(access, "quotations", "view")) {
     const f = buildScopeFilter(access, "quotations", { assignedCol: "sales_executive_id", ownCol: "created_by" });
-    const row = db.prepare(`SELECT COUNT(*) as c FROM quotations WHERE 1=1${f.clause}`).get(...f.params) as { c: number };
+    const row = await db.prepare(`SELECT COUNT(*) as c FROM quotations WHERE 1=1${f.clause}`).get(...f.params) as { c: number };
     cards.kpi_quotations = row.c;
   }
 
   if (widgets.has("kpi_employees") && hasEmployeePerm(access, "employees", "view")) {
     const f = buildScopeFilter(access, "employees", { branchCol: "branch_id", departmentCol: "department_id", ownCol: "id" });
-    const row = db.prepare(`SELECT COUNT(*) as c FROM employees WHERE status = 'active'${f.clause}`).get(...f.params) as { c: number };
+    const row = await db.prepare(`SELECT COUNT(*) as c FROM employees WHERE status = 'active'${f.clause}`).get(...f.params) as { c: number };
     cards.kpi_employees = row.c;
   }
 
   if (widgets.has("kpi_pending_leaves") && hasEmployeePerm(access, "leave", "view")) {
     const f = buildScopeFilter(access, "leave", { ownCol: "lr.employee_id", branchCol: "e.branch_id" });
-    const row = db
+    const row = await db
       .prepare(
         `SELECT COUNT(*) as c FROM leave_requests lr JOIN employees e ON e.id = lr.employee_id WHERE lr.status = 'pending'${f.clause}`,
       )
@@ -106,29 +106,29 @@ employeePortalRoutes.get("/dashboard", requireEmployeePerm("dashboard", "view"),
 
   if (widgets.has("kpi_attendance_today") && hasEmployeePerm(access, "attendance", "view")) {
     const f = buildScopeFilter(access, "attendance", { ownCol: "a.employee_id", branchCol: "s.branch_id" });
-    const row = db
+    const row = await db
       .prepare(
         `SELECT COUNT(DISTINCT a.employee_id) as c FROM attendance a
          JOIN client_sites s ON s.id = a.site_id
-         WHERE date(a.recorded_at) = ? AND a.type = 'check_in'${f.clause}`,
+         WHERE substr(a.recorded_at, 1, 10) = ? AND a.type = 'check_in'${f.clause}`,
       )
       .get(today, ...f.params) as { c: number };
     cards.kpi_attendance_today = row.c;
   }
 
   if (widgets.has("kpi_pending_payroll") && hasEmployeePerm(access, "payroll", "view")) {
-    const row = db.prepare(`SELECT COUNT(*) as c FROM payroll_runs`).get() as { c: number };
+    const row = await db.prepare(`SELECT COUNT(*) as c FROM payroll_runs`).get() as { c: number };
     cards.kpi_pending_payroll = row.c;
   }
 
   if (widgets.has("kpi_unpaid_invoices") && hasEmployeePerm(access, "invoices", "view")) {
-    const row = db.prepare(`SELECT COUNT(*) as c FROM invoices WHERE status != 'paid'`).get() as { c: number };
+    const row = await db.prepare(`SELECT COUNT(*) as c FROM invoices WHERE status != 'paid'`).get() as { c: number };
     cards.kpi_unpaid_invoices = row.c;
   }
 
   if (widgets.has("kpi_open_incidents") && hasEmployeePerm(access, "incidents", "view")) {
     const f = buildScopeFilter(access, "incidents", { ownCol: "i.reporter_user_id", assignedCol: "i.assigned_responder", branchCol: "s.branch_id" });
-    const row = db
+    const row = await db
       .prepare(
         `SELECT COUNT(*) as c FROM incidents i JOIN client_sites s ON s.id = i.site_id WHERE i.status NOT IN ('resolved', 'closed')${f.clause}`,
       )
@@ -138,7 +138,7 @@ employeePortalRoutes.get("/dashboard", requireEmployeePerm("dashboard", "view"),
 
   if (widgets.has("kpi_my_shift")) {
     cards.kpi_my_shift = access.employeeId
-      ? db
+      ? await db
           .prepare(
             `SELECT sh.id, sh.shift_date, sh.start_time, sh.end_time, s.name as site_name
              FROM shifts sh JOIN client_sites s ON s.id = sh.site_id
@@ -151,19 +151,19 @@ employeePortalRoutes.get("/dashboard", requireEmployeePerm("dashboard", "view"),
 
   if (widgets.has("chart_attendance_7d") && hasEmployeePerm(access, "attendance", "view")) {
     const f = buildScopeFilter(access, "attendance", { ownCol: "a.employee_id", branchCol: "s.branch_id" });
-    charts.chart_attendance_7d = db
+    charts.chart_attendance_7d = await db
       .prepare(
-        `SELECT date(a.recorded_at) as label, COUNT(DISTINCT a.employee_id) as value
+        `SELECT substr(a.recorded_at, 1, 10) as label, COUNT(DISTINCT a.employee_id) as value
          FROM attendance a JOIN client_sites s ON s.id = a.site_id
-         WHERE date(a.recorded_at) >= date('now', '-6 days') AND a.type = 'check_in'${f.clause}
-         GROUP BY date(a.recorded_at) ORDER BY label ASC`,
+         WHERE substr(a.recorded_at, 1, 10) >= date('now', '-6 days') AND a.type = 'check_in'${f.clause}
+         GROUP BY substr(a.recorded_at, 1, 10) ORDER BY label ASC`,
       )
       .all(...f.params);
   }
 
   if (widgets.has("chart_sales_pipeline") && hasEmployeePerm(access, "leads", "view")) {
     const f = buildScopeFilter(access, "leads", { assignedCol: "assigned_to", ownCol: "assigned_to" });
-    charts.chart_sales_pipeline = db
+    charts.chart_sales_pipeline = await db
       .prepare(`SELECT status as label, COUNT(*) as value FROM leads WHERE 1=1${f.clause} GROUP BY status`)
       .all(...f.params);
   }
@@ -171,14 +171,14 @@ employeePortalRoutes.get("/dashboard", requireEmployeePerm("dashboard", "view"),
   if (widgets.has("notif_tasks")) {
     if (hasEmployeePerm(access, "leads", "view")) {
       const f = buildScopeFilter(access, "leads", { assignedCol: "assigned_to", ownCol: "assigned_to" });
-      const leads = db
+      const leads = await db
         .prepare(`SELECT id, COALESCE(organization, name) as title, status FROM leads WHERE 1=1${f.clause} ORDER BY created_at DESC LIMIT 3`)
         .all(...f.params) as any[];
       for (const l of leads) tasks.push({ module: "leads", id: l.id, title: `Lead: ${l.title}`, status: l.status });
     }
     if (hasEmployeePerm(access, "site_surveys", "view")) {
       const f = buildScopeFilter(access, "site_surveys", { assignedCol: "surveyor_id", ownCol: "surveyor_id" });
-      const surveys = db
+      const surveys = await db
         .prepare(`SELECT id, survey_code as title, status FROM site_surveys WHERE 1=1${f.clause} ORDER BY created_at DESC LIMIT 3`)
         .all(...f.params) as any[];
       for (const s of surveys) tasks.push({ module: "site_surveys", id: s.id, title: `Survey: ${s.title}`, status: s.status });
@@ -195,7 +195,7 @@ employeePortalRoutes.get("/dashboard", requireEmployeePerm("dashboard", "view"),
 
 // ─── Dynamic Module Data Endpoint (Strict Permission + Scope Enforcement) ─────
 
-employeePortalRoutes.get("/module/:moduleKey", (c) => {
+employeePortalRoutes.get("/module/:moduleKey", async (c) => {
   const access = c.get("access");
   const moduleKey = c.req.param("moduleKey") as EmployeeModuleKey;
 
@@ -209,7 +209,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
   switch (moduleKey) {
     case "leads": {
       const f = buildScopeFilter(access, "leads", { assignedCol: "l.assigned_to", ownCol: "l.assigned_to" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT l.id, l.lead_code, l.organization as company_name, l.name as contact_name, l.email, l.phone, l.status, l.priority, l.assigned_to, u.full_name as assigned_name, l.created_at
            FROM leads l LEFT JOIN users u ON u.id = l.assigned_to
@@ -220,7 +220,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "followups": {
       const f = buildScopeFilter(access, "followups", { assignedCol: "l.assigned_to", ownCol: "lf.completed_by" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT lf.id, lf.lead_id, l.organization as company_name, lf.follow_up_type, lf.next_action, lf.conversation_notes, lf.status, lf.scheduled_at
            FROM lead_followups lf JOIN leads l ON l.id = lf.lead_id
@@ -231,7 +231,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "deployment_requests": {
       const f = buildScopeFilter(access, "deployment_requests", { assignedCol: "dr.assigned_to", ownCol: "dr.created_by" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT dr.id, dr.request_code, dr.organization_name, dr.city, dr.state, dr.guards_required, dr.supervisors_required, dr.status, dr.start_date
            FROM deployment_requests dr WHERE 1=1${f.clause} ORDER BY dr.created_at DESC LIMIT 100`,
@@ -241,7 +241,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "site_surveys": {
       const f = buildScopeFilter(access, "site_surveys", { assignedCol: "ss.surveyor_id", ownCol: "ss.surveyor_id" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT ss.id, ss.survey_code, ss.status, ss.review_status, ss.scheduled_at, ss.recommended_guards, ss.recommended_supervisors,
                   dr.organization_name, dr.city, u.full_name as surveyor_name
@@ -255,7 +255,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "quotations": {
       const f = buildScopeFilter(access, "quotations", { assignedCol: "q.sales_executive_id", ownCol: "q.created_by" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT q.id, q.quote_code, q.version_number, q.service_title, q.monthly_total, q.amount, q.valid_until, q.status, q.approval_status
            FROM quotations q WHERE 1=1${f.clause} ORDER BY q.created_at DESC LIMIT 100`,
@@ -265,7 +265,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "contracts": {
       const f = buildScopeFilter(access, "contracts", { assignedCol: "ct.sales_executive_id", ownCol: "ct.created_by" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT ct.id, ct.contract_code, ct.contract_title, ct.company_name, ct.start_date, ct.end_date, ct.amount, ct.status
            FROM contracts ct WHERE 1=1${f.clause} ORDER BY ct.created_at DESC LIMIT 100`,
@@ -274,7 +274,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
       break;
     }
     case "recruitment": {
-      rows = db
+      rows = await db
         .prepare(
           `SELECT ja.id, ja.applicant_code, ja.full_name, ja.phone, ja.email, ja.stage, ja.status, jl.title as job_title
            FROM job_applications ja LEFT JOIN job_listings jl ON jl.id = ja.job_id
@@ -285,14 +285,14 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "employees": {
       const f = buildScopeFilter(access, "employees", { branchCol: "e.branch_id", departmentCol: "e.department_id", ownCol: "e.id" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT e.id, e.employee_code, e.full_name, e.designation, e.status, e.training_status, e.verification_status, b.name as branch_name
            FROM employees e LEFT JOIN branches b ON b.id = e.branch_id
            WHERE 1=1${f.clause} ORDER BY e.full_name ASC LIMIT 150`,
         )
         .all(...f.params);
-      auditExtended({
+      await auditExtended({
         actorUserId: access.userId,
         action: "sensitive_employee_directory_viewed",
         entityType: "employees",
@@ -303,7 +303,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "verification": {
       const f = buildScopeFilter(access, "verification", { branchCol: "e.branch_id", ownCol: "ev.employee_id" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT ev.id, ev.employee_id, e.employee_code, e.full_name, ev.verification_type, ev.status, ev.verified_at
            FROM employee_verifications ev JOIN employees e ON e.id = ev.employee_id
@@ -314,7 +314,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "training": {
       const f = buildScopeFilter(access, "training", { branchCol: "e.branch_id", ownCol: "tr.employee_id" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT tr.id, tr.title, tr.status, tr.completed_at, e.employee_code, e.full_name
            FROM training_records tr JOIN employees e ON e.id = tr.employee_id
@@ -325,7 +325,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "leave": {
       const f = buildScopeFilter(access, "leave", { ownCol: "lr.employee_id", branchCol: "e.branch_id" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT lr.id, lr.employee_id, e.employee_code, e.full_name, lt.name as leave_type, lr.start_date, lr.end_date, lr.reason, lr.status
            FROM leave_requests lr
@@ -338,7 +338,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "deployments": {
       const f = buildScopeFilter(access, "deployments", { ownCol: "d.employee_id", branchCol: "s.branch_id" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT d.id, s.name as site_name, e.employee_code, e.full_name, d.designation, d.shift_start, d.shift_end, d.status
            FROM deployments d JOIN client_sites s ON s.id = d.site_id JOIN employees e ON e.id = d.employee_id
@@ -349,7 +349,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "shifts": {
       const f = buildScopeFilter(access, "shifts", { ownCol: "sh.employee_id", branchCol: "s.branch_id" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT sh.id, sh.shift_date, sh.start_time, sh.end_time, sh.status, s.name as site_name, e.full_name as employee_name
            FROM shifts sh JOIN client_sites s ON s.id = sh.site_id LEFT JOIN employees e ON e.id = sh.employee_id
@@ -360,7 +360,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "attendance": {
       const f = buildScopeFilter(access, "attendance", { ownCol: "a.employee_id", branchCol: "s.branch_id" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT a.id, a.type, a.recorded_at, a.validation_status, a.late_minutes, s.name as site_name, e.employee_code, e.full_name
            FROM attendance a JOIN client_sites s ON s.id = a.site_id JOIN employees e ON e.id = a.employee_id
@@ -371,7 +371,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "replacements": {
       const f = buildScopeFilter(access, "replacements", { branchCol: "s.branch_id" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT rr.id, s.name as site_name, rr.reason, rr.status, rr.created_at
            FROM replacement_requests rr JOIN client_sites s ON s.id = rr.site_id
@@ -382,7 +382,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
     }
     case "incidents": {
       const f = buildScopeFilter(access, "incidents", { ownCol: "i.reporter_user_id", assignedCol: "i.assigned_responder", branchCol: "s.branch_id" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT i.id, i.incident_code, s.name as site_name, i.category, i.severity, i.status, i.description, i.created_at
            FROM incidents i JOIN client_sites s ON s.id = i.site_id
@@ -392,12 +392,12 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
       break;
     }
     case "payroll": {
-      rows = db.prepare(`SELECT id, period_month, total_amount, status, created_at FROM payroll_runs ORDER BY created_at DESC LIMIT 50`).all();
+      rows = await db.prepare(`SELECT id, period_month, total_amount, status, created_at FROM payroll_runs ORDER BY created_at DESC LIMIT 50`).all();
       break;
     }
     case "payslips": {
       const f = buildScopeFilter(access, "payslips", { ownCol: "p.employee_id" });
-      rows = db
+      rows = await db
         .prepare(
           `SELECT p.id, pr.period_month, p.gross, p.deductions, p.net, e.employee_code, e.full_name
            FROM payslips p
@@ -409,7 +409,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
       break;
     }
     case "invoices": {
-      rows = db
+      rows = await db
         .prepare(
           `SELECT i.id, i.invoice_code, c.name as client_name, i.amount, i.gst_amount, i.status, i.due_date
            FROM invoices i JOIN clients c ON c.id = i.client_id ORDER BY i.created_at DESC LIMIT 100`,
@@ -418,7 +418,7 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
       break;
     }
     case "payments": {
-      rows = db
+      rows = await db
         .prepare(
           `SELECT p.id, i.invoice_code, p.amount, p.method, p.reference, p.paid_at
            FROM payments p JOIN invoices i ON i.id = p.invoice_id ORDER BY p.paid_at DESC LIMIT 100`,
@@ -427,11 +427,11 @@ employeePortalRoutes.get("/module/:moduleKey", (c) => {
       break;
     }
     case "expenses": {
-      rows = db.prepare(`SELECT id, category, amount, description, expense_date, status FROM expenses ORDER BY created_at DESC LIMIT 100`).all();
+      rows = await db.prepare(`SELECT id, category, amount, description, expense_date, status FROM expenses ORDER BY created_at DESC LIMIT 100`).all();
       break;
     }
     case "reports": {
-      rows = db.prepare(`SELECT id, report_name, format, status, created_at FROM export_history ORDER BY created_at DESC LIMIT 50`).all();
+      rows = await db.prepare(`SELECT id, report_name, format, status, created_at FROM export_history ORDER BY created_at DESC LIMIT 50`).all();
       break;
     }
     default:
@@ -455,12 +455,12 @@ employeePortalRoutes.post("/module/leads", requireEmployeePerm("leads", "create"
 
   const leadId = id("lead_");
   const code = `LD-${Date.now().toString(36).toUpperCase().slice(-5)}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO leads (id, lead_code, organization, name, phone, email, status, assigned_to)
      VALUES (?, ?, ?, ?, ?, ?, 'new', ?)`,
   ).run(leadId, code, body.companyName.trim(), body.contactName.trim(), body.phone?.trim() || "", body.email?.trim() || "lead@example.com", user.id);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "employee_lead_created",
     entityType: "lead",
@@ -482,12 +482,12 @@ employeePortalRoutes.post("/module/leave/:id/:decision", async (c) => {
   }
 
   const nextStatus = decision === "approve" ? "approved" : "rejected";
-  const res = db
+  const res = await db
     .prepare(`UPDATE leave_requests SET status = ?, reviewed_by = ? WHERE id = ?`)
     .run(nextStatus, user.id, leaveId);
   if (res.changes === 0) return c.json({ error: "Leave request not found" }, 404);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: `employee_leave_${decision}d`,
     entityType: "leave_request",
@@ -503,15 +503,15 @@ employeePortalRoutes.patch("/module/site_surveys/:id", requireEmployeePerm("site
   const user = c.get("user");
   const surveyId = c.req.param("id") ?? "";
   const f = buildScopeFilter(access, "site_surveys", { assignedCol: "surveyor_id", ownCol: "surveyor_id" });
-  const survey = db.prepare(`SELECT id FROM site_surveys WHERE id = ?${f.clause}`).get(surveyId, ...f.params);
+  const survey = await db.prepare(`SELECT id FROM site_surveys WHERE id = ?${f.clause}`).get(surveyId, ...f.params);
   if (!survey) return c.json({ error: "Site survey not found or outside your scope" }, 404);
 
   const body = (await c.req.json().catch(() => ({}))) as { status?: string; recommendedGuards?: number; recommendations?: string };
-  db.prepare(
+  await db.prepare(
     `UPDATE site_surveys SET status = COALESCE(?, status), recommended_guards = COALESCE(?, recommended_guards), recommendations = COALESCE(?, recommendations), updated_at = ? WHERE id = ?`,
   ).run(body.status || null, body.recommendedGuards ?? null, body.recommendations || null, nowIso(), surveyId);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "employee_survey_updated",
     entityType: "site_survey",

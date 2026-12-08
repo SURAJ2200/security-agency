@@ -19,7 +19,7 @@ const ADMIN_PREVIEW_ROLES = [
   "finance_manager",
 ];
 
-export function resolveClientContext(c: Context): ClientContext | { error: string; status: 400 | 403 } {
+export async function resolveClientContext(c: Context): Promise<ClientContext | { error: string; status: 400 | 403 }> {
   const user = c.get("user");
   if (!user || user.is_active !== 1) {
     return { error: "Account is inactive", status: 403 };
@@ -32,7 +32,7 @@ export function resolveClientContext(c: Context): ClientContext | { error: strin
     const cid =
       requestedClientId ||
       user.client_id ||
-      (db.prepare(`SELECT id FROM clients ORDER BY created_at ASC LIMIT 1`).get() as { id: string } | undefined)?.id;
+      ((await db.prepare(`SELECT id FROM clients ORDER BY created_at ASC LIMIT 1`).get()) as { id: string } | undefined)?.id;
     if (!cid) return { error: "No client organization found", status: 400 };
     return {
       clientId: cid,
@@ -47,13 +47,13 @@ export function resolveClientContext(c: Context): ClientContext | { error: strin
     return { error: "Forbidden: client access required", status: 403 };
   }
 
-  const memberships = db
+  const memberships = (await db
     .prepare(
       `SELECT client_id, role, delegated_permissions
        FROM client_account_memberships
        WHERE user_id = ? AND status = 'active'`,
     )
-    .all(user.id) as Array<{ client_id: string; role: string; delegated_permissions: string }>;
+    .all(user.id)) as Array<{ client_id: string; role: string; delegated_permissions: string }>;
 
   let activeClientId: string | null = null;
   let activeRole = user.role;
@@ -85,9 +85,9 @@ export function resolveClientContext(c: Context): ClientContext | { error: strin
 
   let allowedSiteIds: string[] | null = null;
   if (activeRole === "client_site_manager") {
-    const scopes = db
+    const scopes = (await db
       .prepare(`SELECT site_id FROM user_site_scopes WHERE user_id = ? AND client_id = ?`)
-      .all(user.id, activeClientId) as Array<{ site_id: string }>;
+      .all(user.id, activeClientId)) as Array<{ site_id: string }>;
     allowedSiteIds = scopes.map((s) => s.site_id);
   }
 
@@ -102,7 +102,7 @@ export function resolveClientContext(c: Context): ClientContext | { error: strin
 
 export function requireClientPerm(permission: ClientPermission) {
   return async (c: Context, next: Next) => {
-    const ctx = resolveClientContext(c);
+    const ctx = await resolveClientContext(c);
     if ("error" in ctx) {
       return c.json({ error: ctx.error }, ctx.status);
     }
@@ -114,10 +114,10 @@ export function requireClientPerm(permission: ClientPermission) {
   };
 }
 
-export function assertSiteAllowed(ctx: ClientContext, siteId: string): boolean {
-  const site = db
+export async function assertSiteAllowed(ctx: ClientContext, siteId: string): Promise<boolean> {
+  const site = (await db
     .prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`)
-    .get(siteId, ctx.clientId) as { id: string } | undefined;
+    .get(siteId, ctx.clientId)) as { id: string } | undefined;
   if (!site) return false;
   if (ctx.allowedSiteIds === null) return true;
   return ctx.allowedSiteIds.includes(siteId);

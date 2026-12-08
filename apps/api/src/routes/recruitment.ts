@@ -20,8 +20,8 @@ const APP_STAGES = [
   "rejected",
 ] as const;
 
-recruitmentRoutes.get("/jobs", requirePermission("recruitment", "view"), (c) => {
-  const jobs = db
+recruitmentRoutes.get("/jobs", requirePermission("recruitment", "view"), async (c) => {
+  const jobs = await db
     .prepare(
       `SELECT j.*, b.name as branch_name,
          (SELECT COUNT(*) FROM job_applications a WHERE a.job_listing_id = j.id) as applicant_count
@@ -51,7 +51,7 @@ recruitmentRoutes.post("/jobs", requirePermission("recruitment", "create"), asyn
   }
   const jobId = id("job_");
   const jobCode = `JOB-${id("").slice(0, 6).toUpperCase()}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO job_listings (
        id, job_code, organization_id, branch_id, title, designation, location, vacancies,
        qualifications, salary_range, description, closing_date, status, published, created_at
@@ -71,7 +71,7 @@ recruitmentRoutes.post("/jobs", requirePermission("recruitment", "create"), asyn
     body.closing_date ?? null,
     nowIso(),
   );
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "job_created",
     entityType: "job_listing",
@@ -84,12 +84,12 @@ recruitmentRoutes.post("/jobs", requirePermission("recruitment", "create"), asyn
 
 recruitmentRoutes.post("/jobs/:id/toggle-publish", requirePermission("recruitment", "publish"), async (c) => {
   const jobId = c.req.param("id");
-  const job = db.prepare(`SELECT published FROM job_listings WHERE id = ?`).get(jobId) as
+  const job = await db.prepare(`SELECT published FROM job_listings WHERE id = ?`).get(jobId) as
     | { published: number }
     | undefined;
   if (!job) return c.json({ error: "Job not found" }, 404);
   const next = job.published === 1 ? 0 : 1;
-  db.prepare(`UPDATE job_listings SET published = ?, status = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE job_listings SET published = ?, status = ? WHERE id = ?`).run(
     next,
     next === 1 ? "open" : "closed",
     jobId,
@@ -97,7 +97,7 @@ recruitmentRoutes.post("/jobs/:id/toggle-publish", requirePermission("recruitmen
   return c.json({ published: next === 1 });
 });
 
-recruitmentRoutes.get("/applications", requirePermission("recruitment", "view"), (c) => {
+recruitmentRoutes.get("/applications", requirePermission("recruitment", "view"), async (c) => {
   const stage = c.req.query("stage");
   let sql = `
     SELECT a.*, j.title as job_title, j.designation as job_designation
@@ -111,7 +111,7 @@ recruitmentRoutes.get("/applications", requirePermission("recruitment", "view"),
     params.push(stage);
   }
   sql += ` ORDER BY a.created_at DESC`;
-  return c.json({ applications: db.prepare(sql).all(...params) });
+  return c.json({ applications: await db.prepare(sql).all(...params) });
 });
 
 recruitmentRoutes.post("/applications", requirePermission("recruitment", "create"), async (c) => {
@@ -130,7 +130,7 @@ recruitmentRoutes.post("/applications", requirePermission("recruitment", "create
   }
   const appId = id("app_");
   const appCode = `APP-${id("").slice(0, 6).toUpperCase()}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO job_applications (
        id, applicant_code, job_listing_id, applicant_name, email, phone, experience_years, qualifications, source, stage, status, notes, created_at
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'applied', 'submitted', ?, ?)`,
@@ -156,8 +156,8 @@ recruitmentRoutes.post("/applications/:id/stage", requirePermission("recruitment
   if (!stage || !APP_STAGES.includes(stage as (typeof APP_STAGES)[number])) {
     return c.json({ error: "Invalid candidate stage" }, 400);
   }
-  db.prepare(`UPDATE job_applications SET stage = ?, status = ? WHERE id = ?`).run(stage, stage, appId);
-  auditExtended({
+  await db.prepare(`UPDATE job_applications SET stage = ?, status = ? WHERE id = ?`).run(stage, stage, appId);
+  await auditExtended({
     actorUserId: c.get("user").id,
     action: "candidate_stage_updated",
     entityType: "job_application",
@@ -167,8 +167,8 @@ recruitmentRoutes.post("/applications/:id/stage", requirePermission("recruitment
   return c.json({ ok: true, stage });
 });
 
-recruitmentRoutes.get("/interviews", requirePermission("recruitment", "view"), (c) => {
-  const rows = db
+recruitmentRoutes.get("/interviews", requirePermission("recruitment", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT i.*, a.applicant_name, a.email, a.phone, j.title as job_title, u.full_name as interviewer_name
        FROM interviews i
@@ -193,12 +193,12 @@ recruitmentRoutes.post("/interviews", requirePermission("recruitment", "create")
     return c.json({ error: "applicationId and scheduledAt are required" }, 400);
   }
   const intId = id("int_");
-  db.transaction(() => {
-    db.prepare(
+  await db.transaction(async () => {
+    await db.prepare(
       `INSERT INTO interviews (id, application_id, interviewer_id, scheduled_at, interview_type, location, result)
        VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
     ).run(intId, body.applicationId, user.id, body.scheduledAt, body.interviewType ?? "in_person", body.location ?? "Branch Office");
-    db.prepare(`UPDATE job_applications SET stage = 'interview_scheduled', status = 'interview_scheduled' WHERE id = ?`).run(
+    await db.prepare(`UPDATE job_applications SET stage = 'interview_scheduled', status = 'interview_scheduled' WHERE id = ?`).run(
       body.applicationId,
     );
   })();
@@ -212,20 +212,20 @@ recruitmentRoutes.post("/interviews/:id/result", requirePermission("recruitment"
     score?: number;
     feedback?: string;
   };
-  const interview = db.prepare(`SELECT application_id FROM interviews WHERE id = ?`).get(intId) as
+  const interview = await db.prepare(`SELECT application_id FROM interviews WHERE id = ?`).get(intId) as
     | { application_id: string }
     | undefined;
   if (!interview) return c.json({ error: "Interview not found" }, 404);
 
-  db.transaction(() => {
-    db.prepare(`UPDATE interviews SET result = ?, score = ?, feedback = ? WHERE id = ?`).run(
+  await db.transaction(async () => {
+    await db.prepare(`UPDATE interviews SET result = ?, score = ?, feedback = ? WHERE id = ?`).run(
       body.result,
       body.score ?? null,
       body.feedback ?? null,
       intId,
     );
     const nextStage = body.result === "passed" ? "selected" : "rejected";
-    db.prepare(`UPDATE job_applications SET stage = ?, status = ? WHERE id = ?`).run(
+    await db.prepare(`UPDATE job_applications SET stage = ?, status = ? WHERE id = ?`).run(
       nextStage,
       nextStage,
       interview.application_id,
@@ -237,7 +237,7 @@ recruitmentRoutes.post("/interviews/:id/result", requirePermission("recruitment"
 recruitmentRoutes.post("/applications/:id/convert-to-employee", requirePermission("employees", "create"), async (c) => {
   const user = c.get("user");
   const appId = c.req.param("id");
-  const appRow = db
+  const appRow = await db
     .prepare(
       `SELECT a.*, j.designation, j.branch_id
        FROM job_applications a
@@ -265,8 +265,8 @@ recruitmentRoutes.post("/applications/:id/convert-to-employee", requirePermissio
   const empCode = `SC-${id("").slice(0, 6).toUpperCase()}`;
   const branchId = appRow.branch_id || user.branch_id;
 
-  db.transaction(() => {
-    db.prepare(
+  await db.transaction(async () => {
+    await db.prepare(
       `INSERT INTO employees (
          id, organization_id, branch_id, employee_code, full_name, designation, phone, email,
          status, training_status, verification_status, hire_date, source_application_id
@@ -283,12 +283,12 @@ recruitmentRoutes.post("/applications/:id/convert-to-employee", requirePermissio
       new Date().toISOString().slice(0, 10),
       appRow.id,
     );
-    db.prepare(
+    await db.prepare(
       `UPDATE job_applications SET stage = 'hired', status = 'hired', converted_employee_id = ? WHERE id = ?`,
     ).run(empId, appId);
   })();
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "candidate_converted_to_employee",
     entityType: "employee",

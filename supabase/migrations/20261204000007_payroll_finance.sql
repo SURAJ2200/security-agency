@@ -1,4 +1,4 @@
--- Stage 7: Payroll & Finance Management
+-- Payroll & Finance Management
 
 CREATE TABLE IF NOT EXISTS salary_structures (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

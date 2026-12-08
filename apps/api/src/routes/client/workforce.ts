@@ -4,14 +4,14 @@ import { db, id } from "../../db/index.js";
 import { assertSiteAllowed, requireClientPerm, siteFilterSql } from "../../middleware/client-scope.js";
 import { auditExtended } from "../../services/audit.js";
 
-export const clientStage3Routes = new Hono();
+export const clientWorkforceRoutes = new Hono();
 
 // ─── Module 07: Deployments & Change Requests ────────────────────────────────
 
-clientStage3Routes.get("/deployments", requireClientPerm("client.deployments.read"), (c) => {
+clientWorkforceRoutes.get("/deployments", requireClientPerm("client.deployments.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const siteId = c.req.query("siteId");
-  if (siteId && !assertSiteAllowed(ctx, siteId)) {
+  if (siteId && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
 
@@ -20,7 +20,7 @@ clientStage3Routes.get("/deployments", requireClientPerm("client.deployments.rea
   const params: any[] = [ctx.clientId, ...filter.params];
   if (siteId) params.push(siteId);
 
-  const deployments = db
+  const deployments = await db
     .prepare(
       `SELECT d.id, d.contract_id, d.client_id, d.site_id, s.name as site_name,
               d.employee_id, e.employee_code, e.full_name, e.designation as employee_designation,
@@ -37,7 +37,7 @@ clientStage3Routes.get("/deployments", requireClientPerm("client.deployments.rea
     .all(...params);
 
   const crFilter = siteFilterSql(ctx, "dcr.site_id");
-  const changeRequests = db
+  const changeRequests = await db
     .prepare(
       `SELECT dcr.*, s.name as site_name
        FROM deployment_change_requests dcr
@@ -57,25 +57,25 @@ const deploymentChangeSchema = z.object({
   description: z.string().min(4).max(1000),
 });
 
-clientStage3Routes.post("/deployments/change-requests", requireClientPerm("client.requests.create"), async (c) => {
+clientWorkforceRoutes.post("/deployments/change-requests", requireClientPerm("client.requests.create"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = deploymentChangeSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  if (!assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
-  const site = db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
+  if (!await assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
+  const site = await db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
   if (!site) return c.json({ error: "Site not found" }, 404);
 
   const crId = id("dcr_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO deployment_change_requests (
        id, client_id, site_id, requested_by, change_type, description, requested_guards, status
      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
   ).run(crId, ctx.clientId, d.siteId, actor.id, d.changeType, d.description.trim(), d.requestedGuards ?? null);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_deployment_change_requested",
     entityType: "deployment_change_request",
@@ -88,10 +88,10 @@ clientStage3Routes.post("/deployments/change-requests", requireClientPerm("clien
 
 // ─── Module 08: Security Workforce (Client-Safe Profiles & Feedback) ──────────
 
-clientStage3Routes.get("/workforce", requireClientPerm("client.workforce.read"), (c) => {
+clientWorkforceRoutes.get("/workforce", requireClientPerm("client.workforce.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const siteId = c.req.query("siteId");
-  if (siteId && !assertSiteAllowed(ctx, siteId)) {
+  if (siteId && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
 
@@ -101,7 +101,7 @@ clientStage3Routes.get("/workforce", requireClientPerm("client.workforce.read"),
   if (siteId) params.push(siteId);
 
   // Strictly client-safe columns: NO Aadhaar, PAN, bank, private address, salary, or payslips
-  const workforce = db
+  const workforce = await db
     .prepare(
       `SELECT e.id, e.employee_code, e.full_name, e.designation, e.gender, e.photo_url,
               e.training_status, e.verification_status, e.hire_date,
@@ -120,10 +120,10 @@ clientStage3Routes.get("/workforce", requireClientPerm("client.workforce.read"),
   return c.json({ workforce });
 });
 
-clientStage3Routes.get("/supervisors", requireClientPerm("client.workforce.read"), (c) => {
+clientWorkforceRoutes.get("/supervisors", requireClientPerm("client.workforce.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const filter = siteFilterSql(ctx, "d.site_id");
-  const supervisors = db
+  const supervisors = await db
     .prepare(
       `SELECT DISTINCT sup.id, sup.employee_code, sup.full_name, sup.designation, sup.phone, sup.photo_url,
               s.id as site_id, s.name as site_name
@@ -138,12 +138,12 @@ clientStage3Routes.get("/supervisors", requireClientPerm("client.workforce.read"
   return c.json({ supervisors });
 });
 
-clientStage3Routes.get("/workforce/:employeeId", requireClientPerm("client.workforce.read"), (c) => {
+clientWorkforceRoutes.get("/workforce/:employeeId", requireClientPerm("client.workforce.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const employeeId = c.req.param("employeeId") ?? "";
   const filter = siteFilterSql(ctx, "d.site_id");
 
-  const deployment = db
+  const deployment = await db
     .prepare(
       `SELECT d.id as deployment_id, d.site_id, s.name as site_name, d.designation as role_on_site,
               d.shift_start, d.shift_end, d.start_date, d.status as deployment_status,
@@ -160,7 +160,7 @@ clientStage3Routes.get("/workforce/:employeeId", requireClientPerm("client.workf
 
   if (!deployment) return c.json({ error: "Personnel not found for your sites" }, 404);
 
-  const trainings = db
+  const trainings = await db
     .prepare(
       `SELECT id, title as course_name, completed_at, status, certificate_url
        FROM training_records
@@ -169,7 +169,7 @@ clientStage3Routes.get("/workforce/:employeeId", requireClientPerm("client.workf
     )
     .all(employeeId);
 
-  const feedback = db
+  const feedback = await db
     .prepare(
       `SELECT f.id, f.rating, f.comments, f.created_at, u.full_name as submitted_by_name
        FROM client_workforce_feedback f
@@ -188,7 +188,7 @@ const workforceFeedbackSchema = z.object({
   comments: z.string().min(3).max(1000),
 });
 
-clientStage3Routes.post("/workforce/:employeeId/feedback", requireClientPerm("client.workforce.read"), async (c) => {
+clientWorkforceRoutes.post("/workforce/:employeeId/feedback", requireClientPerm("client.workforce.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const employeeId = c.req.param("employeeId") ?? "";
@@ -196,7 +196,7 @@ clientStage3Routes.post("/workforce/:employeeId/feedback", requireClientPerm("cl
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
 
   const filter = siteFilterSql(ctx, "d.site_id");
-  const dep = db
+  const dep = await db
     .prepare(
       `SELECT d.id, d.site_id FROM deployments d WHERE d.client_id = ? AND d.employee_id = ?${filter.clause} LIMIT 1`,
     )
@@ -204,7 +204,7 @@ clientStage3Routes.post("/workforce/:employeeId/feedback", requireClientPerm("cl
   if (!dep) return c.json({ error: "Personnel not assigned to your sites" }, 404);
 
   const fid = id("cwf_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO client_workforce_feedback (id, client_id, site_id, employee_id, deployment_id, rating, comments, submitted_by)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(fid, ctx.clientId, parsed.data.siteId || dep.site_id, employeeId, dep.id, parsed.data.rating, parsed.data.comments.trim(), actor.id);
@@ -214,11 +214,11 @@ clientStage3Routes.post("/workforce/:employeeId/feedback", requireClientPerm("cl
 
 // ─── Module 09: Duty Roster ──────────────────────────────────────────────────
 
-clientStage3Routes.get("/rosters", requireClientPerm("client.rosters.read"), (c) => {
+clientWorkforceRoutes.get("/rosters", requireClientPerm("client.rosters.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const siteId = c.req.query("siteId");
   const date = c.req.query("date");
-  if (siteId && !assertSiteAllowed(ctx, siteId)) {
+  if (siteId && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
 
@@ -235,7 +235,7 @@ clientStage3Routes.get("/rosters", requireClientPerm("client.rosters.read"), (c)
   }
   const extraSql = extraClauses.length ? " AND " + extraClauses.join(" AND ") : "";
 
-  const shifts = db
+  const shifts = await db
     .prepare(
       `SELECT sh.id, sh.deployment_id, sh.site_id, s.name as site_name,
               sh.employee_id, e.employee_code, e.full_name, e.designation,
@@ -249,7 +249,7 @@ clientStage3Routes.get("/rosters", requireClientPerm("client.rosters.read"), (c)
     )
     .all(...params);
 
-  const shiftChangeRequests = db
+  const shiftChangeRequests = await db
     .prepare(
       `SELECT scr.*, sh.shift_date, sh.start_time, sh.end_time, s.name as site_name
        FROM shift_change_requests scr
@@ -269,27 +269,27 @@ const shiftChangeSchema = z.object({
   reason: z.string().min(4).max(500),
 });
 
-clientStage3Routes.post("/rosters/:shiftId/change-request", requireClientPerm("client.requests.create"), async (c) => {
+clientWorkforceRoutes.post("/rosters/:shiftId/change-request", requireClientPerm("client.requests.create"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const shiftId = c.req.param("shiftId") ?? "";
   const parsed = shiftChangeSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
 
-  const shift = db
+  const shift = await db
     .prepare(
       `SELECT sh.id, sh.site_id FROM shifts sh JOIN client_sites s ON s.id = sh.site_id WHERE sh.id = ? AND s.client_id = ?`,
     )
     .get(shiftId, ctx.clientId) as { id: string; site_id: string } | undefined;
   if (!shift) return c.json({ error: "Shift not found" }, 404);
-  if (!assertSiteAllowed(ctx, shift.site_id)) return c.json({ error: "Forbidden for this site" }, 403);
+  if (!await assertSiteAllowed(ctx, shift.site_id)) return c.json({ error: "Forbidden for this site" }, 403);
 
   const scrId = id("scr_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO shift_change_requests (id, shift_id, change_type, reason, status) VALUES (?, ?, ?, ?, 'pending')`,
   ).run(scrId, shiftId, parsed.data.changeType, parsed.data.reason.trim());
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_shift_change_requested",
     entityType: "shift_change_request",

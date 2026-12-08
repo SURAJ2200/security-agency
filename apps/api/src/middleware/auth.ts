@@ -30,27 +30,27 @@ export function getBearer(c: Context): string | null {
   return header.slice(7);
 }
 
-export function loadUserByToken(token: string): AppUser | null {
-  const row = db
+export async function loadUserByToken(token: string): Promise<AppUser | null> {
+  const row = (await db
     .prepare(
       `SELECT u.* FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > datetime('now') AND u.is_active = 1`,
     )
-    .get(hashToken(token)) as DbUser | undefined;
+    .get(hashToken(token))) as DbUser | undefined;
   if (!row) return null;
   const { password_hash: _, ...user } = row;
   return user;
 }
 
-export function getRoleRecord(roleCode: string): {
+export async function getRoleRecord(roleCode: string): Promise<{
   code: string;
   scope: string;
   permissions: ModulePermissionMap;
-} {
-  const row = db
+}> {
+  const row = (await db
     .prepare(`SELECT code, scope, permissions_json FROM roles WHERE code = ?`)
-    .get(roleCode) as { code: string; scope: string; permissions_json: string } | undefined;
+    .get(roleCode)) as { code: string; scope: string; permissions_json: string } | undefined;
   if (row) {
     try {
       return {
@@ -72,9 +72,9 @@ export function getRoleRecord(roleCode: string): {
 export async function requireAuth(c: Context, next: Next) {
   const token = getBearer(c);
   if (!token) return c.json({ error: "Unauthorized" }, 401);
-  const user = loadUserByToken(token);
+  const user = await loadUserByToken(token);
   if (!user) return c.json({ error: "Unauthorized" }, 401);
-  const access = computeEffectiveAccess(user.id);
+  const access = await computeEffectiveAccess(user.id);
   if (!access) return c.json({ error: "Unauthorized" }, 401);
   c.set("user", user);
   c.set("access", access);
@@ -95,7 +95,7 @@ export function requirePermission(module: AdminModule, action: PermissionAction 
   return async (c: Context, next: Next) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "Unauthorized" }, 401);
-    const access = c.get("access") ?? computeEffectiveAccess(user.id);
+    const access = c.get("access") ?? (await computeEffectiveAccess(user.id));
     if (!access) return c.json({ error: "Unauthorized" }, 401);
     if (access.isSuperAdmin) {
       await next();
@@ -115,7 +115,7 @@ export function requireEmployeePerm(moduleKey: EmployeeModuleKey, action: RbacAc
   return async (c: Context, next: Next) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "Unauthorized" }, 401);
-    const access = c.get("access") ?? computeEffectiveAccess(user.id);
+    const access = c.get("access") ?? (await computeEffectiveAccess(user.id));
     if (!access) return c.json({ error: "Unauthorized" }, 401);
     if (!hasEmployeePerm(access, moduleKey, action)) {
       return c.json(
@@ -131,14 +131,14 @@ export function requireAdmin(c: Context, next: Next) {
   return requireRoles(...ADMIN_ROLES)(c, next);
 }
 
-export function isOrgWideUser(user: AppUser): boolean {
+export async function isOrgWideUser(user: AppUser): Promise<boolean> {
   if (user.role === "super_admin") return true;
-  const roleRec = getRoleRecord(user.role);
+  const roleRec = await getRoleRecord(user.role);
   return roleRec.scope === "organization";
 }
 
-export function assertBranchAccess(user: AppUser, targetBranchId: string | null | undefined): boolean {
+export async function assertBranchAccess(user: AppUser, targetBranchId: string | null | undefined): Promise<boolean> {
   if (!targetBranchId) return true;
-  if (isOrgWideUser(user)) return true;
+  if (await isOrgWideUser(user)) return true;
   return user.branch_id === targetBranchId;
 }

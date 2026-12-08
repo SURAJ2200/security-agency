@@ -3,21 +3,21 @@ import { z } from "zod";
 import { db, id } from "../../db/index.js";
 import { assertSiteAllowed, requireClientPerm, resolveClientContext, siteFilterSql } from "../../middleware/client-scope.js";
 
-export const clientStage8Routes = new Hono();
+export const clientDashboardReportRoutes = new Hono();
 
 // ─── Module 01: Client Dashboard & Live Operations ───────────────────────────
 
-clientStage8Routes.get("/dashboard", (c) => {
-  const ctx = resolveClientContext(c);
+clientDashboardReportRoutes.get("/dashboard", async (c) => {
+  const ctx = await resolveClientContext(c);
   if ("error" in ctx) return c.json({ error: ctx.error }, ctx.status);
 
   const siteId = c.req.query("siteId");
-  if (siteId && siteId !== "all" && !assertSiteAllowed(ctx, siteId)) {
+  if (siteId && siteId !== "all" && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
   const effectiveSiteId = siteId && siteId !== "all" ? siteId : undefined;
 
-  const demoClient = db.prepare(
+  const demoClient = await db.prepare(
     `SELECT 1 FROM clients WHERE id = ? AND (name LIKE '%Demo%' OR COALESCE(gstin, '') LIKE '%DEMO%') LIMIT 1`,
   ).get(ctx.clientId) as { 1: number } | undefined;
 
@@ -53,30 +53,30 @@ clientStage8Routes.get("/dashboard", (c) => {
   const rrExtra = effectiveSiteId ? " AND rr.site_id = ?" : "";
 
   const activeSites = (
-    db
+    await db
       .prepare(`SELECT COUNT(*) as c FROM client_sites WHERE client_id = ? AND status = 'active'${sFilter.clause}${sExtra}`)
       .get(ctx.clientId, ...sFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
   ).c;
 
   const assigned = (
-    db
+    await db
       .prepare(`SELECT COUNT(*) as c FROM deployments d WHERE d.client_id = ? AND d.status = 'active'${dFilter.clause}${dExtra}`)
       .get(ctx.clientId, ...dFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
   ).c;
 
   const today = new Date().toISOString().slice(0, 10);
   const present = (
-    db
+    await db
       .prepare(
         `SELECT COUNT(DISTINCT a.employee_id) as c FROM attendance a
          JOIN client_sites s ON s.id = a.site_id
-         WHERE s.client_id = ? AND date(a.recorded_at) = ? AND a.type = 'check_in' AND a.validation_status = 'validated'${aFilter.clause}${aExtra}`,
+         WHERE s.client_id = ? AND substr(a.recorded_at, 1, 10) = ? AND a.type = 'check_in' AND a.validation_status = 'validated'${aFilter.clause}${aExtra}`,
       )
       .get(ctx.clientId, today, ...aFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
   ).c;
 
   const openIncidents = (
-    db
+    await db
       .prepare(
         `SELECT COUNT(*) as c FROM incidents i
          JOIN client_sites s ON s.id = i.site_id
@@ -86,7 +86,7 @@ clientStage8Routes.get("/dashboard", (c) => {
   ).c;
 
   const pendingReplacements = (
-    db
+    await db
       .prepare(
         `SELECT COUNT(*) as c FROM replacement_requests rr
          JOIN client_sites s ON s.id = rr.site_id
@@ -98,7 +98,7 @@ clientStage8Routes.get("/dashboard", (c) => {
   const pendingQuotations =
     ctx.role === "client_org_admin" || ctx.isAdminPreview
       ? (
-          db
+          await db
             .prepare(
               `SELECT COUNT(*) as c FROM quotations q
                JOIN deployment_requests dr ON dr.id = q.deployment_request_id
@@ -111,7 +111,7 @@ clientStage8Routes.get("/dashboard", (c) => {
   let outstandingAmount = 0;
   let unpaidInvoicesCount = 0;
   if (ctx.role === "client_org_admin" || ctx.isAdminPreview) {
-    const invs = db
+    const invs = await db
       .prepare(
         `SELECT i.id, i.amount, i.gst_amount, i.status,
                 COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_id = i.id), 0) as paid
@@ -127,18 +127,18 @@ clientStage8Routes.get("/dashboard", (c) => {
     }
   }
 
-  const attendanceTrend = db
+  const attendanceTrend = await db
     .prepare(
-      `SELECT date(a.recorded_at) as day, COUNT(DISTINCT a.employee_id) as present
+      `SELECT substr(a.recorded_at, 1, 10) as day, COUNT(DISTINCT a.employee_id) as present
        FROM attendance a
        JOIN client_sites s ON s.id = a.site_id
-       WHERE s.client_id = ? AND a.type = 'check_in' AND date(a.recorded_at) >= date('now', '-6 days')${aFilter.clause}${aExtra}
-       GROUP BY date(a.recorded_at)
+       WHERE s.client_id = ? AND a.type = 'check_in' AND substr(a.recorded_at, 1, 10) >= date('now', '-6 days')${aFilter.clause}${aExtra}
+       GROUP BY substr(a.recorded_at, 1, 10)
        ORDER BY day ASC`,
     )
     .all(ctx.clientId, ...aFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
 
-  const recentIncidents = db
+  const recentIncidents = await db
     .prepare(
       `SELECT i.id, i.incident_code, i.category, i.severity, i.status, i.created_at, s.name as site_name
        FROM incidents i
@@ -167,10 +167,10 @@ clientStage8Routes.get("/dashboard", (c) => {
   });
 });
 
-clientStage8Routes.get("/dashboard/live", requireClientPerm("client.operations.read"), (c) => {
+clientDashboardReportRoutes.get("/dashboard/live", requireClientPerm("client.operations.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const siteId = c.req.query("siteId");
-  if (siteId && siteId !== "all" && !assertSiteAllowed(ctx, siteId)) {
+  if (siteId && siteId !== "all" && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
   const effectiveSiteId = siteId && siteId !== "all" ? siteId : undefined;
@@ -180,7 +180,7 @@ clientStage8Routes.get("/dashboard/live", requireClientPerm("client.operations.r
   const plFilter = siteFilterSql(ctx, "pc.site_id");
   const iFilter = siteFilterSql(ctx, "i.site_id");
 
-  const activeShifts = db
+  const activeShifts = await db
     .prepare(
       `SELECT sh.id, sh.shift_date, sh.start_time, sh.end_time, sh.status, sh.uncovered,
               s.name as site_name, e.full_name as employee_name, e.employee_code
@@ -192,7 +192,7 @@ clientStage8Routes.get("/dashboard/live", requireClientPerm("client.operations.r
     )
     .all(ctx.clientId, today, ...shFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
 
-  const recentPatrols = db
+  const recentPatrols = await db
     .prepare(
       `SELECT pl.id, pl.scanned_at, pc.name as checkpoint_name, s.name as site_name, e.full_name as employee_name
        FROM patrol_logs pl
@@ -205,7 +205,7 @@ clientStage8Routes.get("/dashboard/live", requireClientPerm("client.operations.r
     )
     .all(ctx.clientId, ...plFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
 
-  const activeIncidents = db
+  const activeIncidents = await db
     .prepare(
       `SELECT i.id, i.incident_code, i.category, i.severity, i.status, i.is_emergency, i.created_at, s.name as site_name
        FROM incidents i
@@ -220,11 +220,11 @@ clientStage8Routes.get("/dashboard/live", requireClientPerm("client.operations.r
 
 // ─── Module 18: Reports & Analytics ──────────────────────────────────────────
 
-clientStage8Routes.get("/reports", requireClientPerm("client.reports.export"), (c) => {
+clientDashboardReportRoutes.get("/reports", requireClientPerm("client.reports.export"), async (c) => {
   const ctx = c.get("clientCtx");
   const type = c.req.query("type") || "attendance";
   const siteId = c.req.query("siteId");
-  if (siteId && siteId !== "all" && !assertSiteAllowed(ctx, siteId)) {
+  if (siteId && siteId !== "all" && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
   const effectiveSiteId = siteId && siteId !== "all" ? siteId : undefined;
@@ -232,9 +232,9 @@ clientStage8Routes.get("/reports", requireClientPerm("client.reports.export"), (
   let rows: any[] = [];
   if (type === "attendance") {
     const f = siteFilterSql(ctx, "a.site_id");
-    rows = db
+    rows = await db
       .prepare(
-        `SELECT date(a.recorded_at) as date, s.name as site_name, e.employee_code, e.full_name, a.type, a.validation_status, a.late_minutes
+        `SELECT substr(a.recorded_at, 1, 10) as date, s.name as site_name, e.employee_code, e.full_name, a.type, a.validation_status, a.late_minutes
          FROM attendance a
          JOIN client_sites s ON s.id = a.site_id
          JOIN employees e ON e.id = a.employee_id
@@ -244,7 +244,7 @@ clientStage8Routes.get("/reports", requireClientPerm("client.reports.export"), (
       .all(ctx.clientId, ...f.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
   } else if (type === "workforce") {
     const f = siteFilterSql(ctx, "d.site_id");
-    rows = db
+    rows = await db
       .prepare(
         `SELECT e.employee_code, e.full_name, e.designation, e.training_status, e.verification_status, s.name as site_name, d.shift_start, d.shift_end
          FROM deployments d
@@ -255,7 +255,7 @@ clientStage8Routes.get("/reports", requireClientPerm("client.reports.export"), (
       .all(ctx.clientId, ...f.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
   } else if (type === "operations") {
     const f = siteFilterSql(ctx, "i.site_id");
-    rows = db
+    rows = await db
       .prepare(
         `SELECT i.incident_code, s.name as site_name, i.category, i.severity, i.status, i.created_at
          FROM incidents i
@@ -268,7 +268,7 @@ clientStage8Routes.get("/reports", requireClientPerm("client.reports.export"), (
     if (ctx.role !== "client_org_admin" && !ctx.isAdminPreview) {
       return c.json({ error: "Financial reports require Client Org Admin permission" }, 403);
     }
-    rows = db
+    rows = await db
       .prepare(
         `SELECT invoice_code, period_month, amount, gst_amount, status, due_date
          FROM invoices WHERE client_id = ? AND status != 'draft' ORDER BY created_at DESC`,
@@ -276,7 +276,7 @@ clientStage8Routes.get("/reports", requireClientPerm("client.reports.export"), (
       .all(ctx.clientId);
   }
 
-  const exportHistory = db
+  const exportHistory = await db
     .prepare(
       `SELECT id, report_name, format, status, created_at
        FROM export_history
@@ -295,14 +295,14 @@ const exportSchema = z.object({
   filters: z.record(z.any()).optional(),
 });
 
-clientStage8Routes.post("/reports/export", requireClientPerm("client.reports.export"), async (c) => {
+clientDashboardReportRoutes.post("/reports/export", requireClientPerm("client.reports.export"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = exportSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
 
   const expId = id("exp_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO export_history (id, report_name, requested_by, format, status, client_id, filters_json)
      VALUES (?, ?, ?, ?, 'completed', ?, ?)`,
   ).run(expId, parsed.data.reportName, actor.id, parsed.data.format, ctx.clientId, JSON.stringify(parsed.data.filters || {}));
@@ -312,8 +312,8 @@ clientStage8Routes.post("/reports/export", requireClientPerm("client.reports.exp
 
 // ─── Global Client Search ────────────────────────────────────────────────────
 
-clientStage8Routes.get("/search", (c) => {
-  const ctx = resolveClientContext(c);
+clientDashboardReportRoutes.get("/search", async (c) => {
+  const ctx = await resolveClientContext(c);
   if ("error" in ctx) return c.json({ error: ctx.error }, ctx.status);
   const q = (c.req.query("q") || "").trim();
   if (q.length < 2) return c.json({ results: [] });
@@ -321,14 +321,14 @@ clientStage8Routes.get("/search", (c) => {
   const like = `%${q}%`;
   const sFilter = siteFilterSql(ctx, "id");
   const sites = (
-    db
+    await db
       .prepare(`SELECT id, name as title, city as subtitle FROM client_sites WHERE client_id = ? AND name LIKE ?${sFilter.clause} LIMIT 5`)
       .all(ctx.clientId, like, ...sFilter.params) as any[]
   ).map((r) => ({ ...r, type: "site", href: `/app/client/sites/${r.id}` }));
 
   const dFilter = siteFilterSql(ctx, "d.site_id");
   const personnel = (
-    db
+    await db
       .prepare(
         `SELECT DISTINCT e.id, e.full_name as title, e.employee_code as subtitle
          FROM deployments d

@@ -12,3 +12,4 @@ apps/api/data/*.db
 apps/api/data/*.db-*
 *.log
 .turbo
+.vercel

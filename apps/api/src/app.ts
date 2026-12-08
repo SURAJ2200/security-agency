@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
+import { initSchema, pool } from "./db/index.js";
 import { seedIfEmpty } from "./db/seed.js";
 import { seedStage1Foundation } from "./db/seed-foundation.js";
 import { rateLimit } from "./middleware/rate-limit.js";
@@ -36,9 +37,31 @@ import { reportRoutes } from "./routes/reports.js";
 import { supervisorRoutes } from "./routes/supervisor.js";
 import { uploadRoutes } from "./routes/uploads.js";
 
-const seedResult = seedIfEmpty();
-seedStage1Foundation();
-ensureDefaultRbacRoles();
+let initPromise: Promise<void> | null = null;
+
+async function ensureAppInitialized(): Promise<void> {
+  if (!initPromise) {
+    initPromise = (async () => {
+      await initSchema();
+      await seedIfEmpty();
+      await seedStage1Foundation();
+      await ensureDefaultRbacRoles();
+    })().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
+const allowedOrigins = new Set(
+  [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    process.env.WEB_ORIGIN,
+    process.env.FRONTEND_URL,
+  ].filter((v): v is string => Boolean(v)),
+);
 
 export const app = new Hono().basePath("/api");
 
@@ -46,25 +69,33 @@ app.use("*", logger());
 app.use(
   "*",
   cors({
-    origin: [
-      "http://localhost:5173",
-      "http://127.0.0.1:5173",
-      process.env.WEB_ORIGIN || "http://localhost:5173",
-    ],
-    allowHeaders: ["Content-Type", "Authorization"],
+    origin: (origin) => {
+      if (!origin) return "*";
+      if (allowedOrigins.has(origin) || origin.endsWith(".vercel.app")) {
+        return origin;
+      }
+      return allowedOrigins.values().next().value ?? "http://localhost:5173";
+    },
+    allowHeaders: ["Content-Type", "Authorization", "x-client-id"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   }),
 );
+app.use("*", async (_c, next) => {
+  await ensureAppInitialized();
+  await next();
+});
 app.use("*", rateLimit({ limit: 300, windowMs: 60_000 }));
 app.use("*", requireAuthByDefault);
 
-app.get("/health", (c) =>
-  c.json({
+app.get("/health", async (c) => {
+  await pool.query("SELECT 1");
+  return c.json({
     ok: true,
     service: "sentricore-api",
+    database: "postgresql",
     time: new Date().toISOString(),
-  }),
-);
+  });
+});
 
 app.route("/auth", authRoutes);
 app.route("/cms", cmsRoutes);

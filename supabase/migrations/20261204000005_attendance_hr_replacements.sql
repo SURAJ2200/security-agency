@@ -1,4 +1,4 @@
--- Stage 5: Attendance, HR & Replacements
+-- Attendance, HR & Replacements
 
 ALTER TABLE attendance
   ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'employee_gps_qr',

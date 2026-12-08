@@ -1,12 +1,12 @@
 import { BRAND, SERVICE_SLUGS } from "@sentricore/shared";
-import { db, hashPassword, id, nowIso } from "./index.js";
+import { db, hashPassword, id, initSchema, nowIso, pool } from "./index.js";
 
-export function seedIfEmpty() {
+export async function seedIfEmpty() {
   if (process.env.SENTRICORE_ALLOW_DEMO_SEED !== "1") {
     return { seeded: false, demoDisabled: true };
   }
 
-  const count = db.prepare("SELECT COUNT(*) as c FROM users").get() as { c: number };
+  const count = (await db.prepare("SELECT COUNT(*) as c FROM users").get()) as { c: number };
   if (count.c > 0) return { seeded: false };
 
   const orgId = id("org_");
@@ -16,11 +16,11 @@ export function seedIfEmpty() {
   const leaveCasual = id("lt_");
   const leaveSick = id("lt_");
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO organizations (id, name, type) VALUES (?, ?, 'agency')`,
   ).run(orgId, BRAND.name);
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO branches (id, organization_id, name, city, state) VALUES (?, ?, ?, ?, ?)`,
   ).run(branchId, orgId, "Demo HQ — Delhi NCR", "Noida", "Uttar Pradesh");
 
@@ -69,22 +69,27 @@ export function seedIfEmpty() {
     },
   ];
 
-  const insertUser = db.prepare(`
+  const insertUserSql = `
     INSERT INTO users (id, email, password_hash, full_name, phone, role, organization_id, branch_id, client_id, employee_id)
-    VALUES (@id, @email, @password_hash, @full_name, @phone, @role, @organization_id, @branch_id, @client_id, @employee_id)
-  `);
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `;
 
   for (const u of users) {
-    insertUser.run({
-      ...u,
-      password_hash: password,
-      phone: "+91-9000000001",
-      organization_id: orgId,
-      branch_id: branchId,
-    });
+    await db.prepare(insertUserSql).run(
+      u.id,
+      u.email,
+      password,
+      u.full_name,
+      "+91-9000000001",
+      u.role,
+      orgId,
+      branchId,
+      u.client_id,
+      u.employee_id,
+    );
   }
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO clients (id, organization_id, name, industry, gstin, status)
      VALUES (?, ?, ?, ?, ?, 'active')`,
   ).run(
@@ -95,7 +100,7 @@ export function seedIfEmpty() {
     "29DEMOGST1234Z5",
   );
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO client_contacts (id, client_id, name, email, phone, title, is_primary)
      VALUES (?, ?, ?, ?, ?, ?, 1)`,
   ).run(
@@ -107,7 +112,7 @@ export function seedIfEmpty() {
     "Facilities Head",
   );
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO client_sites (id, client_id, name, address, city, state, pincode, latitude, longitude, geofence_radius_m, qr_token)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
@@ -130,7 +135,7 @@ export function seedIfEmpty() {
   const supervisorUserId = id("usr_");
   const clientUserId = id("usr_");
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO employees (id, organization_id, branch_id, user_id, employee_code, full_name, designation, gender, phone, status, training_status, verification_status, hire_date)
      VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 'active', 'completed', 'verified', ?)`,
   ).run(
@@ -145,7 +150,7 @@ export function seedIfEmpty() {
     "2024-01-15",
   );
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO employees (id, organization_id, branch_id, user_id, employee_code, full_name, designation, gender, phone, status, training_status, verification_status, hire_date)
      VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 'active', 'completed', 'verified', ?)`,
   ).run(
@@ -160,72 +165,72 @@ export function seedIfEmpty() {
     "2023-06-01",
   );
 
-  insertUser.run({
-    id: clientUserId,
-    email: "client@demo.sentricore.local",
-    password_hash: password,
-    full_name: "Kavita Sharma",
-    phone: "+91-9000000010",
-    role: "client_org_admin",
-    organization_id: orgId,
-    branch_id: null,
-    client_id: clientId,
-    employee_id: null,
-  });
+  await db.prepare(insertUserSql).run(
+    clientUserId,
+    "client@demo.sentricore.local",
+    password,
+    "Kavita Sharma",
+    "+91-9000000010",
+    "client_org_admin",
+    orgId,
+    null,
+    clientId,
+    null,
+  );
 
-  insertUser.run({
-    id: supervisorUserId,
-    email: "supervisor@demo.sentricore.local",
-    password_hash: password,
-    full_name: "Anita Joshi",
-    phone: "+91-9000000021",
-    role: "field_supervisor",
-    organization_id: orgId,
-    branch_id: branchId,
-    client_id: null,
-    employee_id: supervisorEmpId,
-  });
+  await db.prepare(insertUserSql).run(
+    supervisorUserId,
+    "supervisor@demo.sentricore.local",
+    password,
+    "Anita Joshi",
+    "+91-9000000021",
+    "field_supervisor",
+    orgId,
+    branchId,
+    null,
+    supervisorEmpId,
+  );
 
-  insertUser.run({
-    id: guardUserId,
-    email: "guard@demo.sentricore.local",
-    password_hash: password,
-    full_name: "Suresh Yadav",
-    phone: "+91-9000000020",
-    role: "security_guard",
-    organization_id: orgId,
-    branch_id: branchId,
-    client_id: null,
-    employee_id: guardEmpId,
-  });
+  await db.prepare(insertUserSql).run(
+    guardUserId,
+    "guard@demo.sentricore.local",
+    password,
+    "Suresh Yadav",
+    "+91-9000000020",
+    "security_guard",
+    orgId,
+    branchId,
+    null,
+    guardEmpId,
+  );
 
-  db.prepare(`UPDATE employees SET user_id = ? WHERE id = ?`).run(guardUserId, guardEmpId);
-  db.prepare(`UPDATE employees SET user_id = ? WHERE id = ?`).run(supervisorUserId, supervisorEmpId);
+  await db.prepare(`UPDATE employees SET user_id = ? WHERE id = ?`).run(guardUserId, guardEmpId);
+  await db.prepare(`UPDATE employees SET user_id = ? WHERE id = ?`).run(supervisorUserId, supervisorEmpId);
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO leave_types (id, organization_id, name, code, paid, annual_allowance) VALUES (?, ?, ?, ?, 1, 12)`,
   ).run(leaveCasual, orgId, "Casual Leave", "CL");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO leave_types (id, organization_id, name, code, paid, annual_allowance) VALUES (?, ?, ?, ?, 1, 8)`,
   ).run(leaveSick, orgId, "Sick Leave", "SL");
 
   for (const emp of [guardEmpId, supervisorEmpId]) {
-    db.prepare(
+    await db.prepare(
       `INSERT INTO leave_balances (id, employee_id, leave_type_id, balance_days) VALUES (?, ?, ?, ?)`,
     ).run(id("lb_"), emp, leaveCasual, 10);
-    db.prepare(
+    await db.prepare(
       `INSERT INTO leave_balances (id, employee_id, leave_type_id, balance_days) VALUES (?, ?, ?, ?)`,
     ).run(id("lb_"), emp, leaveSick, 6);
   }
 
   const contractId = id("ctr_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO contracts (id, client_id, contract_code, start_date, end_date, amount, status)
      VALUES (?, ?, ?, ?, ?, ?, 'approved')`,
   ).run(contractId, clientId, "CTR-DEMO-001", "2025-01-01", "2025-12-31", 480000);
 
   const deploymentId = id("dep_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO deployments (id, contract_id, client_id, site_id, employee_id, supervisor_id, designation, shift_start, shift_end, start_date, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
   ).run(
@@ -241,21 +246,22 @@ export function seedIfEmpty() {
     "2025-01-01",
   );
 
-  db.prepare(
-    `INSERT OR IGNORE INTO supervisor_site_assignments (id, supervisor_employee_id, site_id, effective_from, status)
-     VALUES (?, ?, ?, '2025-01-01', 'active')`,
+  await db.prepare(
+    `INSERT INTO supervisor_site_assignments (id, supervisor_employee_id, site_id, effective_from, status)
+     VALUES (?, ?, ?, '2025-01-01', 'active')
+     ON CONFLICT (supervisor_employee_id, site_id) DO NOTHING`,
   ).run(id("ssa_"), supervisorEmpId, siteId);
 
   const today = new Date().toISOString().slice(0, 10);
-  db.prepare(
+  await db.prepare(
     `INSERT INTO shifts (id, deployment_id, site_id, employee_id, shift_date, start_time, end_time, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled')`,
   ).run(id("sh_"), deploymentId, siteId, guardEmpId, today, "08:00", "20:00");
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO patrol_checkpoints (id, site_id, name, sequence_no, qr_token) VALUES (?, ?, ?, 1, ?)`,
   ).run(id("pc_"), siteId, "Main Gate", "PATROL-DEMO-1");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO patrol_checkpoints (id, site_id, name, sequence_no, qr_token) VALUES (?, ?, ?, 2, ?)`,
   ).run(id("pc_"), siteId, "Basement Parking", "PATROL-DEMO-2");
 
@@ -283,7 +289,7 @@ export function seedIfEmpty() {
 
   for (const slug of SERVICE_SLUGS) {
     const pageId = id("cms_");
-    db.prepare(
+    await db.prepare(
       `INSERT INTO cms_pages (id, slug, title, seo_title, seo_description, published)
        VALUES (?, ?, ?, ?, ?, 1)`,
     ).run(
@@ -293,7 +299,7 @@ export function seedIfEmpty() {
       `${serviceTitles[slug]} | SentriCore`,
       `Demo content for ${serviceTitles[slug]}. Replace with approved marketing copy.`,
     );
-    db.prepare(
+    await db.prepare(
       `INSERT INTO cms_blocks (id, page_id, key, content, published) VALUES (?, ?, ?, ?, 1)`,
     ).run(
       id("blk_"),
@@ -418,19 +424,19 @@ export function seedIfEmpty() {
   ];
 
   for (const block of homeBlocks) {
-    db.prepare(
+    await db.prepare(
       `INSERT INTO cms_blocks (id, page_id, key, content, published) VALUES (?, NULL, ?, ?, 1)`,
     ).run(id("blk_"), block.key, JSON.stringify(block.content));
   }
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO inventory_items (id, organization_id, name, sku, quantity, category) VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(id("inv_"), orgId, "Guard Uniform Set", "UNI-001", 120, "uniform");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO inventory_items (id, organization_id, name, sku, quantity, category) VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(id("inv_"), orgId, "Digital ID Card", "ID-001", 200, "id_card");
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO job_listings (id, organization_id, title, location, description, status)
      VALUES (?, ?, ?, ?, ?, 'open')`,
   ).run(
@@ -441,7 +447,7 @@ export function seedIfEmpty() {
     "Demonstration job listing for trained security guards. Replace with real openings.",
   );
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO compliance_records (id, organization_id, title, category, state_code, expires_at, notes)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(
@@ -454,13 +460,13 @@ export function seedIfEmpty() {
     "Software tracks expiry dates. Compliance is not automatically guaranteed.",
   );
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO invoices (id, client_id, invoice_code, amount, gst_amount, status, due_date, period_month)
      VALUES (?, ?, ?, ?, ?, 'issued', ?, ?)`,
   ).run(id("invc_"), clientId, "INV-DEMO-001", 40000, 7200, "2026-04-15", "2026-03");
 
-  db.prepare(
-    `INSERT INTO system_settings (key, value) VALUES (?, ?)`,
+  await db.prepare(
+    `INSERT INTO system_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING`,
   ).run(
     "branding",
     JSON.stringify({
@@ -471,7 +477,7 @@ export function seedIfEmpty() {
     }),
   );
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, meta)
      VALUES (?, ?, 'seed', 'system', 'bootstrap', ?)`,
   ).run(id("aud_"), users[0].id, JSON.stringify({ at: nowIso(), note: "Demo seed" }));
@@ -490,6 +496,15 @@ export function seedIfEmpty() {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  console.log(seedIfEmpty());
+if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+  initSchema()
+    .then(async () => {
+      console.log(await seedIfEmpty());
+      await pool.end();
+    })
+    .catch(async (err) => {
+      console.error(err);
+      await pool.end().catch(() => undefined);
+      process.exit(1);
+    });
 }

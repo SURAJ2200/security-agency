@@ -13,14 +13,14 @@ import { auditExtended } from "../services/audit.js";
 
 export const rbacAdminRoutes = new Hono();
 
-rbacAdminRoutes.get("/metadata", requirePermission("administration", "view"), (c) => {
-  const departments = db.prepare(`SELECT id, name, code FROM departments ORDER BY name ASC`).all();
-  const designations = db.prepare(`SELECT id, name, code FROM designations ORDER BY name ASC`).all();
-  const branches = db.prepare(`SELECT id, name, city FROM branches ORDER BY name ASC`).all();
-  const employees = db
+rbacAdminRoutes.get("/metadata", requirePermission("administration", "view"), async (c) => {
+  const departments = await db.prepare(`SELECT id, name, code FROM departments ORDER BY name ASC`).all();
+  const designations = await db.prepare(`SELECT id, name, code FROM designations ORDER BY name ASC`).all();
+  const branches = await db.prepare(`SELECT id, name, city FROM branches ORDER BY name ASC`).all();
+  const employees = await db
     .prepare(`SELECT id, employee_code, full_name, designation, branch_id, department_id FROM employees ORDER BY full_name ASC`)
     .all();
-  const managers = db
+  const managers = await db
     .prepare(`SELECT id, full_name, email, role FROM users WHERE is_active = 1 ORDER BY full_name ASC`)
     .all();
 
@@ -38,8 +38,8 @@ rbacAdminRoutes.get("/metadata", requirePermission("administration", "view"), (c
   });
 });
 
-rbacAdminRoutes.get("/roles", requirePermission("administration", "view"), (c) => {
-  const roles = db
+rbacAdminRoutes.get("/roles", requirePermission("administration", "view"), async (c) => {
+  const roles = await db
     .prepare(
       `SELECT r.*, rdc.widgets_json
        FROM roles r
@@ -76,11 +76,11 @@ rbacAdminRoutes.post("/roles", requirePermission("administration", "manage_permi
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  const exists = db.prepare(`SELECT id FROM roles WHERE code = ?`).get(d.code);
+  const exists = await db.prepare(`SELECT id FROM roles WHERE code = ?`).get(d.code);
   if (exists) return c.json({ error: "Role code already exists" }, 409);
 
   const roleId = id("role_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO roles (
        id, code, name, description, scope, permissions_json, is_system,
        portal_access, is_active, data_scope, dashboard_config_json, employee_modules_json
@@ -99,13 +99,13 @@ rbacAdminRoutes.post("/roles", requirePermission("administration", "manage_permi
     JSON.stringify(d.employeeModules),
   );
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO role_dashboard_configs (id, role_code, widgets_json, updated_by, updated_at)
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(role_code) DO UPDATE SET widgets_json = excluded.widgets_json, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
   ).run(id("rdc_"), d.code, JSON.stringify(d.dashboardWidgets), actor.id, nowIso());
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "role_created",
     entityType: "role",
@@ -130,7 +130,7 @@ const rolePatchSchema = z.object({
 rbacAdminRoutes.patch("/roles/:code", requirePermission("administration", "manage_permissions"), async (c) => {
   const actor = c.get("user");
   const code = c.req.param("code") ?? "";
-  const prev = db.prepare(`SELECT * FROM roles WHERE code = ?`).get(code) as any;
+  const prev = await db.prepare(`SELECT * FROM roles WHERE code = ?`).get(code) as any;
   if (!prev) return c.json({ error: "Role not found" }, 404);
 
   const parsed = rolePatchSchema.safeParse(await c.req.json().catch(() => ({})));
@@ -141,7 +141,7 @@ rbacAdminRoutes.patch("/roles/:code", requirePermission("administration", "manag
     return c.json({ error: "Cannot deactivate super_admin role" }, 400);
   }
 
-  db.prepare(
+  await db.prepare(
     `UPDATE roles SET
        name = COALESCE(?, name),
        description = COALESCE(?, description),
@@ -165,14 +165,14 @@ rbacAdminRoutes.patch("/roles/:code", requirePermission("administration", "manag
   );
 
   if (d.dashboardWidgets) {
-    db.prepare(
+    await db.prepare(
       `INSERT INTO role_dashboard_configs (id, role_code, widgets_json, updated_by, updated_at)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(role_code) DO UPDATE SET widgets_json = excluded.widgets_json, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
     ).run(id("rdc_"), code, JSON.stringify(d.dashboardWidgets), actor.id, nowIso());
   }
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: typeof d.isActive === "boolean" ? (d.isActive ? "role_activated" : "role_deactivated") : "role_permissions_updated",
     entityType: "role",
@@ -184,8 +184,8 @@ rbacAdminRoutes.patch("/roles/:code", requirePermission("administration", "manag
   return c.json({ ok: true });
 });
 
-rbacAdminRoutes.get("/users", requirePermission("administration", "view"), (c) => {
-  const users = db
+rbacAdminRoutes.get("/users", requirePermission("administration", "view"), async (c) => {
+  const users = await db
     .prepare(
       `SELECT u.id, u.email, u.full_name, u.phone, u.role, u.branch_id, u.department_id,
               u.designation_id, u.reporting_manager_id, u.employee_id, u.portal_access,
@@ -202,12 +202,12 @@ rbacAdminRoutes.get("/users", requirePermission("administration", "view"), (c) =
     )
     .all() as any[];
 
-  const userRoles = db.prepare(`SELECT user_id, role_code, is_primary FROM user_roles`).all() as Array<{
+  const userRoles = await db.prepare(`SELECT user_id, role_code, is_primary FROM user_roles`).all() as Array<{
     user_id: string;
     role_code: string;
     is_primary: number;
   }>;
-  const overrides = db.prepare(`SELECT * FROM user_permission_overrides`).all() as any[];
+  const overrides = await db.prepare(`SELECT * FROM user_permission_overrides`).all() as any[];
 
   return c.json({
     users: users.map((u) => ({
@@ -242,14 +242,14 @@ rbacAdminRoutes.post("/users", requirePermission("administration", "create"), as
   const d = parsed.data;
   const email = d.email.trim().toLowerCase();
 
-  const existing = db.prepare(`SELECT id FROM users WHERE email = ?`).get(email);
+  const existing = await db.prepare(`SELECT id FROM users WHERE email = ?`).get(email);
   if (existing) return c.json({ error: "User with this email already exists" }, 409);
 
-  const org = db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string } | undefined;
+  const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string } | undefined;
   const userId = id("usr_");
   const primaryRole = d.roles[0];
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO users (
        id, email, password_hash, full_name, phone, role, organization_id, branch_id,
        department_id, designation_id, reporting_manager_id, employee_id, portal_access, is_active
@@ -272,18 +272,18 @@ rbacAdminRoutes.post("/users", requirePermission("administration", "create"), as
   );
 
   for (let i = 0; i < d.roles.length; i++) {
-    db.prepare(
-      `INSERT OR IGNORE INTO user_roles (id, user_id, role_code, is_primary, assigned_by) VALUES (?, ?, ?, ?, ?)`,
+    await db.prepare(
+      `INSERT INTO user_roles (id, user_id, role_code, is_primary, assigned_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, role_code) DO NOTHING`,
     ).run(id("ur_"), userId, d.roles[i], i === 0 ? 1 : 0, actor.id);
   }
 
   if (d.employeeId) {
-    db.prepare(
+    await db.prepare(
       `UPDATE employees SET user_id = ?, department_id = COALESCE(?, department_id), reporting_manager_id = COALESCE(?, reporting_manager_id) WHERE id = ?`,
     ).run(userId, d.departmentId || null, d.reportingManagerId || null, d.employeeId);
   }
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "user_account_created_rbac",
     entityType: "user",
@@ -319,7 +319,7 @@ const patchUserAccessSchema = z.object({
 rbacAdminRoutes.patch("/users/:id/access", requirePermission("administration", "manage_permissions"), async (c) => {
   const actor = c.get("user");
   const targetId = c.req.param("id") ?? "";
-  const prev = db.prepare(`SELECT * FROM users WHERE id = ?`).get(targetId) as any;
+  const prev = await db.prepare(`SELECT * FROM users WHERE id = ?`).get(targetId) as any;
   if (!prev) return c.json({ error: "User not found" }, 404);
 
   const parsed = patchUserAccessSchema.safeParse(await c.req.json().catch(() => ({})));
@@ -328,7 +328,7 @@ rbacAdminRoutes.patch("/users/:id/access", requirePermission("administration", "
 
   const nextPrimaryRole = d.roles && d.roles.length > 0 ? d.roles[0] : prev.role;
 
-  db.prepare(
+  await db.prepare(
     `UPDATE users SET
        employee_id = ?,
        department_id = ?,
@@ -352,25 +352,25 @@ rbacAdminRoutes.patch("/users/:id/access", requirePermission("administration", "
   );
 
   if (d.roles) {
-    db.prepare(`DELETE FROM user_roles WHERE user_id = ?`).run(targetId);
+    await db.prepare(`DELETE FROM user_roles WHERE user_id = ?`).run(targetId);
     for (let i = 0; i < d.roles.length; i++) {
-      db.prepare(
-        `INSERT OR IGNORE INTO user_roles (id, user_id, role_code, is_primary, assigned_by) VALUES (?, ?, ?, ?, ?)`,
+      await db.prepare(
+        `INSERT INTO user_roles (id, user_id, role_code, is_primary, assigned_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, role_code) DO NOTHING`,
       ).run(id("ur_"), targetId, d.roles[i], i === 0 ? 1 : 0, actor.id);
     }
   }
 
   if (d.overrides) {
-    db.prepare(`DELETE FROM user_permission_overrides WHERE user_id = ?`).run(targetId);
+    await db.prepare(`DELETE FROM user_permission_overrides WHERE user_id = ?`).run(targetId);
     for (const ov of d.overrides) {
-      db.prepare(
+      await db.prepare(
         `INSERT INTO user_permission_overrides (id, user_id, module_key, actions_json, scope, effect, reason, granted_by)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(id("upo_"), targetId, ov.moduleKey, JSON.stringify(ov.actions), ov.scope, ov.effect, ov.reason || null, actor.id);
     }
   }
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: typeof d.isActive === "boolean" && d.isActive !== (prev.is_active === 1)
       ? d.isActive

@@ -18,7 +18,7 @@ deploymentRequestRoutes.post("/", requireAuth, async (c) => {
   const d = parsed.data;
   const rowId = id("dr_");
   const code = requestCode();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO deployment_requests (
       id, request_code, status, industry_type, organization_name, contact_name, contact_email, contact_phone,
       location_address, city, state, pincode, guards_required, supervisors_required, gender_preference,
@@ -54,15 +54,15 @@ deploymentRequestRoutes.post("/", requireAuth, async (c) => {
     nowIso(),
     nowIso(),
   );
-  audit(user.id, "create", "deployment_request", rowId, { code });
+  await audit(user.id, "create", "deployment_request", rowId, { code });
 
-  notifyRole("sales_manager", {
+  await notifyRole("sales_manager", {
     title: "New deployment request",
     body: `${code} from ${d.organizationName}`,
     category: "deployment_request",
     meta: { id: rowId, code },
   });
-  notifyRole("operations_manager", {
+  await notifyRole("operations_manager", {
     title: "Deployment request submitted",
     body: `${code} awaiting review`,
     category: "deployment_request",
@@ -72,17 +72,17 @@ deploymentRequestRoutes.post("/", requireAuth, async (c) => {
   return c.json({ id: rowId, requestCode: code, status: "submitted" }, 201);
 });
 
-deploymentRequestRoutes.get("/", requireAuth, (c) => {
+deploymentRequestRoutes.get("/", requireAuth, async (c) => {
   const user = c.get("user");
   let rows;
   if (user.role === "client_org_admin" || user.role === "client_site_manager") {
-    rows = db
+    rows = await db
       .prepare(
         `SELECT * FROM deployment_requests WHERE contact_email = ? OR client_id = ? ORDER BY created_at DESC`,
       )
       .all(user.email, user.client_id);
   } else {
-    rows = db.prepare(`SELECT * FROM deployment_requests ORDER BY created_at DESC`).all();
+    rows = await db.prepare(`SELECT * FROM deployment_requests ORDER BY created_at DESC`).all();
   }
   return c.json({
     requests: (rows as Array<Record<string, unknown>>).map((r) => ({
@@ -92,8 +92,8 @@ deploymentRequestRoutes.get("/", requireAuth, (c) => {
   });
 });
 
-deploymentRequestRoutes.get("/:id", requireAuth, (c) => {
-  const row = db
+deploymentRequestRoutes.get("/:id", requireAuth, async (c) => {
+  const row = await db
     .prepare(`SELECT * FROM deployment_requests WHERE id = ? OR request_code = ?`)
     .get(c.req.param("id"), c.req.param("id")) as Record<string, unknown> | undefined;
   if (!row) return c.json({ error: "Not found" }, 404);
@@ -113,25 +113,25 @@ deploymentRequestRoutes.patch(
     const body = await c.req.json();
     const status = deploymentStatusSchema.safeParse(body.status);
     if (!status.success) return c.json({ error: "Invalid status" }, 400);
-    const existing = db
+    const existing = await db
       .prepare(`SELECT * FROM deployment_requests WHERE id = ?`)
       .get(c.req.param("id")) as { id: string; request_code: string; contact_email: string } | undefined;
     if (!existing) return c.json({ error: "Not found" }, 404);
 
-    db.prepare(`UPDATE deployment_requests SET status = ?, updated_at = ? WHERE id = ?`).run(
+    await db.prepare(`UPDATE deployment_requests SET status = ?, updated_at = ? WHERE id = ?`).run(
       status.data,
       nowIso(),
       existing.id,
     );
-    audit(c.get("user").id, "status_change", "deployment_request", existing.id, {
+    await audit(c.get("user").id, "status_change", "deployment_request", existing.id, {
       status: status.data,
     });
 
-    const clientUser = db
+    const clientUser = await db
       .prepare(`SELECT id FROM users WHERE email = ?`)
       .get(existing.contact_email) as { id: string } | undefined;
     if (clientUser) {
-      notify({
+      await notify({
         userId: clientUser.id,
         title: "Deployment request updated",
         body: `${existing.request_code} is now ${status.data.replaceAll("_", " ")}`,

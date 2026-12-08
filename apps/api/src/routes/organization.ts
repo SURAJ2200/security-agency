@@ -20,14 +20,14 @@ export const organizationRoutes = new Hono();
 organizationRoutes.use("*", requireAuth, requireAdmin);
 
 // --- Company Profile ---
-organizationRoutes.get("/organization", requirePermission("organization", "view"), (c) => {
+organizationRoutes.get("/organization", requirePermission("organization", "view"), async (c) => {
   const user = c.get("user");
-  const org = db
+  const org = await db
     .prepare(`SELECT * FROM organizations WHERE id = ?`)
     .get(user.organization_id || "") as Record<string, unknown> | undefined;
   if (!org) return c.json({ error: "Organization not found" }, 404);
 
-  const activity = db
+  const activity = await db
     .prepare(
       `SELECT a.*, u.full_name as actor_name
        FROM audit_logs a
@@ -42,17 +42,17 @@ organizationRoutes.get("/organization", requirePermission("organization", "view"
 
 organizationRoutes.put("/organization", requirePermission("organization", "edit"), async (c) => {
   const user = c.get("user");
-  if (!isOrgWideUser(user)) {
+  if (!await isOrgWideUser(user)) {
     return c.json({ error: "Forbidden", message: "Only organization-wide admins can edit company profile" }, 403);
   }
   const body = organizationUpdateSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  const prev = db.prepare(`SELECT * FROM organizations WHERE id = ?`).get(user.organization_id || "");
+  const prev = await db.prepare(`SELECT * FROM organizations WHERE id = ?`).get(user.organization_id || "");
   if (!prev) return c.json({ error: "Organization not found" }, 404);
 
   const d = body.data;
-  db.prepare(
+  await db.prepare(
     `UPDATE organizations SET
        name = ?, legal_name = ?, display_name = ?, tagline = ?, registration_number = ?,
        email = ?, phone = ?, website = ?, registered_office = ?, city = ?, state = ?, pin_code = ?,
@@ -84,8 +84,8 @@ organizationRoutes.put("/organization", requirePermission("organization", "edit"
     user.organization_id,
   );
 
-  const updated = db.prepare(`SELECT * FROM organizations WHERE id = ?`).get(user.organization_id || "");
-  db.prepare(
+  const updated = await db.prepare(`SELECT * FROM organizations WHERE id = ?`).get(user.organization_id || "");
+  await db.prepare(
     `INSERT INTO system_settings (key, value, updated_at) VALUES ('branding', ?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
   ).run(
@@ -100,7 +100,7 @@ organizationRoutes.put("/organization", requirePermission("organization", "edit"
     }),
     nowIso(),
   );
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "organization_updated",
     entityType: "organization",
@@ -114,9 +114,9 @@ organizationRoutes.put("/organization", requirePermission("organization", "edit"
 });
 
 // --- Branches ---
-organizationRoutes.get("/branches", requirePermission("organization", "view"), (c) => {
+organizationRoutes.get("/branches", requirePermission("organization", "view"), async (c) => {
   const user = c.get("user");
-  const orgWide = isOrgWideUser(user);
+  const orgWide = await isOrgWideUser(user);
   const statusFilter = c.req.query("status");
   const search = c.req.query("q")?.trim().toLowerCase() || "";
 
@@ -146,26 +146,26 @@ organizationRoutes.get("/branches", requirePermission("organization", "view"), (
   }
   sql += ` ORDER BY b.name ASC`;
 
-  const branches = db.prepare(sql).all(...params);
+  const branches = await db.prepare(sql).all(...params);
   return c.json({ branches });
 });
 
 organizationRoutes.post("/branches", requirePermission("organization", "create"), async (c) => {
   const user = c.get("user");
-  if (!isOrgWideUser(user)) {
+  if (!await isOrgWideUser(user)) {
     return c.json({ error: "Forbidden", message: "Only organization-wide admins can create branches" }, 403);
   }
   const body = branchSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
   const d = body.data;
-  const dup = db
+  const dup = await db
     .prepare(`SELECT id FROM branches WHERE organization_id = ? AND lower(code) = lower(?)`)
     .get(user.organization_id, d.code);
   if (dup) return c.json({ error: "Branch code already exists" }, 409);
 
   const branchId = id("br_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO branches (
        id, organization_id, code, name, address, city, state, pin_code, phone, email, manager_user_id, operating_region, status
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -185,8 +185,8 @@ organizationRoutes.post("/branches", requirePermission("organization", "create")
     d.status,
   );
 
-  const branch = db.prepare(`SELECT * FROM branches WHERE id = ?`).get(branchId);
-  auditExtended({
+  const branch = await db.prepare(`SELECT * FROM branches WHERE id = ?`).get(branchId);
+  await auditExtended({
     actorUserId: user.id,
     action: "branch_created",
     entityType: "branch",
@@ -198,24 +198,24 @@ organizationRoutes.post("/branches", requirePermission("organization", "create")
   return c.json({ branch }, 201);
 });
 
-organizationRoutes.get("/branches/:id", requirePermission("organization", "view"), (c) => {
+organizationRoutes.get("/branches/:id", requirePermission("organization", "view"), async (c) => {
   const user = c.get("user");
   const branchId = c.req.param("id");
-  const branch = db
+  const branch = await db
     .prepare(`SELECT * FROM branches WHERE id = ? AND organization_id = ?`)
     .get(branchId, user.organization_id) as Record<string, unknown> | undefined;
   if (!branch) return c.json({ error: "Branch not found" }, 404);
-  if (!assertBranchAccess(user, branchId)) {
+  if (!await assertBranchAccess(user, branchId)) {
     return c.json({ error: "Forbidden", message: "Cross-branch access denied" }, 403);
   }
 
-  const admins = db
+  const admins = await db
     .prepare(`SELECT id, full_name, email, role, is_active FROM users WHERE branch_id = ? AND role IN ('super_admin','branch_admin','operations_manager','hr_manager','finance_manager','sales_manager')`)
     .all(branchId);
-  const employees = db
+  const employees = await db
     .prepare(`SELECT id, employee_code, full_name, designation, status, verification_status FROM employees WHERE branch_id = ? LIMIT 50`)
     .all(branchId);
-  const deployments = db
+  const deployments = await db
     .prepare(
       `SELECT d.*, s.name as site_name, e.full_name as employee_name
        FROM deployments d
@@ -224,7 +224,7 @@ organizationRoutes.get("/branches/:id", requirePermission("organization", "view"
        WHERE e.branch_id = ? LIMIT 50`,
     )
     .all(branchId);
-  const activity = db
+  const activity = await db
     .prepare(`SELECT * FROM audit_logs WHERE branch_id = ? ORDER BY created_at DESC LIMIT 30`)
     .all(branchId);
 
@@ -234,11 +234,11 @@ organizationRoutes.get("/branches/:id", requirePermission("organization", "view"
 organizationRoutes.put("/branches/:id", requirePermission("organization", "edit"), async (c) => {
   const user = c.get("user");
   const branchId = c.req.param("id");
-  if (!assertBranchAccess(user, branchId)) {
+  if (!await assertBranchAccess(user, branchId)) {
     return c.json({ error: "Forbidden", message: "Cross-branch access denied" }, 403);
   }
 
-  const prev = db
+  const prev = await db
     .prepare(`SELECT * FROM branches WHERE id = ? AND organization_id = ?`)
     .get(branchId, user.organization_id);
   if (!prev) return c.json({ error: "Branch not found" }, 404);
@@ -247,7 +247,7 @@ organizationRoutes.put("/branches/:id", requirePermission("organization", "edit"
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
   const d = body.data;
-  db.prepare(
+  await db.prepare(
     `UPDATE branches SET
        code = ?, name = ?, address = ?, city = ?, state = ?, pin_code = ?,
        phone = ?, email = ?, manager_user_id = ?, operating_region = ?, status = ?
@@ -268,8 +268,8 @@ organizationRoutes.put("/branches/:id", requirePermission("organization", "edit"
     user.organization_id,
   );
 
-  const updated = db.prepare(`SELECT * FROM branches WHERE id = ?`).get(branchId);
-  auditExtended({
+  const updated = await db.prepare(`SELECT * FROM branches WHERE id = ?`).get(branchId);
+  await auditExtended({
     actorUserId: user.id,
     action: "branch_updated",
     entityType: "branch",
@@ -282,22 +282,22 @@ organizationRoutes.put("/branches/:id", requirePermission("organization", "edit"
   return c.json({ branch: updated });
 });
 
-organizationRoutes.post("/branches/:id/archive", requirePermission("organization", "archive"), (c) => {
+organizationRoutes.post("/branches/:id/archive", requirePermission("organization", "archive"), async (c) => {
   const user = c.get("user");
   const branchId = c.req.param("id");
-  if (!isOrgWideUser(user)) {
+  if (!await isOrgWideUser(user)) {
     return c.json({ error: "Forbidden" }, 403);
   }
-  const branch = db
+  const branch = await db
     .prepare(`SELECT * FROM branches WHERE id = ? AND organization_id = ?`)
     .get(branchId, user.organization_id);
   if (!branch) return c.json({ error: "Branch not found" }, 404);
 
   const activeEmployees = (
-    db.prepare(`SELECT COUNT(*) as c FROM employees WHERE branch_id = ? AND status = 'active'`).get(branchId) as { c: number }
+    await db.prepare(`SELECT COUNT(*) as c FROM employees WHERE branch_id = ? AND status = 'active'`).get(branchId) as { c: number }
   ).c;
   const activeDeployments = (
-    db
+    await db
       .prepare(
         `SELECT COUNT(*) as c FROM deployments d JOIN employees e ON e.id = d.employee_id WHERE e.branch_id = ? AND d.status = 'active'`,
       )
@@ -314,8 +314,8 @@ organizationRoutes.post("/branches/:id/archive", requirePermission("organization
     );
   }
 
-  db.prepare(`UPDATE branches SET status = 'archived', archived_at = ? WHERE id = ?`).run(nowIso(), branchId);
-  auditExtended({
+  await db.prepare(`UPDATE branches SET status = 'archived', archived_at = ? WHERE id = ?`).run(nowIso(), branchId);
+  await auditExtended({
     actorUserId: user.id,
     action: "branch_archived",
     entityType: "branch",
@@ -327,9 +327,9 @@ organizationRoutes.post("/branches/:id/archive", requirePermission("organization
 });
 
 // --- Departments ---
-organizationRoutes.get("/departments", requirePermission("organization", "view"), (c) => {
+organizationRoutes.get("/departments", requirePermission("organization", "view"), async (c) => {
   const user = c.get("user");
-  const orgWide = isOrgWideUser(user);
+  const orgWide = await isOrgWideUser(user);
   let sql = `
     SELECT d.*, b.name as branch_name, u.full_name as manager_name
     FROM departments d
@@ -343,7 +343,7 @@ organizationRoutes.get("/departments", requirePermission("organization", "view")
     params.push(user.branch_id);
   }
   sql += ` ORDER BY d.name ASC`;
-  return c.json({ departments: db.prepare(sql).all(...params) });
+  return c.json({ departments: await db.prepare(sql).all(...params) });
 });
 
 organizationRoutes.post("/departments", requirePermission("organization", "create"), async (c) => {
@@ -351,16 +351,16 @@ organizationRoutes.post("/departments", requirePermission("organization", "creat
   const body = departmentSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
   const d = body.data;
-  if (d.branch_id && !assertBranchAccess(user, d.branch_id)) {
+  if (d.branch_id && !await assertBranchAccess(user, d.branch_id)) {
     return c.json({ error: "Forbidden", message: "Cross-branch access denied" }, 403);
   }
-  const dup = db
+  const dup = await db
     .prepare(`SELECT id FROM departments WHERE organization_id = ? AND lower(code) = lower(?)`)
     .get(user.organization_id, d.code);
   if (dup) return c.json({ error: "Department code already exists" }, 409);
 
   const deptId = id("dept_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO departments (id, organization_id, branch_id, code, name, manager_user_id, description, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
@@ -373,8 +373,8 @@ organizationRoutes.post("/departments", requirePermission("organization", "creat
     d.description ?? null,
     d.status,
   );
-  const dept = db.prepare(`SELECT * FROM departments WHERE id = ?`).get(deptId);
-  auditExtended({
+  const dept = await db.prepare(`SELECT * FROM departments WHERE id = ?`).get(deptId);
+  await auditExtended({
     actorUserId: user.id,
     action: "department_created",
     entityType: "department",
@@ -389,16 +389,16 @@ organizationRoutes.post("/departments", requirePermission("organization", "creat
 organizationRoutes.put("/departments/:id", requirePermission("organization", "edit"), async (c) => {
   const user = c.get("user");
   const deptId = c.req.param("id");
-  const prev = db
+  const prev = await db
     .prepare(`SELECT * FROM departments WHERE id = ? AND organization_id = ?`)
     .get(deptId, user.organization_id) as { branch_id: string | null } | undefined;
   if (!prev) return c.json({ error: "Department not found" }, 404);
-  if (!assertBranchAccess(user, prev.branch_id)) return c.json({ error: "Forbidden" }, 403);
+  if (!await assertBranchAccess(user, prev.branch_id)) return c.json({ error: "Forbidden" }, 403);
 
   const body = departmentSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
   const d = body.data;
-  db.prepare(
+  await db.prepare(
     `UPDATE departments SET code = ?, name = ?, branch_id = ?, manager_user_id = ?, description = ?, status = ?, updated_at = ?
      WHERE id = ? AND organization_id = ?`,
   ).run(
@@ -412,8 +412,8 @@ organizationRoutes.put("/departments/:id", requirePermission("organization", "ed
     deptId,
     user.organization_id,
   );
-  const updated = db.prepare(`SELECT * FROM departments WHERE id = ?`).get(deptId);
-  auditExtended({
+  const updated = await db.prepare(`SELECT * FROM departments WHERE id = ?`).get(deptId);
+  await auditExtended({
     actorUserId: user.id,
     action: "department_updated",
     entityType: "department",
@@ -425,15 +425,15 @@ organizationRoutes.put("/departments/:id", requirePermission("organization", "ed
   return c.json({ department: updated });
 });
 
-organizationRoutes.post("/departments/:id/archive", requirePermission("organization", "archive"), (c) => {
+organizationRoutes.post("/departments/:id/archive", requirePermission("organization", "archive"), async (c) => {
   const user = c.get("user");
   const deptId = c.req.param("id");
-  const prev = db
+  const prev = await db
     .prepare(`SELECT * FROM departments WHERE id = ? AND organization_id = ?`)
     .get(deptId, user.organization_id);
   if (!prev) return c.json({ error: "Department not found" }, 404);
-  db.prepare(`UPDATE departments SET status = 'archived', updated_at = ? WHERE id = ?`).run(nowIso(), deptId);
-  auditExtended({
+  await db.prepare(`UPDATE departments SET status = 'archived', updated_at = ? WHERE id = ?`).run(nowIso(), deptId);
+  await auditExtended({
     actorUserId: user.id,
     action: "department_archived",
     entityType: "department",
@@ -444,9 +444,9 @@ organizationRoutes.post("/departments/:id/archive", requirePermission("organizat
 });
 
 // --- Designations ---
-organizationRoutes.get("/designations", requirePermission("organization", "view"), (c) => {
+organizationRoutes.get("/designations", requirePermission("organization", "view"), async (c) => {
   const user = c.get("user");
-  const rows = db
+  const rows = await db
     .prepare(
       `SELECT g.*, d.name as department_name
        FROM designations g
@@ -463,13 +463,13 @@ organizationRoutes.post("/designations", requirePermission("organization", "crea
   const body = designationSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
   const d = body.data;
-  const dup = db
+  const dup = await db
     .prepare(`SELECT id FROM designations WHERE organization_id = ? AND lower(code) = lower(?)`)
     .get(user.organization_id, d.code);
   if (dup) return c.json({ error: "Designation code already exists" }, 409);
 
   const desId = id("des_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO designations (id, organization_id, department_id, code, name, grade, description, required_qualifications, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
@@ -483,8 +483,8 @@ organizationRoutes.post("/designations", requirePermission("organization", "crea
     d.required_qualifications ?? null,
     d.status,
   );
-  const designation = db.prepare(`SELECT * FROM designations WHERE id = ?`).get(desId);
-  auditExtended({
+  const designation = await db.prepare(`SELECT * FROM designations WHERE id = ?`).get(desId);
+  await auditExtended({
     actorUserId: user.id,
     action: "designation_created",
     entityType: "designation",
@@ -498,7 +498,7 @@ organizationRoutes.post("/designations", requirePermission("organization", "crea
 organizationRoutes.put("/designations/:id", requirePermission("organization", "edit"), async (c) => {
   const user = c.get("user");
   const desId = c.req.param("id");
-  const prev = db
+  const prev = await db
     .prepare(`SELECT * FROM designations WHERE id = ? AND organization_id = ?`)
     .get(desId, user.organization_id);
   if (!prev) return c.json({ error: "Designation not found" }, 404);
@@ -506,7 +506,7 @@ organizationRoutes.put("/designations/:id", requirePermission("organization", "e
   const body = designationSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
   const d = body.data;
-  db.prepare(
+  await db.prepare(
     `UPDATE designations SET code = ?, name = ?, department_id = ?, grade = ?, description = ?, required_qualifications = ?, status = ?, updated_at = ?
      WHERE id = ? AND organization_id = ?`,
   ).run(
@@ -521,8 +521,8 @@ organizationRoutes.put("/designations/:id", requirePermission("organization", "e
     desId,
     user.organization_id,
   );
-  const updated = db.prepare(`SELECT * FROM designations WHERE id = ?`).get(desId);
-  auditExtended({
+  const updated = await db.prepare(`SELECT * FROM designations WHERE id = ?`).get(desId);
+  await auditExtended({
     actorUserId: user.id,
     action: "designation_updated",
     entityType: "designation",
@@ -534,15 +534,15 @@ organizationRoutes.put("/designations/:id", requirePermission("organization", "e
   return c.json({ designation: updated });
 });
 
-organizationRoutes.post("/designations/:id/archive", requirePermission("organization", "archive"), (c) => {
+organizationRoutes.post("/designations/:id/archive", requirePermission("organization", "archive"), async (c) => {
   const user = c.get("user");
   const desId = c.req.param("id");
-  const prev = db
+  const prev = await db
     .prepare(`SELECT * FROM designations WHERE id = ? AND organization_id = ?`)
     .get(desId, user.organization_id);
   if (!prev) return c.json({ error: "Designation not found" }, 404);
-  db.prepare(`UPDATE designations SET status = 'archived', updated_at = ? WHERE id = ?`).run(nowIso(), desId);
-  auditExtended({
+  await db.prepare(`UPDATE designations SET status = 'archived', updated_at = ? WHERE id = ?`).run(nowIso(), desId);
+  await auditExtended({
     actorUserId: user.id,
     action: "designation_archived",
     entityType: "designation",

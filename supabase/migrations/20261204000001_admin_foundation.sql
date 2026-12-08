@@ -1,4 +1,4 @@
--- Stage 1: Admin Foundation (Organization, Branches, Departments, Designations, RBAC, Invitations, Security, Backups)
+-- Admin Foundation (Organization, Branches, Departments, Designations, RBAC, Invitations, Security, Backups)
 
 ALTER TABLE organizations
   ADD COLUMN IF NOT EXISTS legal_name TEXT,

@@ -8,43 +8,43 @@ export const reportsAdminRoutes = new Hono();
 commandRoutes.use("*", requireAuth, requireAdmin);
 reportsAdminRoutes.use("*", requireAuth, requireAdmin);
 
-commandRoutes.get("/overview", requirePermission("command_center", "view"), (c) => {
+commandRoutes.get("/overview", requirePermission("command_center", "view"), async (c) => {
   const today = new Date().toISOString().slice(0, 10);
-  const totalEmployees = (db.prepare(`SELECT COUNT(*) as c FROM employees`).get() as { c: number }).c;
-  const activeEmployees = (db.prepare(`SELECT COUNT(*) as c FROM employees WHERE status = 'active'`).get() as { c: number }).c;
-  const deployedWorkforce = (db.prepare(`SELECT COUNT(DISTINCT employee_id) as c FROM deployments WHERE status = 'active'`).get() as { c: number }).c;
-  const activeClients = (db.prepare(`SELECT COUNT(*) as c FROM clients WHERE status = 'active'`).get() as { c: number }).c;
-  const activeContracts = (db.prepare(`SELECT COUNT(*) as c FROM contracts WHERE status IN ('approved','active')`).get() as { c: number }).c;
-  const activeSites = (db.prepare(`SELECT COUNT(*) as c FROM client_sites`).get() as { c: number }).c;
+  const totalEmployees = (await db.prepare(`SELECT COUNT(*) as c FROM employees`).get() as { c: number }).c;
+  const activeEmployees = (await db.prepare(`SELECT COUNT(*) as c FROM employees WHERE status = 'active'`).get() as { c: number }).c;
+  const deployedWorkforce = (await db.prepare(`SELECT COUNT(DISTINCT employee_id) as c FROM deployments WHERE status = 'active'`).get() as { c: number }).c;
+  const activeClients = (await db.prepare(`SELECT COUNT(*) as c FROM clients WHERE status = 'active'`).get() as { c: number }).c;
+  const activeContracts = (await db.prepare(`SELECT COUNT(*) as c FROM contracts WHERE status IN ('approved','active')`).get() as { c: number }).c;
+  const activeSites = (await db.prepare(`SELECT COUNT(*) as c FROM client_sites`).get() as { c: number }).c;
   const guardsOnDuty = (
-    db.prepare(`SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE date(recorded_at) = ? AND type = 'check_in'`).get(today) as { c: number }
+    await db.prepare(`SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE substr(recorded_at, 1, 10) = ? AND type = 'check_in'`).get(today) as { c: number }
   ).c;
   const uncoveredShifts = (
-    db.prepare(`SELECT COUNT(*) as c FROM shifts WHERE uncovered = 1`).get() as { c: number }
+    await db.prepare(`SELECT COUNT(*) as c FROM shifts WHERE uncovered = 1`).get() as { c: number }
   ).c;
   const pendingLeave = (
-    db.prepare(`SELECT COUNT(*) as c FROM leave_requests WHERE status = 'pending'`).get() as { c: number }
+    await db.prepare(`SELECT COUNT(*) as c FROM leave_requests WHERE status = 'pending'`).get() as { c: number }
   ).c;
   const pendingReplacements = (
-    db.prepare(`SELECT COUNT(*) as c FROM replacement_requests WHERE status = 'open'`).get() as { c: number }
+    await db.prepare(`SELECT COUNT(*) as c FROM replacement_requests WHERE status = 'open'`).get() as { c: number }
   ).c;
   const openIncidents = (
-    db.prepare(`SELECT COUNT(*) as c FROM incidents WHERE status NOT IN ('resolved','closed')`).get() as { c: number }
+    await db.prepare(`SELECT COUNT(*) as c FROM incidents WHERE status NOT IN ('resolved','closed')`).get() as { c: number }
   ).c;
   const criticalIncidents = (
-    db.prepare(`SELECT COUNT(*) as c FROM incidents WHERE severity = 'critical' AND status NOT IN ('resolved','closed')`).get() as { c: number }
+    await db.prepare(`SELECT COUNT(*) as c FROM incidents WHERE severity = 'critical' AND status NOT IN ('resolved','closed')`).get() as { c: number }
   ).c;
-  const totalInvoiced = (db.prepare(`SELECT COALESCE(SUM(amount + gst_amount), 0) as v FROM invoices`).get() as { v: number }).v;
-  const paymentsReceived = (db.prepare(`SELECT COALESCE(SUM(amount), 0) as v FROM payments`).get() as { v: number }).v;
-  const payrollCosts = (db.prepare(`SELECT COALESCE(SUM(total_amount), 0) as v FROM payroll_runs WHERE status IN ('approved','finalized')`).get() as { v: number }).v;
+  const totalInvoiced = (await db.prepare(`SELECT COALESCE(SUM(amount + gst_amount), 0) as v FROM invoices`).get() as { v: number }).v;
+  const paymentsReceived = (await db.prepare(`SELECT COALESCE(SUM(amount), 0) as v FROM payments`).get() as { v: number }).v;
+  const payrollCosts = (await db.prepare(`SELECT COALESCE(SUM(total_amount), 0) as v FROM payroll_runs WHERE status IN ('approved','finalized')`).get() as { v: number }).v;
   const upcomingRenewals = (
-    db.prepare(`SELECT COUNT(*) as c FROM contracts WHERE end_date <= date('now','+60 days') AND status IN ('approved','active')`).get() as { c: number }
+    await db.prepare(`SELECT COUNT(*) as c FROM contracts WHERE end_date <= date('now','+60 days') AND status IN ('approved','active')`).get() as { c: number }
   ).c;
   const expiringCompliance = (
-    db.prepare(`SELECT COUNT(*) as c FROM compliance_records WHERE expires_at IS NOT NULL AND expires_at <= date('now','+90 days')`).get() as { c: number }
+    await db.prepare(`SELECT COUNT(*) as c FROM compliance_records WHERE expires_at IS NOT NULL AND expires_at <= date('now','+90 days')`).get() as { c: number }
   ).c;
 
-  const branchPerformance = db
+  const branchPerformance = await db
     .prepare(
       `SELECT b.name,
          COUNT(DISTINCT e.id) as employees,
@@ -56,7 +56,7 @@ commandRoutes.get("/overview", requirePermission("command_center", "view"), (c) 
     )
     .all();
 
-  const incidentTrends = db
+  const incidentTrends = await db
     .prepare(`SELECT severity, COUNT(*) as count FROM incidents GROUP BY severity`)
     .all();
 
@@ -90,8 +90,8 @@ commandRoutes.get("/overview", requirePermission("command_center", "view"), (c) 
   });
 });
 
-commandRoutes.get("/live", requirePermission("command_center", "view"), (c) => {
-  const activeShifts = db
+commandRoutes.get("/live", requirePermission("command_center", "view"), async (c) => {
+  const activeShifts = await db
     .prepare(
       `SELECT sh.*, s.name as site_name, e.full_name as employee_name
        FROM shifts sh
@@ -100,7 +100,7 @@ commandRoutes.get("/live", requirePermission("command_center", "view"), (c) => {
        ORDER BY sh.shift_date DESC LIMIT 25`,
     )
     .all();
-  const openIncidents = db
+  const openIncidents = await db
     .prepare(
       `SELECT i.*, s.name as site_name FROM incidents i JOIN client_sites s ON s.id = i.site_id WHERE i.status NOT IN ('resolved','closed') ORDER BY i.created_at DESC LIMIT 20`,
     )
@@ -108,8 +108,8 @@ commandRoutes.get("/live", requirePermission("command_center", "view"), (c) => {
   return c.json({ activeShifts, openIncidents });
 });
 
-commandRoutes.get("/tasks", requirePermission("command_center", "view"), (c) => {
-  const tasks = db
+commandRoutes.get("/tasks", requirePermission("command_center", "view"), async (c) => {
+  const tasks = await db
     .prepare(
       `SELECT t.*, u.full_name as assigned_to_name
        FROM tasks t
@@ -132,7 +132,7 @@ commandRoutes.post("/tasks", requirePermission("command_center", "create"), asyn
   if (!body.title) return c.json({ error: "title is required" }, 400);
   const tId = id("tsk_");
   const code = `TSK-${id("").slice(0, 6).toUpperCase()}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO tasks (id, task_code, title, description, related_module, assigned_to, assigned_by, priority, due_date, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
   ).run(tId, code, body.title, body.description ?? null, body.relatedModule ?? null, user.id, user.id, body.priority ?? "medium", body.dueDate ?? null);
@@ -141,24 +141,24 @@ commandRoutes.post("/tasks", requirePermission("command_center", "create"), asyn
 
 commandRoutes.post("/tasks/:id/complete", requirePermission("command_center", "edit"), async (c) => {
   const { notes } = (await c.req.json().catch(() => ({}))) as { notes?: string };
-  db.prepare(`UPDATE tasks SET status = 'completed', completion_notes = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE tasks SET status = 'completed', completion_notes = ? WHERE id = ?`).run(
     notes ?? "Completed",
     c.req.param("id"),
   );
   return c.json({ ok: true });
 });
 
-commandRoutes.get("/approvals", requirePermission("command_center", "view"), (c) => {
-  const quotations = db
+commandRoutes.get("/approvals", requirePermission("command_center", "view"), async (c) => {
+  const quotations = await db
     .prepare(`SELECT id, quote_code as code, 'Quotation' as module, amount as value, created_at FROM quotations WHERE approval_status = 'pending'`)
     .all();
-  const leave = db
+  const leave = await db
     .prepare(`SELECT lr.id, e.full_name as code, 'Leave Request' as module, 0 as value, lr.created_at FROM leave_requests lr JOIN employees e ON e.id = lr.employee_id WHERE lr.status = 'pending'`)
     .all();
-  const corrections = db
+  const corrections = await db
     .prepare(`SELECT ac.id, e.full_name as code, 'Attendance Correction' as module, 0 as value, ac.requested_at as created_at FROM attendance_corrections ac JOIN employees e ON e.id = ac.employee_id WHERE ac.status = 'pending'`)
     .all();
-  const payroll = db
+  const payroll = await db
     .prepare(`SELECT id, period_month as code, 'Payroll Run' as module, total_amount as value, created_at FROM payroll_runs WHERE status = 'draft'`)
     .all();
 
@@ -167,8 +167,8 @@ commandRoutes.get("/approvals", requirePermission("command_center", "view"), (c)
   });
 });
 
-commandRoutes.get("/activity", requirePermission("command_center", "view"), (c) => {
-  const events = db
+commandRoutes.get("/activity", requirePermission("command_center", "view"), async (c) => {
+  const events = await db
     .prepare(
       `SELECT a.*, u.full_name as actor_name
        FROM audit_logs a
@@ -180,11 +180,11 @@ commandRoutes.get("/activity", requirePermission("command_center", "view"), (c) 
 });
 
 // --- Reports & Analytics ---
-reportsAdminRoutes.get("/data", requirePermission("reports", "view"), (c) => {
+reportsAdminRoutes.get("/data", requirePermission("reports", "view"), async (c) => {
   const type = c.req.query("type") || "attendance";
   if (type === "attendance") {
     return c.json({
-      rows: db
+      rows: await db
         .prepare(
           `SELECT e.employee_code, e.full_name, COUNT(a.id) as total_events,
              SUM(CASE WHEN a.source = 'admin_manual' THEN 1 ELSE 0 END) as manual_entries
@@ -196,7 +196,7 @@ reportsAdminRoutes.get("/data", requirePermission("reports", "view"), (c) => {
   }
   if (type === "deployments") {
     return c.json({
-      rows: db
+      rows: await db
         .prepare(
           `SELECT dp.plan_code, cl.name as client_name, s.name as site_name, dp.required_guards,
              (SELECT COUNT(*) FROM deployments d WHERE d.site_id = dp.site_id AND d.status = 'active') as assigned_guards,
@@ -210,14 +210,14 @@ reportsAdminRoutes.get("/data", requirePermission("reports", "view"), (c) => {
   }
   if (type === "employees") {
     return c.json({
-      rows: db
+      rows: await db
         .prepare(`SELECT employee_code, full_name, designation, status, verification_status, training_status FROM employees`)
         .all(),
     });
   }
   if (type === "clients") {
     return c.json({
-      rows: db
+      rows: await db
         .prepare(
           `SELECT c.client_code, c.name, c.industry, c.status,
              (SELECT COUNT(*) FROM client_sites s WHERE s.client_id = c.id) as sites,
@@ -229,7 +229,7 @@ reportsAdminRoutes.get("/data", requirePermission("reports", "view"), (c) => {
   }
   if (type === "financial") {
     return c.json({
-      rows: db
+      rows: await db
         .prepare(
           `SELECT inv.invoice_code, c.name as client_name, inv.amount, inv.gst_amount, inv.status, inv.due_date
            FROM invoices inv JOIN clients c ON c.id = inv.client_id`,
@@ -239,7 +239,7 @@ reportsAdminRoutes.get("/data", requirePermission("reports", "view"), (c) => {
   }
   // branch performance
   return c.json({
-    rows: db
+    rows: await db
       .prepare(
         `SELECT b.code, b.name, b.city, b.state,
            (SELECT COUNT(*) FROM employees e WHERE e.branch_id = b.id AND e.status = 'active') as active_employees
@@ -249,8 +249,8 @@ reportsAdminRoutes.get("/data", requirePermission("reports", "view"), (c) => {
   });
 });
 
-reportsAdminRoutes.get("/exports", requirePermission("reports", "view"), (c) => {
-  const exports = db
+reportsAdminRoutes.get("/exports", requirePermission("reports", "view"), async (c) => {
+  const exports = await db
     .prepare(
       `SELECT eh.*, u.full_name as requested_by_name
        FROM export_history eh
@@ -268,7 +268,7 @@ reportsAdminRoutes.post("/exports", requirePermission("reports", "export"), asyn
     format?: string;
   };
   const exId = id("expj_");
-  db.prepare(`INSERT INTO export_history (id, report_name, requested_by, format, status) VALUES (?, ?, ?, ?, 'completed')`).run(
+  await db.prepare(`INSERT INTO export_history (id, report_name, requested_by, format, status) VALUES (?, ?, ?, ?, 'completed')`).run(
     exId,
     reportName || "Report Export",
     user.id,

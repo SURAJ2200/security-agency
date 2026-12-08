@@ -10,11 +10,11 @@ import { auditExtended } from "../../services/audit.js";
 import { notify, notifyRole } from "../../services/notifications.js";
 import { resolveSiteScopeIds } from "./helpers.js";
 
-export const supervisorStage5Routes = new Hono();
+export const supervisorOperationRoutes = new Hono();
 
 // ─── MODULE 08: PATROLS, TASKS, SITE INSPECTIONS & CORRECTIVE ACTIONS ────────
 
-supervisorStage5Routes.get("/patrols", requireSupervisorPerm("supervisor.patrols.read"), (c) => {
+supervisorOperationRoutes.get("/patrols", requireSupervisorPerm("supervisor.patrols.read"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const siteId = c.req.query("siteId");
   const date = c.req.query("date") || new Date().toISOString().slice(0, 10);
@@ -26,11 +26,11 @@ supervisorStage5Routes.get("/patrols", requireSupervisorPerm("supervisor.patrols
 
   const { clause, params } = sqlInClause(scopedSites);
   // Explicitly omit raw qr_token secrets from supervisor list view
-  const checkpoints = db
+  const checkpoints = await db
     .prepare(
       `SELECT pc.id, pc.site_id, pc.name, pc.sequence_no, s.name as site_name,
-              (SELECT pl.scanned_at FROM patrol_logs pl WHERE pl.checkpoint_id = pc.id AND date(pl.scanned_at) = ? ORDER BY pl.scanned_at DESC LIMIT 1) as last_scanned_at,
-              (SELECT e.full_name FROM patrol_logs pl JOIN employees e ON e.id = pl.employee_id WHERE pl.checkpoint_id = pc.id AND date(pl.scanned_at) = ? ORDER BY pl.scanned_at DESC LIMIT 1) as last_scanned_by
+              (SELECT pl.scanned_at FROM patrol_logs pl WHERE pl.checkpoint_id = pc.id AND substr(pl.scanned_at, 1, 10) = ? ORDER BY pl.scanned_at DESC LIMIT 1) as last_scanned_at,
+              (SELECT e.full_name FROM patrol_logs pl JOIN employees e ON e.id = pl.employee_id WHERE pl.checkpoint_id = pc.id AND substr(pl.scanned_at, 1, 10) = ? ORDER BY pl.scanned_at DESC LIMIT 1) as last_scanned_by
        FROM patrol_checkpoints pc
        JOIN client_sites s ON s.id = pc.site_id
        WHERE pc.site_id IN ${clause}
@@ -38,7 +38,7 @@ supervisorStage5Routes.get("/patrols", requireSupervisorPerm("supervisor.patrols
     )
     .all(date, date, ...params) as any[];
 
-  const logs = db
+  const logs = await db
     .prepare(
       `SELECT pl.id, pl.checkpoint_id, pc.name as checkpoint_name, pc.sequence_no, pc.site_id, s.name as site_name,
               pl.employee_id, e.full_name as employee_name, e.employee_code, pl.scanned_at, pl.notes
@@ -51,7 +51,7 @@ supervisorStage5Routes.get("/patrols", requireSupervisorPerm("supervisor.patrols
     )
     .all(...params);
 
-  const flags = db
+  const flags = await db
     .prepare(
       `SELECT pfe.*, s.name as site_name, pc.name as checkpoint_name, e.full_name as employee_name
        FROM patrol_flag_exceptions pfe
@@ -77,9 +77,9 @@ supervisorStage5Routes.get("/patrols", requireSupervisorPerm("supervisor.patrols
   });
 });
 
-supervisorStage5Routes.get("/patrols/:id", requireSupervisorPerm("supervisor.patrols.read"), (c) => {
+supervisorOperationRoutes.get("/patrols/:id", requireSupervisorPerm("supervisor.patrols.read"), async (c) => {
   const ctx = c.get("supervisorCtx");
-  const cp = db
+  const cp = await db
     .prepare(
       `SELECT pc.id, pc.site_id, pc.name, pc.sequence_no, s.name as site_name
        FROM patrol_checkpoints pc JOIN client_sites s ON s.id = pc.site_id WHERE pc.id = ?`,
@@ -87,7 +87,7 @@ supervisorStage5Routes.get("/patrols/:id", requireSupervisorPerm("supervisor.pat
     .get(c.req.param("id")) as any;
   if (!cp) return c.json({ error: "Checkpoint not found" }, 404);
   if (!assertSiteInScope(ctx, cp.site_id)) return c.json({ error: "Forbidden" }, 403);
-  const logs = db
+  const logs = await db
     .prepare(
       `SELECT pl.*, e.full_name as employee_name FROM patrol_logs pl JOIN employees e ON e.id = pl.employee_id WHERE pl.checkpoint_id = ? ORDER BY pl.scanned_at DESC LIMIT 30`,
     )
@@ -95,7 +95,7 @@ supervisorStage5Routes.get("/patrols/:id", requireSupervisorPerm("supervisor.pat
   return c.json({ checkpoint: cp, logs });
 });
 
-supervisorStage5Routes.post("/patrols/:id/flag", requireSupervisorPerm("supervisor.patrols.flag"), async (c) => {
+supervisorOperationRoutes.post("/patrols/:id/flag", requireSupervisorPerm("supervisor.patrols.flag"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const cpId = c.req.param("id");
   const body = (await c.req.json().catch(() => ({}))) as {
@@ -105,20 +105,20 @@ supervisorStage5Routes.post("/patrols/:id/flag", requireSupervisorPerm("supervis
   };
   if (!body.reason?.trim()) return c.json({ error: "Flag reason required" }, 400);
 
-  const cp = db.prepare(`SELECT id, site_id, name FROM patrol_checkpoints WHERE id = ?`).get(cpId) as
+  const cp = await db.prepare(`SELECT id, site_id, name FROM patrol_checkpoints WHERE id = ?`).get(cpId) as
     | { id: string; site_id: string; name: string }
     | undefined;
   if (!cp) return c.json({ error: "Checkpoint not found" }, 404);
   if (!assertSiteInScope(ctx, cp.site_id)) return c.json({ error: "Forbidden" }, 403);
 
   const flagId = id("pf_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO patrol_flag_exceptions (id, site_id, employee_id, checkpoint_id, supervisor_user_id, reason, escalated_to_ops, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'flagged')`,
   ).run(flagId, cp.site_id, body.employeeId || null, cp.id, ctx.user.id, body.reason.trim(), body.escalate ? 1 : 0);
 
   if (body.escalate) {
-    notifyRole("operations_manager", {
+    await notifyRole("operations_manager", {
       title: `Missed patrol escalated (${cp.name})`,
       body: body.reason.trim(),
       category: "operations",
@@ -126,7 +126,7 @@ supervisorStage5Routes.post("/patrols/:id/flag", requireSupervisorPerm("supervis
     });
   }
 
-  auditExtended({
+  await auditExtended({
     actorUserId: ctx.user.id,
     action: "supervisor_patrol_flagged",
     entityType: "patrol_flag_exception",
@@ -139,7 +139,7 @@ supervisorStage5Routes.post("/patrols/:id/flag", requireSupervisorPerm("supervis
 });
 
 // Assigned Operational Tasks (integrated directly with Employee Portal Duty Shifts / Tasks)
-supervisorStage5Routes.get("/tasks", requireSupervisorPerm("supervisor.patrols.read"), (c) => {
+supervisorOperationRoutes.get("/tasks", requireSupervisorPerm("supervisor.patrols.read"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const siteId = c.req.query("siteId");
   if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) {
@@ -149,7 +149,7 @@ supervisorStage5Routes.get("/tasks", requireSupervisorPerm("supervisor.patrols.r
   if (scopedSites.length === 0) return c.json({ tasks: [] });
   const { clause, params } = sqlInClause(scopedSites);
 
-  const tasks = db
+  const tasks = await db
     .prepare(
       `SELECT et.*, e.full_name as employee_name, e.employee_code, s.name as site_name
        FROM employee_tasks et
@@ -162,7 +162,7 @@ supervisorStage5Routes.get("/tasks", requireSupervisorPerm("supervisor.patrols.r
   return c.json({ tasks });
 });
 
-supervisorStage5Routes.post("/tasks", requireSupervisorPerm("supervisor.tasks.assign"), async (c) => {
+supervisorOperationRoutes.post("/tasks", requireSupervisorPerm("supervisor.tasks.assign"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const body = (await c.req.json().catch(() => ({}))) as {
     siteId: string;
@@ -178,12 +178,12 @@ supervisorStage5Routes.post("/tasks", requireSupervisorPerm("supervisor.tasks.as
     return c.json({ error: "siteId, employeeId, and title required" }, 400);
   }
   if (!assertSiteInScope(ctx, body.siteId)) return c.json({ error: "Forbidden" }, 403);
-  if (!employeeInSupervisorScope(ctx, body.employeeId)) {
+  if (!await employeeInSupervisorScope(ctx, body.employeeId)) {
     return c.json({ error: "Forbidden: employee not assigned to authorized sites" }, 403);
   }
 
   const taskId = id("tsk_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO employee_tasks (id, employee_id, site_id, shift_id, assigned_by_user_id, title, instructions, due_time, priority, required_evidence, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
   ).run(
@@ -199,11 +199,11 @@ supervisorStage5Routes.post("/tasks", requireSupervisorPerm("supervisor.tasks.as
     body.requiredEvidence ? 1 : 0,
   );
 
-  const emp = db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(body.employeeId) as
+  const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(body.employeeId) as
     | { user_id: string | null }
     | undefined;
   if (emp?.user_id) {
-    notify({
+    await notify({
       userId: emp.user_id,
       title: "New duty task assigned",
       body: body.title.trim(),
@@ -212,7 +212,7 @@ supervisorStage5Routes.post("/tasks", requireSupervisorPerm("supervisor.tasks.as
     });
   }
 
-  auditExtended({
+  await auditExtended({
     actorUserId: ctx.user.id,
     action: "supervisor_task_assigned",
     entityType: "employee_task",
@@ -224,14 +224,14 @@ supervisorStage5Routes.post("/tasks", requireSupervisorPerm("supervisor.tasks.as
 });
 
 // Site Inspections
-supervisorStage5Routes.get("/inspection-templates", requireSupervisorPerm("supervisor.patrols.read"), (c) => {
-  const templates = db.prepare(`SELECT * FROM inspection_templates WHERE status = 'active' ORDER BY is_default DESC`).all() as any[];
+supervisorOperationRoutes.get("/inspection-templates", requireSupervisorPerm("supervisor.patrols.read"), async (c) => {
+  const templates = await db.prepare(`SELECT * FROM inspection_templates WHERE status = 'active' ORDER BY is_default DESC`).all() as any[];
   return c.json({
     templates: templates.map((t) => ({ ...t, checklist: JSON.parse(t.checklist_json || "[]") })),
   });
 });
 
-supervisorStage5Routes.get("/inspections", requireSupervisorPerm("supervisor.patrols.read"), (c) => {
+supervisorOperationRoutes.get("/inspections", requireSupervisorPerm("supervisor.patrols.read"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const siteId = c.req.query("siteId");
   if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) return c.json({ error: "Forbidden" }, 403);
@@ -239,7 +239,7 @@ supervisorStage5Routes.get("/inspections", requireSupervisorPerm("supervisor.pat
   if (scopedSites.length === 0) return c.json({ inspections: [], scheduledRequests: [] });
   const { clause, params } = sqlInClause(scopedSites);
 
-  const inspections = db
+  const inspections = await db
     .prepare(
       `SELECT si.*, s.name as site_name, e.full_name as supervisor_name
        FROM site_inspections si
@@ -250,7 +250,7 @@ supervisorStage5Routes.get("/inspections", requireSupervisorPerm("supervisor.pat
     )
     .all(...params) as any[];
 
-  const scheduledRequests = db
+  const scheduledRequests = await db
     .prepare(
       `SELECT cir.*, s.name as site_name
        FROM client_inspection_requests cir
@@ -270,7 +270,7 @@ supervisorStage5Routes.get("/inspections", requireSupervisorPerm("supervisor.pat
   });
 });
 
-supervisorStage5Routes.post("/inspections", requireSupervisorPerm("supervisor.inspections.create"), async (c) => {
+supervisorOperationRoutes.post("/inspections", requireSupervisorPerm("supervisor.inspections.create"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const body = (await c.req.json().catch(() => ({}))) as {
     siteId: string;
@@ -304,8 +304,8 @@ supervisorStage5Routes.post("/inspections", requireSupervisorPerm("supervisor.in
   const status = body.submitNow ? "submitted" : "draft";
 
   const createdActions: string[] = [];
-  db.transaction(() => {
-    db.prepare(
+  await db.transaction(async () => {
+    await db.prepare(
       `INSERT INTO site_inspections (
          id, inspection_code, site_id, supervisor_id, shift_id, inspection_date, inspection_type,
          checklist_json, findings, uniform_compliant, equipment_compliant, photo_paths,
@@ -338,7 +338,7 @@ supervisorStage5Routes.post("/inspections", requireSupervisorPerm("supervisor.in
       for (const fi of itemsToCreate) {
         const caId = id("ca_");
         createdActions.push(caId);
-        db.prepare(
+        await db.prepare(
           `INSERT INTO corrective_actions (id, action_code, source_type, source_id, site_id, issue, priority, status)
            VALUES (?, ?, 'inspection', ?, ?, ?, 'high', 'open')`,
         ).run(
@@ -352,7 +352,7 @@ supervisorStage5Routes.post("/inspections", requireSupervisorPerm("supervisor.in
     }
 
     if (status === "submitted" && body.requestId) {
-      db.prepare(`UPDATE client_inspection_requests SET status = 'completed', inspection_id = ? WHERE id = ? AND site_id = ?`).run(
+      await db.prepare(`UPDATE client_inspection_requests SET status = 'completed', inspection_id = ? WHERE id = ? AND site_id = ?`).run(
         inspId,
         body.requestId,
         body.siteId,
@@ -361,7 +361,7 @@ supervisorStage5Routes.post("/inspections", requireSupervisorPerm("supervisor.in
   })();
 
   if (status === "submitted") {
-    notifyRole("operations_manager", {
+    await notifyRole("operations_manager", {
       title: `Site inspection submitted (${inspCode})`,
       body: `${overallResult === "action_required" ? `${failedItems.length} failed item(s) raised corrective actions.` : "Inspection satisfactory."}`,
       category: "operations",
@@ -369,7 +369,7 @@ supervisorStage5Routes.post("/inspections", requireSupervisorPerm("supervisor.in
     });
   }
 
-  auditExtended({
+  await auditExtended({
     actorUserId: ctx.user.id,
     action: status === "submitted" ? "supervisor_inspection_submitted" : "supervisor_inspection_draft_created",
     entityType: "site_inspection",
@@ -380,9 +380,9 @@ supervisorStage5Routes.post("/inspections", requireSupervisorPerm("supervisor.in
   return c.json({ id: inspId, inspection_code: inspCode, status, correctiveActionIds: createdActions }, 201);
 });
 
-supervisorStage5Routes.get("/inspections/:id", requireSupervisorPerm("supervisor.patrols.read"), (c) => {
+supervisorOperationRoutes.get("/inspections/:id", requireSupervisorPerm("supervisor.patrols.read"), async (c) => {
   const ctx = c.get("supervisorCtx");
-  const insp = db
+  const insp = await db
     .prepare(
       `SELECT si.*, s.name as site_name, e.full_name as supervisor_name
        FROM site_inspections si
@@ -402,13 +402,13 @@ supervisorStage5Routes.get("/inspections/:id", requireSupervisorPerm("supervisor
   });
 });
 
-supervisorStage5Routes.post(
+supervisorOperationRoutes.post(
   "/inspections/:id/submit",
   requireSupervisorPerm("supervisor.inspections.submit"),
-  (c) => {
+  async (c) => {
     const ctx = c.get("supervisorCtx");
     const inspId = c.req.param("id");
-    const insp = db.prepare(`SELECT * FROM site_inspections WHERE id = ?`).get(inspId) as any;
+    const insp = await db.prepare(`SELECT * FROM site_inspections WHERE id = ?`).get(inspId) as any;
     if (!insp) return c.json({ error: "Inspection not found" }, 404);
     if (!assertSiteInScope(ctx, insp.site_id)) return c.json({ error: "Forbidden" }, 403);
     if (insp.status === "submitted") return c.json({ error: "Inspection already submitted" }, 409);
@@ -416,10 +416,10 @@ supervisorStage5Routes.post(
     const checklist = JSON.parse(insp.checklist_json || "[]") as any[];
     const failedItems = checklist.filter((i) => i.status === "unsatisfactory");
 
-    db.transaction(() => {
-      db.prepare(`UPDATE site_inspections SET status = 'submitted', client_visible = 1 WHERE id = ?`).run(inspId);
+    await db.transaction(async () => {
+      await db.prepare(`UPDATE site_inspections SET status = 'submitted', client_visible = 1 WHERE id = ?`).run(inspId);
       for (const fi of failedItems) {
-        db.prepare(
+        await db.prepare(
           `INSERT INTO corrective_actions (id, action_code, source_type, source_id, site_id, issue, priority, status)
            VALUES (?, ?, 'inspection', ?, ?, ?, 'high', 'open')`,
         ).run(
@@ -432,14 +432,14 @@ supervisorStage5Routes.post(
       }
     })();
 
-    notifyRole("operations_manager", {
+    await notifyRole("operations_manager", {
       title: `Site inspection submitted (${insp.inspection_code || inspId})`,
       body: insp.findings,
       category: "operations",
       meta: { inspectionId: inspId, siteId: insp.site_id },
     });
 
-    auditExtended({
+    await auditExtended({
       actorUserId: ctx.user.id,
       action: "supervisor_inspection_submitted",
       entityType: "site_inspection",
@@ -450,7 +450,7 @@ supervisorStage5Routes.post(
   },
 );
 
-supervisorStage5Routes.get("/corrective-actions", requireSupervisorPerm("supervisor.patrols.read"), (c) => {
+supervisorOperationRoutes.get("/corrective-actions", requireSupervisorPerm("supervisor.patrols.read"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const siteId = c.req.query("siteId");
   if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) return c.json({ error: "Forbidden" }, 403);
@@ -458,7 +458,7 @@ supervisorStage5Routes.get("/corrective-actions", requireSupervisorPerm("supervi
   if (scopedSites.length === 0) return c.json({ actions: [] });
   const { clause, params } = sqlInClause(scopedSites);
 
-  const actions = db
+  const actions = await db
     .prepare(
       `SELECT ca.*, s.name as site_name, e.full_name as assigned_name
        FROM corrective_actions ca
@@ -471,7 +471,7 @@ supervisorStage5Routes.get("/corrective-actions", requireSupervisorPerm("supervi
   return c.json({ actions });
 });
 
-supervisorStage5Routes.post(
+supervisorOperationRoutes.post(
   "/corrective-actions/:id/update",
   requireSupervisorPerm("supervisor.corrective_actions.update"),
   async (c) => {
@@ -483,7 +483,7 @@ supervisorStage5Routes.post(
       resolutionNotes?: string;
     };
 
-    const ca = db.prepare(`SELECT * FROM corrective_actions WHERE id = ?`).get(caId) as any;
+    const ca = await db.prepare(`SELECT * FROM corrective_actions WHERE id = ?`).get(caId) as any;
     if (!ca) return c.json({ error: "Corrective action not found" }, 404);
     if (!assertSiteInScope(ctx, ca.site_id)) return c.json({ error: "Forbidden" }, 403);
 
@@ -496,20 +496,20 @@ supervisorStage5Routes.post(
     }
 
     const nextStatus = body.status || "pending_verification";
-    db.prepare(
+    await db.prepare(
       `UPDATE corrective_actions
        SET status = ?, evidence_notes = COALESCE(?, evidence_notes), resolution_notes = COALESCE(?, resolution_notes)
        WHERE id = ?`,
     ).run(nextStatus, body.evidenceNotes || null, body.resolutionNotes || null, caId);
 
-    notifyRole("operations_manager", {
+    await notifyRole("operations_manager", {
       title: `Corrective action updated (${ca.action_code})`,
       body: `Status: ${nextStatus} — ${body.resolutionNotes || body.evidenceNotes || ca.issue}`,
       category: "operations",
       meta: { correctiveActionId: caId, siteId: ca.site_id },
     });
 
-    auditExtended({
+    await auditExtended({
       actorUserId: ctx.user.id,
       action: "supervisor_corrective_action_updated",
       entityType: "corrective_action",

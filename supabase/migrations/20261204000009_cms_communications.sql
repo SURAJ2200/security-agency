@@ -1,4 +1,4 @@
--- Stage 9: Website CMS & Communications
+-- Website CMS & Communications
 
 CREATE TABLE IF NOT EXISTS cms_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

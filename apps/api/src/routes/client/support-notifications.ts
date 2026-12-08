@@ -4,15 +4,15 @@ import { db, id, nowIso } from "../../db/index.js";
 import { assertSiteAllowed, requireClientPerm, siteFilterSql } from "../../middleware/client-scope.js";
 import { auditExtended } from "../../services/audit.js";
 
-export const clientStage7Routes = new Hono();
+export const clientSupportNotificationRoutes = new Hono();
 
 // ─── Module 16: Support, Complaints & Help Center ────────────────────────────
 
-clientStage7Routes.get("/support", requireClientPerm("client.support.manage"), (c) => {
+clientSupportNotificationRoutes.get("/support", requireClientPerm("client.support.manage"), async (c) => {
   const ctx = c.get("clientCtx");
   const filter = siteFilterSql(ctx, "c.site_id");
 
-  const complaints = db
+  const complaints = await db
     .prepare(
       `SELECT c.*, s.name as site_name, u.full_name as raised_by_name
        FROM complaints c
@@ -23,7 +23,7 @@ clientStage7Routes.get("/support", requireClientPerm("client.support.manage"), (
     )
     .all(ctx.clientId, ...filter.params);
 
-  const tickets = db
+  const tickets = await db
     .prepare(
       `SELECT t.*, u.full_name as raised_by_name
        FROM support_tickets t
@@ -43,24 +43,24 @@ const complaintSchema = z.object({
   severity: z.enum(["low", "medium", "high", "critical"]).default("medium"),
 });
 
-clientStage7Routes.post("/complaints", requireClientPerm("client.support.manage"), async (c) => {
+clientSupportNotificationRoutes.post("/complaints", requireClientPerm("client.support.manage"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = complaintSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  if (d.siteId && !assertSiteAllowed(ctx, d.siteId)) {
+  if (d.siteId && !await assertSiteAllowed(ctx, d.siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
 
   const cmpId = id("cmp_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO complaints (id, client_id, site_id, raised_by, subject, description, severity, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'open')`,
   ).run(cmpId, ctx.clientId, d.siteId || null, actor.id, d.subject.trim(), d.description.trim(), d.severity);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_complaint_created",
     entityType: "complaint",
@@ -76,14 +76,14 @@ const ticketSchema = z.object({
   body: z.string().min(4).max(2000),
 });
 
-clientStage7Routes.post("/tickets", requireClientPerm("client.support.manage"), async (c) => {
+clientSupportNotificationRoutes.post("/tickets", requireClientPerm("client.support.manage"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = ticketSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
 
   const tktId = id("tkt_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO support_tickets (id, client_id, raised_by, subject, body, status)
      VALUES (?, ?, ?, ?, ?, 'open')`,
   ).run(tktId, ctx.clientId, actor.id, parsed.data.subject.trim(), parsed.data.body.trim());
@@ -91,16 +91,16 @@ clientStage7Routes.post("/tickets", requireClientPerm("client.support.manage"), 
   return c.json({ id: tktId, status: "open" }, 201);
 });
 
-clientStage7Routes.get("/tickets/:id/messages", requireClientPerm("client.support.manage"), (c) => {
+clientSupportNotificationRoutes.get("/tickets/:id/messages", requireClientPerm("client.support.manage"), async (c) => {
   const ctx = c.get("clientCtx");
   const ticketId = c.req.param("id") ?? "";
-  const ticket = db
+  const ticket = await db
     .prepare(`SELECT * FROM support_tickets WHERE id = ? AND client_id = ?`)
     .get(ticketId, ctx.clientId);
   if (!ticket) return c.json({ error: "Ticket not found" }, 404);
 
   // Strictly exclude internal SentriCore staff notes (is_internal = 1)
-  const messages = db
+  const messages = await db
     .prepare(
       `SELECT tm.id, tm.ticket_id, tm.sender_user_id, tm.message, tm.created_at,
               u.full_name as sender_name, u.role as sender_role
@@ -118,20 +118,20 @@ const ticketMsgSchema = z.object({
   message: z.string().min(1).max(2000),
 });
 
-clientStage7Routes.post("/tickets/:id/messages", requireClientPerm("client.support.manage"), async (c) => {
+clientSupportNotificationRoutes.post("/tickets/:id/messages", requireClientPerm("client.support.manage"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const ticketId = c.req.param("id") ?? "";
   const parsed = ticketMsgSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
 
-  const ticket = db
+  const ticket = await db
     .prepare(`SELECT id FROM support_tickets WHERE id = ? AND client_id = ?`)
     .get(ticketId, ctx.clientId);
   if (!ticket) return c.json({ error: "Ticket not found" }, 404);
 
   const msgId = id("tm_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO ticket_messages (id, ticket_id, sender_user_id, message, is_internal)
      VALUES (?, ?, ?, ?, 0)`,
   ).run(msgId, ticketId, actor.id, parsed.data.message.trim());
@@ -141,9 +141,9 @@ clientStage7Routes.post("/tickets/:id/messages", requireClientPerm("client.suppo
 
 // ─── Module 19: Notifications & Announcements ────────────────────────────────
 
-clientStage7Routes.get("/notifications", requireClientPerm("client.notifications.manage"), (c) => {
+clientSupportNotificationRoutes.get("/notifications", requireClientPerm("client.notifications.manage"), async (c) => {
   const user = c.get("user");
-  const notifications = db
+  const notifications = await db
     .prepare(
       `SELECT * FROM notifications
        WHERE user_id = ?
@@ -152,7 +152,7 @@ clientStage7Routes.get("/notifications", requireClientPerm("client.notifications
     )
     .all(user.id);
 
-  const announcements = db
+  const announcements = await db
     .prepare(
       `SELECT id, title, message, audience_role, priority, published_at, created_at
        FROM announcements
@@ -168,14 +168,14 @@ clientStage7Routes.get("/notifications", requireClientPerm("client.notifications
   return c.json({ notifications, announcements, unreadCount });
 });
 
-clientStage7Routes.post("/notifications/:id/read", requireClientPerm("client.notifications.manage"), (c) => {
+clientSupportNotificationRoutes.post("/notifications/:id/read", requireClientPerm("client.notifications.manage"), async (c) => {
   const user = c.get("user");
   const nid = c.req.param("id") ?? "";
   if (nid === "all") {
-    db.prepare(`UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE user_id = ?`).run(nowIso(), user.id);
+    await db.prepare(`UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE user_id = ?`).run(nowIso(), user.id);
     return c.json({ ok: true });
   }
-  const res = db
+  const res = await db
     .prepare(`UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ? AND user_id = ?`)
     .run(nowIso(), nid, user.id);
   if (res.changes === 0) return c.json({ error: "Notification not found" }, 404);

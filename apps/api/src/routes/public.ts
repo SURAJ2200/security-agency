@@ -3,8 +3,8 @@ import { db, id, nowIso } from "../db/index.js";
 
 export const publicRoutes = new Hono();
 
-publicRoutes.get("/jobs", (c) => {
-  const jobs = db
+publicRoutes.get("/jobs", async (c) => {
+  const jobs = await db
     .prepare(`SELECT id, title, location, description, created_at FROM job_listings WHERE status = 'open'`)
     .all();
   return c.json({ jobs });
@@ -12,10 +12,10 @@ publicRoutes.get("/jobs", (c) => {
 
 publicRoutes.post("/jobs/:id/apply", async (c) => {
   const body = await c.req.json();
-  const job = db.prepare(`SELECT id FROM job_listings WHERE id = ? AND status = 'open'`).get(c.req.param("id"));
+  const job = await db.prepare(`SELECT id FROM job_listings WHERE id = ? AND status = 'open'`).get(c.req.param("id"));
   if (!job) return c.json({ error: "Job not found" }, 404);
   const appId = id("app_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO job_applications (id, job_listing_id, applicant_name, email, phone, status, notes, created_at)
      VALUES (?, ?, ?, ?, ?, 'submitted', ?, ?)`,
   ).run(
@@ -30,8 +30,8 @@ publicRoutes.post("/jobs/:id/apply", async (c) => {
   return c.json({ id: appId }, 201);
 });
 
-publicRoutes.get("/settings/branding", (c) => {
-  const org = db
+publicRoutes.get("/settings/branding", async (c) => {
+  const org = await db
     .prepare(
       `SELECT id, name, legal_name, display_name, tagline, email, phone, website, logo_url
        FROM organizations LIMIT 1`,
@@ -49,7 +49,7 @@ publicRoutes.get("/settings/branding", (c) => {
         logo_url: string | null;
       }
     | undefined;
-  const row = db.prepare(`SELECT value FROM system_settings WHERE key = 'branding'`).get() as
+  const row = await db.prepare(`SELECT value FROM system_settings WHERE key = 'branding'`).get() as
     | { value: string }
     | undefined;
   const fallback = row ? JSON.parse(row.value) : {};

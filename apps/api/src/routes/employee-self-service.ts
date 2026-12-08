@@ -14,14 +14,14 @@ function requireEmployeeIdentity(c: any): string | null {
   return user?.employee_id || null;
 }
 
-// ─── Stage 1: Home, Preferences & Profile ────────────────────────────────────
+// ─── Home, Preferences & Profile ────────────────────────────────────
 
-employeeSelfServiceRoutes.get("/home", (c) => {
+employeeSelfServiceRoutes.get("/home", async (c) => {
   const user = c.get("user");
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  const employee = db
+  const employee = await db
     .prepare(
       `SELECT e.id, e.employee_code, e.full_name, e.designation, e.photo_url, e.phone, e.status,
               b.name as branch_name, b.phone as branch_phone
@@ -35,7 +35,7 @@ employeeSelfServiceRoutes.get("/home", (c) => {
   const today = new Date().toISOString().slice(0, 10);
 
   // Active shift today or active deployment
-  const todayShift = db
+  const todayShift = await db
     .prepare(
       `SELECT sh.id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
               s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
@@ -52,7 +52,7 @@ employeeSelfServiceRoutes.get("/home", (c) => {
 
   const activeDeployment =
     todayShift ||
-    (db
+    (await db
       .prepare(
         `SELECT d.id as deployment_id, d.shift_start as start_time, d.shift_end as end_time,
                 s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
@@ -66,28 +66,28 @@ employeeSelfServiceRoutes.get("/home", (c) => {
       )
       .get(empId) as any);
 
-  const approvedLeaveToday = db
+  const approvedLeaveToday = await db
     .prepare(
       `SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ? LIMIT 1`,
     )
     .get(empId, today, today);
 
   // Latest check-in / check-out within last 24h (supports overnight shifts)
-  const recentCheckIn = db
+  const recentCheckIn = await db
     .prepare(
       `SELECT id, site_id, recorded_at, validation_status
        FROM attendance
-       WHERE employee_id = ? AND type = 'check_in' AND datetime(recorded_at) >= datetime('now', '-20 hours')
+       WHERE employee_id = ? AND type = 'check_in' AND NULLIF(recorded_at, '')::timestamptz >= CURRENT_TIMESTAMP - interval '20 hours'
        ORDER BY recorded_at DESC LIMIT 1`,
     )
     .get(empId) as { id: string; site_id: string; recorded_at: string; validation_status: string } | undefined;
 
   const matchingCheckOut = recentCheckIn
-    ? (db
+    ? (await db
         .prepare(
           `SELECT id, recorded_at, validation_status
            FROM attendance
-           WHERE employee_id = ? AND type = 'check_out' AND datetime(recorded_at) >= datetime(?)
+           WHERE employee_id = ? AND type = 'check_out' AND NULLIF(recorded_at, '')::timestamptz >= NULLIF(?, '')::timestamptz
            ORDER BY recorded_at DESC LIMIT 1`,
         )
         .get(empId, recentCheckIn.recorded_at) as any)
@@ -107,7 +107,7 @@ employeeSelfServiceRoutes.get("/home", (c) => {
     dutyState = "not_started";
   }
 
-  const messages = db
+  const messages = await db
     .prepare(
       `SELECT id, title, body, category, read_at, acknowledged_at, created_at
        FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 5`,
@@ -115,19 +115,19 @@ employeeSelfServiceRoutes.get("/home", (c) => {
     .all(user.id) as any[];
 
   const unreadCount = (
-    db.prepare(`SELECT COUNT(*) as c FROM notifications WHERE user_id = ? AND read_at IS NULL`).get(user.id) as {
+    await db.prepare(`SELECT COUNT(*) as c FROM notifications WHERE user_id = ? AND read_at IS NULL`).get(user.id) as {
       c: number;
     }
   ).c;
 
   const tasksCount = (
-    db.prepare(`SELECT COUNT(*) as c FROM employee_tasks WHERE employee_id = ? AND status != 'completed'`).get(empId) as {
+    await db.prepare(`SELECT COUNT(*) as c FROM employee_tasks WHERE employee_id = ? AND status != 'completed'`).get(empId) as {
       c: number;
     }
   ).c;
   const patrolCount = activeDeployment?.site_id
     ? (
-        db.prepare(`SELECT COUNT(*) as c FROM patrol_checkpoints WHERE site_id = ?`).get(activeDeployment.site_id) as {
+        await db.prepare(`SELECT COUNT(*) as c FROM patrol_checkpoints WHERE site_id = ?`).get(activeDeployment.site_id) as {
           c: number;
         }
       ).c
@@ -154,7 +154,7 @@ employeeSelfServiceRoutes.patch("/preferences", async (c) => {
   if (body.locale && !["hi", "en"].includes(body.locale)) {
     return c.json({ error: "Invalid locale" }, 400);
   }
-  db.prepare(
+  await db.prepare(
     `UPDATE users SET locale = COALESCE(?, locale), audio_assist = COALESCE(?, audio_assist) WHERE id = ?`,
   ).run(
     body.locale || null,
@@ -164,12 +164,12 @@ employeeSelfServiceRoutes.patch("/preferences", async (c) => {
   return c.json({ ok: true });
 });
 
-employeeSelfServiceRoutes.get("/profile", (c) => {
+employeeSelfServiceRoutes.get("/profile", async (c) => {
   const user = c.get("user");
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  const employee = db
+  const employee = await db
     .prepare(
       `SELECT e.id, e.employee_code, e.full_name, e.designation, e.gender, e.phone, e.status,
               e.photo_url, e.training_status, e.verification_status, e.hire_date,
@@ -180,7 +180,7 @@ employeeSelfServiceRoutes.get("/profile", (c) => {
     )
     .get(user.branch_id || null, empId) as any;
 
-  const documents = db
+  const documents = await db
     .prepare(
       `SELECT id, doc_type, file_path, CASE WHEN expires_at IS NOT NULL THEN 'valid' ELSE 'uploaded' END as status, expires_at, created_at
        FROM employee_documents
@@ -188,11 +188,11 @@ employeeSelfServiceRoutes.get("/profile", (c) => {
     )
     .all(empId);
 
-  const trainings = db
+  const trainings = await db
     .prepare(`SELECT id, title, completed_at, status FROM training_records WHERE employee_id = ?`)
     .all(empId);
 
-  const equipment = db
+  const equipment = await db
     .prepare(
       `SELECT ea.id, ii.name, ii.category, 1 as quantity, ea.status, ea.assigned_at, ea.returned_at
        FROM equipment_assignments ea
@@ -201,7 +201,7 @@ employeeSelfServiceRoutes.get("/profile", (c) => {
     )
     .all(empId);
 
-  const changeRequests = db
+  const changeRequests = await db
     .prepare(`SELECT * FROM employee_profile_change_requests WHERE employee_id = ? ORDER BY created_at DESC LIMIT 10`)
     .all(empId);
 
@@ -242,7 +242,7 @@ employeeSelfServiceRoutes.post("/profile/change-requests", async (c) => {
     reason?: string;
   };
   const reqId = id("epcr_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO employee_profile_change_requests (id, employee_id, user_id, requested_fields_json, reason, status)
      VALUES (?, ?, ?, ?, ?, 'pending')`,
   ).run(reqId, empId, user.id, JSON.stringify(body), body.reason || "Employee profile update request");
@@ -250,14 +250,14 @@ employeeSelfServiceRoutes.post("/profile/change-requests", async (c) => {
   return c.json({ id: reqId, status: "pending" }, 201);
 });
 
-// ─── Stage 2: Duty & Attendance ──────────────────────────────────────────────
+// ─── Duty & Attendance ──────────────────────────────────────────────
 
-employeeSelfServiceRoutes.get("/duty", (c) => {
+employeeSelfServiceRoutes.get("/duty", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
   const today = new Date().toISOString().slice(0, 10);
 
-  const shifts = db
+  const shifts = await db
     .prepare(
       `SELECT sh.id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
               s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
@@ -273,7 +273,7 @@ employeeSelfServiceRoutes.get("/duty", (c) => {
     )
     .all(empId, today) as any[];
 
-  const deployment = db
+  const deployment = await db
     .prepare(
       `SELECT d.id, d.designation, d.shift_start, d.shift_end, d.start_date,
               s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
@@ -287,7 +287,7 @@ employeeSelfServiceRoutes.get("/duty", (c) => {
     )
     .get(empId);
 
-  const tasks = db
+  const tasks = await db
     .prepare(
       `SELECT id, site_id, shift_id, title, instructions, due_time, priority, required_evidence, status, completed_at, created_at
        FROM employee_tasks
@@ -311,12 +311,12 @@ employeeSelfServiceRoutes.post("/duty/issues", async (c) => {
   }
   const gid = id("grv_");
   const gCode = `GRV-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO grievances (id, grievance_code, employee_id, category, description, status, is_sensitive)
      VALUES (?, ?, ?, ?, ?, 'open', 0)`,
   ).run(gid, gCode, empId, `duty:${body.issueType || "other"}`, body.description.trim());
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "employee_duty_issue_reported",
     entityType: "grievance",
@@ -335,24 +335,24 @@ const attendanceActionSchema = z.object({
   qrToken: z.string().optional(),
 });
 
-function performAttendanceCheck(userId: string, empId: string, type: "check_in" | "check_out", data: z.infer<typeof attendanceActionSchema>) {
-  const site = db.prepare(`SELECT * FROM client_sites WHERE id = ?`).get(data.siteId) as any;
+async function performAttendanceCheck(userId: string, empId: string, type: "check_in" | "check_out", data: z.infer<typeof attendanceActionSchema>) {
+  const site = await db.prepare(`SELECT * FROM client_sites WHERE id = ?`).get(data.siteId) as any;
   if (!site) return { status: 404 as const, body: { error: "Duty location not found" } };
 
-  const deployment = db
+  const deployment = await db
     .prepare(`SELECT * FROM deployments WHERE employee_id = ? AND site_id = ? AND status = 'active'`)
     .get(empId, site.id);
   if (!deployment) return { status: 403 as const, body: { error: "You are not assigned to this duty location" } };
 
   if (type === "check_in") {
-    const openCheckIn = db
+    const openCheckIn = await db
       .prepare(
         `SELECT a.id, a.recorded_at FROM attendance a
          WHERE a.employee_id = ? AND a.site_id = ? AND a.type = 'check_in'
-           AND datetime(a.recorded_at) >= datetime('now', '-18 hours')
+           AND NULLIF(a.recorded_at, '')::timestamptz >= CURRENT_TIMESTAMP - interval '18 hours'
            AND NOT EXISTS (
              SELECT 1 FROM attendance co
-             WHERE co.employee_id = a.employee_id AND co.type = 'check_out' AND datetime(co.recorded_at) >= datetime(a.recorded_at)
+             WHERE co.employee_id = a.employee_id AND co.type = 'check_out' AND NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(a.recorded_at, '')::timestamptz
            )`,
       )
       .get(empId, site.id);
@@ -360,14 +360,14 @@ function performAttendanceCheck(userId: string, empId: string, type: "check_in" 
       return { status: 409 as const, body: { error: "Already checked in for this duty" } };
     }
   } else {
-    const openCheckIn = db
+    const openCheckIn = await db
       .prepare(
         `SELECT a.id FROM attendance a
          WHERE a.employee_id = ? AND a.site_id = ? AND a.type = 'check_in'
-           AND datetime(a.recorded_at) >= datetime('now', '-24 hours')
+           AND NULLIF(a.recorded_at, '')::timestamptz >= CURRENT_TIMESTAMP - interval '24 hours'
            AND NOT EXISTS (
              SELECT 1 FROM attendance co
-             WHERE co.employee_id = a.employee_id AND co.type = 'check_out' AND datetime(co.recorded_at) >= datetime(a.recorded_at)
+             WHERE co.employee_id = a.employee_id AND co.type = 'check_out' AND NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(a.recorded_at, '')::timestamptz
            )`,
       )
       .get(empId, site.id);
@@ -407,7 +407,7 @@ function performAttendanceCheck(userId: string, empId: string, type: "check_in" 
 
   const recordedAt = nowIso();
   const attId = id("att_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO attendance (
        id, employee_id, site_id, type, recorded_at, server_validated, validation_status,
        latitude, longitude, accuracy_meters, qr_verified, notes
@@ -427,7 +427,7 @@ function performAttendanceCheck(userId: string, empId: string, type: "check_in" 
     notes.join("; ") || null,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: userId,
     action: `employee_attendance_${type}`,
     entityType: "attendance",
@@ -447,7 +447,7 @@ employeeSelfServiceRoutes.post("/attendance/check-in", async (c) => {
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
   const parsed = attendanceActionSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
-  const res = performAttendanceCheck(user.id, empId, "check_in", parsed.data);
+  const res = await performAttendanceCheck(user.id, empId, "check_in", parsed.data);
   return c.json(res.body, res.status);
 });
 
@@ -457,7 +457,7 @@ employeeSelfServiceRoutes.post("/attendance/check-out", async (c) => {
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
   const parsed = attendanceActionSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
-  const res = performAttendanceCheck(user.id, empId, "check_out", parsed.data);
+  const res = await performAttendanceCheck(user.id, empId, "check_out", parsed.data);
   return c.json(res.body, res.status);
 });
 
@@ -477,7 +477,7 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  const existing = db
+  const existing = await db
     .prepare(`SELECT id, status, attendance_id FROM employee_attendance_sync WHERE client_sync_id = ?`)
     .get(d.clientSyncId) as { id: string; status: string; attendance_id: string } | undefined;
   if (existing) {
@@ -485,7 +485,7 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
   }
 
   const attId = id("att_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO attendance (
        id, employee_id, site_id, type, recorded_at, server_validated, validation_status,
        latitude, longitude, source, notes
@@ -502,7 +502,7 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
   );
 
   const syncId = id("eas_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO employee_attendance_sync (id, client_sync_id, employee_id, site_id, type, offline_recorded_at, status, attendance_id)
      VALUES (?, ?, ?, ?, ?, ?, 'needs_review', ?)`,
   ).run(syncId, d.clientSyncId, empId, d.siteId, d.type, d.offlineRecordedAt, attId);
@@ -510,11 +510,11 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
   return c.json({ id: syncId, attendanceId: attId, status: "needs_review" }, 201);
 });
 
-employeeSelfServiceRoutes.get("/attendance/history", (c) => {
+employeeSelfServiceRoutes.get("/attendance/history", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  const records = db
+  const records = await db
     .prepare(
       `SELECT a.id, a.type, a.recorded_at, a.validation_status, a.late_minutes, a.overtime_minutes, a.notes, s.name as site_name
        FROM attendance a
@@ -525,7 +525,7 @@ employeeSelfServiceRoutes.get("/attendance/history", (c) => {
     )
     .all(empId);
 
-  const corrections = db
+  const corrections = await db
     .prepare(
       `SELECT id, shift_date, proposed_status, reason, status, requested_at as created_at
        FROM attendance_corrections
@@ -544,7 +544,7 @@ employeeSelfServiceRoutes.post("/attendance/corrections", async (c) => {
   if (!body.shiftDate || !body.reason) return c.json({ error: "shiftDate and reason required" }, 400);
 
   const corrId = id("ac_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO attendance_corrections (id, employee_id, shift_date, proposed_status, reason, status)
      VALUES (?, ?, ?, ?, ?, 'pending')`,
   ).run(corrId, empId, body.shiftDate, body.proposedStatus || "present", body.reason.trim());
@@ -552,13 +552,13 @@ employeeSelfServiceRoutes.post("/attendance/corrections", async (c) => {
   return c.json({ id: corrId, status: "pending" }, 201);
 });
 
-// ─── Stage 3: Leave, Salary & Digital ID Card ────────────────────────────────
+// ─── Leave, Salary & Digital ID Card ────────────────────────────────
 
-employeeSelfServiceRoutes.get("/leave", (c) => {
+employeeSelfServiceRoutes.get("/leave", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  const balances = db
+  const balances = await db
     .prepare(
       `SELECT lt.id as leave_type_id, lt.name, lt.annual_allowance as annual_quota,
               MAX(0, lt.annual_allowance - COALESCE(lb.balance_days, lt.annual_allowance)) as used_days,
@@ -568,7 +568,7 @@ employeeSelfServiceRoutes.get("/leave", (c) => {
     )
     .all(empId);
 
-  const requests = db
+  const requests = await db
     .prepare(
       `SELECT lr.id, lr.start_date, lr.end_date, lr.reason, lr.status, lr.review_notes, lr.created_at,
               lt.name as leave_type_name
@@ -597,7 +597,7 @@ employeeSelfServiceRoutes.post("/leave", async (c) => {
   const d = parsed.data;
   if (d.endDate < d.startDate) return c.json({ error: "End date must be on or after start date" }, 400);
 
-  const overlap = db
+  const overlap = await db
     .prepare(
       `SELECT id FROM leave_requests
        WHERE employee_id = ? AND status IN ('pending', 'approved')
@@ -606,16 +606,16 @@ employeeSelfServiceRoutes.post("/leave", async (c) => {
     .get(empId, d.startDate, d.endDate);
   if (overlap) return c.json({ error: "Overlapping leave request already exists" }, 409);
 
-  let lt = db.prepare(`SELECT id FROM leave_types LIMIT 1`).get() as { id: string } | undefined;
+  let lt = await db.prepare(`SELECT id FROM leave_types LIMIT 1`).get() as { id: string } | undefined;
   if (!lt) {
-    const org = db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
+    const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
     const ltId = id("lt_");
-    db.prepare(`INSERT INTO leave_types (id, organization_id, name, code, annual_allowance) VALUES (?, ?, 'General Leave', 'GL', 12)`).run(ltId, org.id);
+    await db.prepare(`INSERT INTO leave_types (id, organization_id, name, code, annual_allowance) VALUES (?, ?, 'General Leave', 'GL', 12)`).run(ltId, org.id);
     lt = { id: ltId };
   }
 
   const lrId = id("lr_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO leave_requests (id, employee_id, leave_type_id, start_date, end_date, reason, status)
      VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
   ).run(lrId, empId, lt.id, d.startDate, d.endDate, `${d.reasonCategory}: ${d.notes || d.reasonCategory}`);
@@ -623,26 +623,26 @@ employeeSelfServiceRoutes.post("/leave", async (c) => {
   return c.json({ id: lrId, status: "pending" }, 201);
 });
 
-employeeSelfServiceRoutes.post("/leave/:id/withdraw", (c) => {
+employeeSelfServiceRoutes.post("/leave/:id/withdraw", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
   const lid = c.req.param("id") ?? "";
-  const req = db.prepare(`SELECT id, status FROM leave_requests WHERE id = ? AND employee_id = ?`).get(lid, empId) as
+  const req = await db.prepare(`SELECT id, status FROM leave_requests WHERE id = ? AND employee_id = ?`).get(lid, empId) as
     | { id: string; status: string }
     | undefined;
   if (!req) return c.json({ error: "Leave request not found" }, 404);
   if (req.status !== "pending") return c.json({ error: "Only pending leave requests can be withdrawn" }, 400);
 
-  db.prepare(`UPDATE leave_requests SET status = 'cancelled' WHERE id = ?`).run(lid);
+  await db.prepare(`UPDATE leave_requests SET status = 'cancelled' WHERE id = ?`).run(lid);
   return c.json({ ok: true, status: "cancelled" });
 });
 
-employeeSelfServiceRoutes.get("/salary", (c) => {
+employeeSelfServiceRoutes.get("/salary", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
   // Only show released / approved payroll runs
-  const payslips = db
+  const payslips = await db
     .prepare(
       `SELECT p.id, p.payroll_run_id, pr.period_month, pr.status as payroll_status,
               p.gross, p.deductions, p.net, p.epf, p.esi, p.details, p.created_at,
@@ -666,7 +666,7 @@ employeeSelfServiceRoutes.post("/salary/complaint", async (c) => {
 
   const gid = id("grv_");
   const gCode = `GRV-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO grievances (id, grievance_code, employee_id, category, description, status, is_sensitive)
      VALUES (?, ?, ?, 'salary', ?, 'open', 0)`,
   ).run(gid, gCode, empId, `${body.month || ""} — ${body.reason}${body.notes ? `: ${body.notes}` : ""}`.trim());
@@ -674,11 +674,11 @@ employeeSelfServiceRoutes.post("/salary/complaint", async (c) => {
   return c.json({ id: gid, status: "open" }, 201);
 });
 
-employeeSelfServiceRoutes.get("/id-card", (c) => {
+employeeSelfServiceRoutes.get("/id-card", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  const emp = db
+  const emp = await db
     .prepare(
       `SELECT e.id, e.employee_code, e.full_name, e.designation, e.photo_url, e.status, e.hire_date,
               b.name as branch_name
@@ -689,7 +689,7 @@ employeeSelfServiceRoutes.get("/id-card", (c) => {
     .get(empId) as any;
   if (!emp) return c.json({ error: "Employee not found" }, 404);
 
-  let card = db
+  let card = await db
     .prepare(
       `SELECT id, card_number, issued_at, expires_at, verification_ref, status FROM employee_id_cards WHERE employee_id = ? ORDER BY created_at DESC LIMIT 1`,
     )
@@ -699,11 +699,11 @@ employeeSelfServiceRoutes.get("/id-card", (c) => {
     const cid = id("idc_");
     const cardNum = `SC-${emp.employee_code}-${cid.slice(-4).toUpperCase()}`;
     const vRef = `SENTRICORE-ID:${cardNum}:${cid.slice(0, 10)}`;
-    db.prepare(
+    await db.prepare(
       `INSERT INTO employee_id_cards (id, employee_id, card_number, issued_at, expires_at, verification_ref, status)
        VALUES (?, ?, ?, date('now'), date('now', '+2 years'), ?, ?)`,
     ).run(cid, empId, cardNum, vRef, emp.status === "active" ? "active" : "revoked");
-    card = db
+    card = await db
       .prepare(`SELECT id, card_number, issued_at, expires_at, verification_ref, status FROM employee_id_cards WHERE id = ?`)
       .get(cid);
   }
@@ -715,13 +715,13 @@ employeeSelfServiceRoutes.get("/id-card", (c) => {
   });
 });
 
-// ─── Stage 4: Tasks, Patrols, Messages, Help, Grievances & Emergency ─────────
+// ─── Tasks, Patrols, Messages, Help, Grievances & Emergency ─────────
 
-employeeSelfServiceRoutes.get("/tasks", (c) => {
+employeeSelfServiceRoutes.get("/tasks", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  const tasks = db
+  const tasks = await db
     .prepare(
       `SELECT t.*, s.name as site_name
        FROM employee_tasks t
@@ -731,23 +731,23 @@ employeeSelfServiceRoutes.get("/tasks", (c) => {
     )
     .all(empId);
 
-  const dep = db
+  const dep = await db
     .prepare(`SELECT site_id FROM deployments WHERE employee_id = ? AND status = 'active' LIMIT 1`)
     .get(empId) as { site_id: string } | undefined;
 
   const checkpoints = dep
-    ? db
+    ? await db
         .prepare(`SELECT id, site_id, name, sequence_no FROM patrol_checkpoints WHERE site_id = ? ORDER BY sequence_no ASC`)
         .all(dep.site_id)
     : [];
 
   const today = new Date().toISOString().slice(0, 10);
-  const patrolLogs = db
+  const patrolLogs = await db
     .prepare(
       `SELECT pl.id, pl.checkpoint_id, pc.name as checkpoint_name, pl.scanned_at
        FROM patrol_logs pl
        JOIN patrol_checkpoints pc ON pc.id = pl.checkpoint_id
-       WHERE pl.employee_id = ? AND date(pl.scanned_at) = ?
+       WHERE pl.employee_id = ? AND substr(pl.scanned_at, 1, 10) = ?
        ORDER BY pl.scanned_at DESC`,
     )
     .all(empId, today);
@@ -759,14 +759,14 @@ employeeSelfServiceRoutes.post("/tasks/:id/complete", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
   const tid = c.req.param("id") ?? "";
-  const task = db.prepare(`SELECT id, status FROM employee_tasks WHERE id = ? AND employee_id = ?`).get(tid, empId) as
+  const task = await db.prepare(`SELECT id, status FROM employee_tasks WHERE id = ? AND employee_id = ?`).get(tid, empId) as
     | { id: string; status: string }
     | undefined;
   if (!task) return c.json({ error: "Task not found" }, 404);
   if (task.status === "completed") return c.json({ error: "Task already completed" }, 409);
 
   const body = (await c.req.json().catch(() => ({}))) as { notes?: string };
-  db.prepare(`UPDATE employee_tasks SET status = 'completed', completed_at = ?, evidence_notes = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE employee_tasks SET status = 'completed', completed_at = ?, evidence_notes = ? WHERE id = ?`).run(
     nowIso(),
     body.notes || null,
     tid,
@@ -780,10 +780,10 @@ employeeSelfServiceRoutes.post("/patrols/checkpoint", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { checkpointId?: string; qrToken?: string; notes?: string };
   if (!body.checkpointId) return c.json({ error: "checkpointId required" }, 400);
 
-  const cp = db.prepare(`SELECT * FROM patrol_checkpoints WHERE id = ?`).get(body.checkpointId) as any;
+  const cp = await db.prepare(`SELECT * FROM patrol_checkpoints WHERE id = ?`).get(body.checkpointId) as any;
   if (!cp) return c.json({ error: "Checkpoint not found" }, 404);
 
-  const assigned = db
+  const assigned = await db
     .prepare(`SELECT id FROM deployments WHERE employee_id = ? AND site_id = ? AND status = 'active'`)
     .get(empId, cp.site_id);
   if (!assigned) return c.json({ error: "Not assigned to this patrol site" }, 403);
@@ -793,7 +793,7 @@ employeeSelfServiceRoutes.post("/patrols/checkpoint", async (c) => {
   }
 
   const logId = id("pl_");
-  db.prepare(`INSERT INTO patrol_logs (id, checkpoint_id, employee_id, notes) VALUES (?, ?, ?, ?)`).run(
+  await db.prepare(`INSERT INTO patrol_logs (id, checkpoint_id, employee_id, notes) VALUES (?, ?, ?, ?)`).run(
     logId,
     cp.id,
     empId,
@@ -802,13 +802,13 @@ employeeSelfServiceRoutes.post("/patrols/checkpoint", async (c) => {
   return c.json({ id: logId, checkpointName: cp.name }, 201);
 });
 
-employeeSelfServiceRoutes.get("/messages", (c) => {
+employeeSelfServiceRoutes.get("/messages", async (c) => {
   const user = c.get("user");
-  const notifications = db
+  const notifications = await db
     .prepare(`SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`)
     .all(user.id);
 
-  const announcements = db
+  const announcements = await db
     .prepare(
       `SELECT id, title, message, priority, published_at, created_at
        FROM announcements
@@ -820,10 +820,10 @@ employeeSelfServiceRoutes.get("/messages", (c) => {
   return c.json({ notifications, announcements });
 });
 
-employeeSelfServiceRoutes.post("/messages/:id/read", (c) => {
+employeeSelfServiceRoutes.post("/messages/:id/read", async (c) => {
   const user = c.get("user");
   const nid = c.req.param("id") ?? "";
-  db.prepare(`UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ? AND user_id = ?`).run(
+  await db.prepare(`UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ? AND user_id = ?`).run(
     nowIso(),
     nid,
     user.id,
@@ -831,20 +831,20 @@ employeeSelfServiceRoutes.post("/messages/:id/read", (c) => {
   return c.json({ ok: true });
 });
 
-employeeSelfServiceRoutes.post("/messages/:id/acknowledge", (c) => {
+employeeSelfServiceRoutes.post("/messages/:id/acknowledge", async (c) => {
   const user = c.get("user");
   const nid = c.req.param("id") ?? "";
-  db.prepare(
+  await db.prepare(
     `UPDATE notifications SET read_at = COALESCE(read_at, ?), acknowledged_at = COALESCE(acknowledged_at, ?) WHERE id = ? AND user_id = ?`,
   ).run(nowIso(), nowIso(), nid, user.id);
   return c.json({ ok: true });
 });
 
-employeeSelfServiceRoutes.get("/help/contacts", (c) => {
+employeeSelfServiceRoutes.get("/help/contacts", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  const info = db
+  const info = await db
     .prepare(
       `SELECT sup.full_name as supervisor_name, sup.phone as supervisor_phone,
               b.name as branch_name, b.phone as branch_phone, b.email as branch_email
@@ -863,11 +863,11 @@ employeeSelfServiceRoutes.get("/help/contacts", (c) => {
   });
 });
 
-employeeSelfServiceRoutes.get("/grievances", (c) => {
+employeeSelfServiceRoutes.get("/grievances", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  const grievances = db
+  const grievances = await db
     .prepare(
       `SELECT id, grievance_code, category, description, status, resolution as resolution_notes, is_sensitive, created_at
        FROM grievances WHERE employee_id = ? ORDER BY created_at DESC LIMIT 30`,
@@ -886,7 +886,7 @@ employeeSelfServiceRoutes.post("/grievances", async (c) => {
   const isSensitive = ["harassment", "safety", "workplace_behaviour"].includes(body.category) ? 1 : 0;
   const gid = id("grv_");
   const gCode = `GRV-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO grievances (id, grievance_code, employee_id, category, description, status, is_sensitive)
      VALUES (?, ?, ?, ?, ?, 'open', ?)`,
   ).run(gid, gCode, empId, body.category, body.description.trim(), isSensitive);
@@ -907,27 +907,27 @@ employeeSelfServiceRoutes.post("/emergencies", async (c) => {
 
   let siteId = body.siteId;
   if (!siteId) {
-    const dep = db
+    const dep = await db
       .prepare(`SELECT site_id FROM deployments WHERE employee_id = ? AND status = 'active' LIMIT 1`)
       .get(empId) as { site_id: string } | undefined;
     siteId = dep?.site_id;
   }
   if (!siteId) {
-    const anySite = db.prepare(`SELECT id FROM client_sites LIMIT 1`).get() as { id: string } | undefined;
+    const anySite = await db.prepare(`SELECT id FROM client_sites LIMIT 1`).get() as { id: string } | undefined;
     siteId = anySite?.id;
   }
   if (!siteId) return c.json({ error: "No site reference available for emergency alert" }, 400);
 
   const incId = id("inc_");
   const incCode = `EMG-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO incidents (
        id, incident_code, site_id, reporter_user_id, category, severity, description,
        status, is_emergency, delivery_status, client_visible
      ) VALUES (?, ?, ?, ?, ?, 'critical', ?, 'reported', 1, 'queued', 1)`,
   ).run(incId, incCode, siteId, user.id, body.category || "Emergency Help", body.description || "Employee SOS alert");
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "employee_emergency_alert",
     entityType: "incident",
@@ -938,12 +938,12 @@ employeeSelfServiceRoutes.post("/emergencies", async (c) => {
   return c.json({ id: incId, incident_code: incCode, delivery_status: "queued" }, 201);
 });
 
-employeeSelfServiceRoutes.get("/incidents", (c) => {
+employeeSelfServiceRoutes.get("/incidents", async (c) => {
   const user = c.get("user");
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  const incidents = db
+  const incidents = await db
     .prepare(
       `SELECT i.* FROM incidents i
        WHERE i.reporter_user_id = ?
@@ -973,23 +973,23 @@ employeeSelfServiceRoutes.post("/incidents", async (c) => {
     return c.json({ error: "Category and incident description are required" }, 400);
   }
 
-  const deployment = db.prepare(
+  const deployment = await db.prepare(
     `SELECT site_id FROM deployments WHERE employee_id = ? AND status = 'active' LIMIT 1`,
   ).get(empId) as { site_id: string } | undefined;
-  const site = deployment || db.prepare(`SELECT id as site_id FROM client_sites LIMIT 1`).get() as { site_id: string } | undefined;
+  const site = deployment || await db.prepare(`SELECT id as site_id FROM client_sites LIMIT 1`).get() as { site_id: string } | undefined;
   if (!site) return c.json({ error: "No assigned site is available for this report" }, 400);
 
   const incidentId = id("inc_");
   const incidentCode = `INC-${Date.now().toString(36).toUpperCase().slice(-6)}`;
   const occurredNote = body.occurredAt ? `\nOccurrence: ${body.occurredAt}` : "";
-  db.prepare(
+  await db.prepare(
     `INSERT INTO incidents (
        id, incident_code, site_id, reporter_user_id, category, severity, description,
        status, is_emergency, delivery_status
      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'reported', 0, 'queued')`,
   ).run(incidentId, incidentCode, site.site_id, user.id, category, severity, `${description}${occurredNote}`);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "employee_incident_report",
     entityType: "incident",

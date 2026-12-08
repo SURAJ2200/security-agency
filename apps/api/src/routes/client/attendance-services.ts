@@ -4,14 +4,14 @@ import { db, id } from "../../db/index.js";
 import { assertSiteAllowed, requireClientPerm, siteFilterSql } from "../../middleware/client-scope.js";
 import { auditExtended } from "../../services/audit.js";
 
-export const clientStage4Routes = new Hono();
+export const clientAttendanceServiceRoutes = new Hono();
 
 // ─── Module 10: Attendance & Discrepancies ────────────────────────────────────
 
-clientStage4Routes.get("/attendance", requireClientPerm("client.attendance.read"), (c) => {
+clientAttendanceServiceRoutes.get("/attendance", requireClientPerm("client.attendance.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const siteId = c.req.query("siteId");
-  if (siteId && !assertSiteAllowed(ctx, siteId)) {
+  if (siteId && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
 
@@ -23,7 +23,7 @@ clientStage4Routes.get("/attendance", requireClientPerm("client.attendance.read"
   const params: any[] = [ctx.clientId, from, to, ...filter.params];
   if (siteId) params.push(siteId);
 
-  const records = db
+  const records = await db
     .prepare(
       `SELECT a.id, a.employee_id, e.full_name, e.employee_code, e.designation,
               a.site_id, s.name as site_name, a.type, a.recorded_at,
@@ -31,14 +31,14 @@ clientStage4Routes.get("/attendance", requireClientPerm("client.attendance.read"
        FROM attendance a
        JOIN client_sites s ON s.id = a.site_id
        JOIN employees e ON e.id = a.employee_id
-       WHERE s.client_id = ? AND date(a.recorded_at) BETWEEN ? AND ?${filter.clause}${siteClause}
+       WHERE s.client_id = ? AND substr(a.recorded_at, 1, 10) BETWEEN ? AND ?${filter.clause}${siteClause}
        ORDER BY a.recorded_at DESC
        LIMIT 300`,
     )
     .all(...params) as any[];
 
   const dFilter = siteFilterSql(ctx, "cad.site_id");
-  const disputes = db
+  const disputes = await db
     .prepare(
       `SELECT cad.*, s.name as site_name, e.full_name as employee_name, e.employee_code
        FROM client_attendance_disputes cad
@@ -80,19 +80,19 @@ const disputeSchema = z.object({
   evidenceUrl: z.string().max(400).optional().nullable(),
 });
 
-clientStage4Routes.post("/attendance/disputes", requireClientPerm("client.attendance.dispute"), async (c) => {
+clientAttendanceServiceRoutes.post("/attendance/disputes", requireClientPerm("client.attendance.dispute"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = disputeSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  if (!assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
-  const site = db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
+  if (!await assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
+  const site = await db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
   if (!site) return c.json({ error: "Site not found" }, 404);
 
   const disputeId = id("cad_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO client_attendance_disputes (
        id, client_id, site_id, attendance_id, employee_id, shift_date,
        discrepancy_type, description, evidence_url, reported_by, status
@@ -110,7 +110,7 @@ clientStage4Routes.post("/attendance/disputes", requireClientPerm("client.attend
     actor.id,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_attendance_dispute_created",
     entityType: "client_attendance_dispute",
@@ -123,10 +123,10 @@ clientStage4Routes.post("/attendance/disputes", requireClientPerm("client.attend
 
 // ─── Module 11: Service Requests ─────────────────────────────────────────────
 
-clientStage4Routes.get("/service-requests", requireClientPerm("client.requests.read"), (c) => {
+clientAttendanceServiceRoutes.get("/service-requests", requireClientPerm("client.requests.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const filter = siteFilterSql(ctx, "sr.site_id");
-  const requests = db
+  const requests = await db
     .prepare(
       `SELECT sr.*, s.name as site_name, u.full_name as created_by_name
        FROM service_requests sr
@@ -148,7 +148,7 @@ const serviceRequestSchema = z.object({
   priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
 });
 
-clientStage4Routes.post("/service-requests", requireClientPerm("client.services.request"), async (c) => {
+clientAttendanceServiceRoutes.post("/service-requests", requireClientPerm("client.services.request"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = serviceRequestSchema.safeParse(await c.req.json().catch(() => ({})));
@@ -156,14 +156,14 @@ clientStage4Routes.post("/service-requests", requireClientPerm("client.services.
   const d = parsed.data;
 
   if (d.siteId) {
-    if (!assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
-    const site = db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
+    if (!await assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
+    const site = await db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
     if (!site) return c.json({ error: "Site not found" }, 404);
   }
 
   const srId = id("sr_");
   const requestCode = `SR-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO service_requests (
        id, request_code, client_id, site_id, request_type, description,
        effective_date, priority, approval_status, created_by
@@ -180,7 +180,7 @@ clientStage4Routes.post("/service-requests", requireClientPerm("client.services.
     actor.id,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_service_request_created",
     entityType: "service_request",
@@ -193,10 +193,10 @@ clientStage4Routes.post("/service-requests", requireClientPerm("client.services.
 
 // ─── Module 12: Replacements ─────────────────────────────────────────────────
 
-clientStage4Routes.get("/replacements", requireClientPerm("client.attendance.read"), (c) => {
+clientAttendanceServiceRoutes.get("/replacements", requireClientPerm("client.attendance.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const filter = siteFilterSql(ctx, "rr.site_id");
-  const replacements = db
+  const replacements = await db
     .prepare(
       `SELECT rr.*, s.name as site_name,
               ae.full_name as assigned_employee_name, ae.employee_code as assigned_employee_code
@@ -217,19 +217,19 @@ const replacementSchema = z.object({
   reason: z.string().min(4).max(1000),
 });
 
-clientStage4Routes.post("/replacements", requireClientPerm("client.replacements.request"), async (c) => {
+clientAttendanceServiceRoutes.post("/replacements", requireClientPerm("client.replacements.request"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = replacementSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  if (!assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
-  const site = db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
+  if (!await assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
+  const site = await db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
   if (!site) return c.json({ error: "Site not found" }, 404);
 
   if (d.shiftId) {
-    const dup = db
+    const dup = await db
       .prepare(`SELECT id FROM replacement_requests WHERE site_id = ? AND shift_id = ? AND status = 'open'`)
       .get(d.siteId, d.shiftId);
     if (dup) {
@@ -238,11 +238,11 @@ clientStage4Routes.post("/replacements", requireClientPerm("client.replacements.
   }
 
   const rrId = id("rr_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO replacement_requests (id, site_id, shift_id, reason, status) VALUES (?, ?, ?, ?, 'open')`,
   ).run(rrId, d.siteId, d.shiftId || null, d.reason.trim());
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_replacement_requested",
     entityType: "replacement_request",

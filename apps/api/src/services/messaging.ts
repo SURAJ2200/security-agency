@@ -38,7 +38,7 @@ export async function sendMessage(payload: MessagePayload) {
   }
 
   if (payload.notificationId) {
-    db.prepare(
+    await db.prepare(
       `INSERT INTO notification_deliveries (id, notification_id, channel, status, provider, attempts, last_error)
        VALUES (?, ?, ?, ?, ?, 1, ?)`,
     ).run(
@@ -55,16 +55,16 @@ export async function sendMessage(payload: MessagePayload) {
 }
 
 export async function retryFailedDeliveries(limit = 20) {
-  const rows = db
+  const rows = (await db
     .prepare(
       `SELECT * FROM notification_deliveries
        WHERE status IN ('queued_demo','failed') AND attempts < 3
        ORDER BY created_at ASC LIMIT ?`,
     )
-    .all(limit) as Array<{ id: string; attempts: number }>;
+    .all(limit)) as Array<{ id: string; attempts: number }>;
 
   for (const row of rows) {
-    db.prepare(
+    await db.prepare(
       `UPDATE notification_deliveries SET attempts = ?, status = 'queued_demo', last_error = ?
        WHERE id = ?`,
     ).run(row.attempts + 1, "Retry scheduled via demo adapter", row.id);

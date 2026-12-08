@@ -6,9 +6,9 @@ export const notificationRoutes = new Hono();
 
 notificationRoutes.use("*", requireAuth);
 
-notificationRoutes.get("/", (c) => {
+notificationRoutes.get("/", async (c) => {
   const user = c.get("user");
-  const rows = db
+  const rows = await db
     .prepare(
       `SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`,
     )
@@ -18,17 +18,17 @@ notificationRoutes.get("/", (c) => {
   });
 });
 
-notificationRoutes.post("/:id/read", (c) => {
+notificationRoutes.post("/:id/read", async (c) => {
   const user = c.get("user");
-  db.prepare(
+  await db.prepare(
     `UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ?`,
   ).run(nowIso(), c.req.param("id"), user.id);
   return c.json({ ok: true });
 });
 
-notificationRoutes.post("/read-all", (c) => {
+notificationRoutes.post("/read-all", async (c) => {
   const user = c.get("user");
-  db.prepare(
+  await db.prepare(
     `UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL`,
   ).run(nowIso(), user.id);
   return c.json({ ok: true });

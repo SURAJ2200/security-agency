@@ -1,4 +1,4 @@
--- Stage 10: Command Center Tasks & Export History
+-- Command Center Tasks & Export History
 
 CREATE TABLE IF NOT EXISTS tasks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

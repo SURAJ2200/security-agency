@@ -4,14 +4,14 @@ import { sqlInClause } from "../../middleware/supervisor-scope.js";
 import { auditExtended } from "../../services/audit.js";
 import { computeSiteOperationalMetrics, resolveSiteScopeIds } from "./helpers.js";
 
-export const supervisorStage1Routes = new Hono();
+export const supervisorFoundationRoutes = new Hono();
 
-supervisorStage1Routes.get("/session", (c) => {
+supervisorFoundationRoutes.get("/session", async (c) => {
   const ctx = c.get("supervisorCtx");
   const { clause, params } = sqlInClause(ctx.authorizedSiteIds);
   const sites =
     ctx.authorizedSiteIds.length > 0
-      ? db
+      ? await db
           .prepare(
             `SELECT s.id, s.site_code, s.name, s.city, s.state, s.status, cl.name as client_name
              FROM client_sites s
@@ -23,7 +23,7 @@ supervisorStage1Routes.get("/session", (c) => {
       : [];
 
   const emp = ctx.supervisorEmployeeId
-    ? db
+    ? await db
         .prepare(
           `SELECT e.id, e.employee_code, e.full_name, e.designation, e.photo_url, e.phone, e.status,
                   b.name as branch_name, b.phone as branch_phone
@@ -50,7 +50,7 @@ supervisorStage1Routes.get("/session", (c) => {
   });
 });
 
-supervisorStage1Routes.get("/dashboard", (c) => {
+supervisorFoundationRoutes.get("/dashboard", async (c) => {
   const ctx = c.get("supervisorCtx");
   const requestedSite = c.req.query("siteId");
   if (requestedSite && requestedSite !== "all" && !ctx.isOpsOrAdmin && !ctx.authorizedSiteIds.includes(requestedSite)) {
@@ -59,18 +59,18 @@ supervisorStage1Routes.get("/dashboard", (c) => {
 
   const scopedSiteIds = resolveSiteScopeIds(ctx, requestedSite);
   const today = new Date().toISOString().slice(0, 10);
-  const metrics = computeSiteOperationalMetrics(scopedSiteIds, today);
+  const metrics = await computeSiteOperationalMetrics(scopedSiteIds, today);
   const { clause, params } = sqlInClause(scopedSiteIds);
 
   const sites =
     scopedSiteIds.length > 0
-      ? (db
+      ? (await db
           .prepare(
             `SELECT s.id, s.site_code, s.name, s.address, s.city, s.state, s.status,
                     s.required_guards, cl.name as client_name,
                     (SELECT COUNT(DISTINCT d.employee_id) FROM deployments d WHERE d.site_id = s.id AND d.status = 'active') as assigned_count,
-                    (SELECT COUNT(DISTINCT a.employee_id) FROM attendance a WHERE a.site_id = s.id AND date(a.recorded_at) = ? AND a.type = 'check_in'
-                       AND NOT EXISTS (SELECT 1 FROM attendance co WHERE co.employee_id = a.employee_id AND co.site_id = a.site_id AND co.type = 'check_out' AND datetime(co.recorded_at) >= datetime(a.recorded_at))
+                    (SELECT COUNT(DISTINCT a.employee_id) FROM attendance a WHERE a.site_id = s.id AND substr(a.recorded_at, 1, 10) = ? AND a.type = 'check_in'
+                       AND NOT EXISTS (SELECT 1 FROM attendance co WHERE co.employee_id = a.employee_id AND co.site_id = a.site_id AND co.type = 'check_out' AND NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(a.recorded_at, '')::timestamptz)
                     ) as on_duty_count,
                     (SELECT COUNT(*) FROM incidents i WHERE i.site_id = s.id AND i.status NOT IN ('resolved', 'closed')) as open_incidents
              FROM client_sites s
@@ -83,7 +83,7 @@ supervisorStage1Routes.get("/dashboard", (c) => {
 
   const upcomingShifts =
     scopedSiteIds.length > 0
-      ? db
+      ? await db
           .prepare(
             `SELECT sh.id, sh.shift_date, sh.start_time, sh.end_time, sh.status, sh.uncovered,
                     s.id as site_id, s.name as site_name,
@@ -99,7 +99,7 @@ supervisorStage1Routes.get("/dashboard", (c) => {
 
   const recentIncidents =
     scopedSiteIds.length > 0
-      ? db
+      ? await db
           .prepare(
             `SELECT i.id, i.incident_code, i.site_id, s.name as site_name, i.category, i.severity, i.status, i.is_emergency, i.acknowledged_at, i.created_at
              FROM incidents i
@@ -112,7 +112,7 @@ supervisorStage1Routes.get("/dashboard", (c) => {
 
   const dailyReportStatus =
     scopedSiteIds.length > 0
-      ? db
+      ? await db
           .prepare(
             `SELECT dsr.site_id, s.name as site_name, dsr.id as report_id, dsr.status, dsr.submitted_at
              FROM client_sites s
@@ -123,11 +123,11 @@ supervisorStage1Routes.get("/dashboard", (c) => {
           .all(today, ctx.user.id, ...params)
       : [];
 
-  const notifications = db
+  const notifications = await db
     .prepare(`SELECT id, title, body, category, read_at, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 6`)
     .all(ctx.user.id);
 
-  const opsManagers = db
+  const opsManagers = await db
     .prepare(`SELECT id, full_name, email, phone, role FROM users WHERE role IN ('operations_manager', 'branch_admin') AND is_active = 1 ORDER BY full_name LIMIT 5`)
     .all();
 
@@ -144,11 +144,11 @@ supervisorStage1Routes.get("/dashboard", (c) => {
   });
 });
 
-supervisorStage1Routes.get("/profile", (c) => {
+supervisorFoundationRoutes.get("/profile", async (c) => {
   const ctx = c.get("supervisorCtx");
   const { clause, params } = sqlInClause(ctx.authorizedSiteIds);
   const employee = ctx.supervisorEmployeeId
-    ? db
+    ? await db
         .prepare(
           `SELECT e.id, e.employee_code, e.full_name, e.designation, e.phone, e.photo_url, e.status, e.hire_date,
                   b.name as branch_name, b.phone as branch_phone, b.city as branch_city,
@@ -163,7 +163,7 @@ supervisorStage1Routes.get("/profile", (c) => {
 
   const assignedSites =
     ctx.authorizedSiteIds.length > 0
-      ? db
+      ? await db
           .prepare(
             `SELECT s.id, s.site_code, s.name, s.address, s.city, cl.name as client_name, s.status
              FROM client_sites s
@@ -174,7 +174,7 @@ supervisorStage1Routes.get("/profile", (c) => {
           .all(...params)
       : [];
 
-  const prefs = db
+  const prefs = await db
     .prepare(`SELECT * FROM supervisor_notification_preferences WHERE user_id = ?`)
     .get(ctx.user.id) || {
     in_app: 1,
@@ -186,12 +186,12 @@ supervisorStage1Routes.get("/profile", (c) => {
     theme: "light",
   };
 
-  const opsContacts = db
+  const opsContacts = await db
     .prepare(`SELECT id, full_name, email, phone, role FROM users WHERE role IN ('operations_manager', 'branch_admin') AND is_active = 1 LIMIT 5`)
     .all();
 
   const changeRequests = ctx.supervisorEmployeeId
-    ? db
+    ? await db
         .prepare(`SELECT id, requested_fields_json, reason, status, created_at FROM employee_profile_change_requests WHERE employee_id = ? ORDER BY created_at DESC LIMIT 10`)
         .all(ctx.supervisorEmployeeId)
     : [];
@@ -215,14 +215,14 @@ supervisorStage1Routes.get("/profile", (c) => {
   });
 });
 
-supervisorStage1Routes.post("/profile/change-requests", async (c) => {
+supervisorFoundationRoutes.post("/profile/change-requests", async (c) => {
   const ctx = c.get("supervisorCtx");
   const body = (await c.req.json().catch(() => ({}))) as { phone?: string; email?: string; reason?: string };
   if (!body.phone && !body.email) return c.json({ error: "Provide updated phone or email" }, 400);
   if (!ctx.supervisorEmployeeId) return c.json({ error: "Supervisor employee record required" }, 400);
 
   const reqId = id("epcr_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO employee_profile_change_requests (id, employee_id, user_id, requested_fields_json, reason, status)
      VALUES (?, ?, ?, ?, ?, 'pending')`,
   ).run(reqId, ctx.supervisorEmployeeId, ctx.user.id, JSON.stringify({ phone: body.phone, email: body.email }), body.reason || "Supervisor contact update request");
@@ -230,7 +230,7 @@ supervisorStage1Routes.post("/profile/change-requests", async (c) => {
   return c.json({ id: reqId, status: "pending" }, 201);
 });
 
-supervisorStage1Routes.patch("/preferences", async (c) => {
+supervisorFoundationRoutes.patch("/preferences", async (c) => {
   const ctx = c.get("supervisorCtx");
   const body = (await c.req.json().catch(() => ({}))) as {
     locale?: "en" | "hi";
@@ -243,19 +243,19 @@ supervisorStage1Routes.patch("/preferences", async (c) => {
   };
 
   if (body.locale && ["en", "hi"].includes(body.locale)) {
-    db.prepare(`UPDATE users SET locale = ? WHERE id = ?`).run(body.locale, ctx.user.id);
+    await db.prepare(`UPDATE users SET locale = ? WHERE id = ?`).run(body.locale, ctx.user.id);
   }
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO supervisor_notification_preferences (user_id, in_app, email, sms, push, daily_report_reminder, theme, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET
-       in_app = COALESCE(?, in_app),
-       email = COALESCE(?, email),
-       sms = COALESCE(?, sms),
-       push = COALESCE(?, push),
-       daily_report_reminder = COALESCE(?, daily_report_reminder),
-       theme = COALESCE(?, theme),
+       in_app = COALESCE(?, supervisor_notification_preferences.in_app),
+       email = COALESCE(?, supervisor_notification_preferences.email),
+       sms = COALESCE(?, supervisor_notification_preferences.sms),
+       push = COALESCE(?, supervisor_notification_preferences.push),
+       daily_report_reminder = COALESCE(?, supervisor_notification_preferences.daily_report_reminder),
+       theme = COALESCE(?, supervisor_notification_preferences.theme),
        updated_at = excluded.updated_at`,
   ).run(
     ctx.user.id,
@@ -277,9 +277,9 @@ supervisorStage1Routes.patch("/preferences", async (c) => {
   return c.json({ ok: true });
 });
 
-supervisorStage1Routes.get("/notifications", (c) => {
+supervisorFoundationRoutes.get("/notifications", async (c) => {
   const ctx = c.get("supervisorCtx");
-  const rows = db
+  const rows = await db
     .prepare(`SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 60`)
     .all(ctx.user.id) as Array<Record<string, unknown>>;
   return c.json({
@@ -287,23 +287,23 @@ supervisorStage1Routes.get("/notifications", (c) => {
   });
 });
 
-supervisorStage1Routes.patch("/notifications/:id/read", (c) => {
+supervisorFoundationRoutes.patch("/notifications/:id/read", async (c) => {
   const ctx = c.get("supervisorCtx");
-  const res = db
+  const res = await db
     .prepare(`UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ? AND user_id = ?`)
     .run(nowIso(), c.req.param("id"), ctx.user.id);
   if (res.changes === 0) return c.json({ error: "Notification not found" }, 404);
   return c.json({ ok: true });
 });
 
-supervisorStage1Routes.post("/notifications/:id/acknowledge", (c) => {
+supervisorFoundationRoutes.post("/notifications/:id/acknowledge", async (c) => {
   const ctx = c.get("supervisorCtx");
   const now = nowIso();
-  const res = db
+  const res = await db
     .prepare(`UPDATE notifications SET acknowledged_at = COALESCE(acknowledged_at, ?), read_at = COALESCE(read_at, ?) WHERE id = ? AND user_id = ?`)
     .run(now, now, c.req.param("id"), ctx.user.id);
   if (res.changes === 0) return c.json({ error: "Notification not found" }, 404);
-  auditExtended({
+  await auditExtended({
     actorUserId: ctx.user.id,
     action: "supervisor_notification_acknowledged",
     entityType: "notification",
@@ -312,8 +312,8 @@ supervisorStage1Routes.post("/notifications/:id/acknowledge", (c) => {
   return c.json({ ok: true });
 });
 
-supervisorStage1Routes.post("/notifications/read-all", (c) => {
+supervisorFoundationRoutes.post("/notifications/read-all", async (c) => {
   const ctx = c.get("supervisorCtx");
-  db.prepare(`UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL`).run(nowIso(), ctx.user.id);
+  await db.prepare(`UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL`).run(nowIso(), ctx.user.id);
   return c.json({ ok: true });
 });

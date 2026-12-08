@@ -21,9 +21,9 @@ const clientCreateSchema = z.object({
 });
 
 // List all clients with live summary counts
-clientAdminRoutes.get("/", requirePermission("clients", "view"), (c) => {
+clientAdminRoutes.get("/", requirePermission("clients", "view"), async (c) => {
   const user = c.get("user");
-  const rows = db
+  const rows = await db
     .prepare(
       `SELECT c.*,
          b.name as branch_name,
@@ -48,7 +48,7 @@ clientAdminRoutes.post("/", requirePermission("clients", "create"), async (c) =>
   const clientId = id("cli_");
   const clientCode = `CL-${id("").slice(0, 6).toUpperCase()}`;
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO clients (id, organization_id, client_code, name, industry, gstin, branch_id, billing_address, payment_terms, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
@@ -64,7 +64,7 @@ clientAdminRoutes.post("/", requirePermission("clients", "create"), async (c) =>
     d.status,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "client_created",
     entityType: "client",
@@ -76,7 +76,7 @@ clientAdminRoutes.post("/", requirePermission("clients", "create"), async (c) =>
 });
 
 // Contacts
-clientAdminRoutes.get("/contacts", requirePermission("clients", "view"), (c) => {
+clientAdminRoutes.get("/contacts", requirePermission("clients", "view"), async (c) => {
   const clientId = c.req.query("clientId");
   let sql = `
     SELECT cc.*, c.name as client_name
@@ -90,7 +90,7 @@ clientAdminRoutes.get("/contacts", requirePermission("clients", "view"), (c) => 
     params.push(clientId);
   }
   sql += ` ORDER BY cc.is_primary DESC, cc.name ASC`;
-  return c.json({ contacts: db.prepare(sql).all(...params) });
+  return c.json({ contacts: await db.prepare(sql).all(...params) });
 });
 
 clientAdminRoutes.post("/contacts", requirePermission("clients", "create"), async (c) => {
@@ -108,7 +108,7 @@ clientAdminRoutes.post("/contacts", requirePermission("clients", "create"), asyn
     return c.json({ error: "clientId, name, and email are required" }, 400);
   }
   const contactId = id("cc_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO client_contacts (id, client_id, name, email, phone, title, contact_type, billing_responsibility, escalation_responsibility, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
   ).run(
@@ -126,8 +126,8 @@ clientAdminRoutes.post("/contacts", requirePermission("clients", "create"), asyn
 });
 
 // Sites (admin all-sites view + create)
-clientAdminRoutes.get("/all-sites", requirePermission("clients", "view"), (c) => {
-  const rows = db
+clientAdminRoutes.get("/all-sites", requirePermission("clients", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT s.*, c.name as client_name,
          (SELECT COUNT(*) FROM deployments d WHERE d.site_id = s.id AND d.status = 'active') as active_deployments
@@ -161,7 +161,7 @@ clientAdminRoutes.post("/sites", requirePermission("clients", "create"), async (
   const siteId = id("site_");
   const siteCode = `ST-${id("").slice(0, 6).toUpperCase()}`;
   const qrToken = `SITE-${id("").slice(0, 8).toUpperCase()}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO client_sites (
        id, site_code, client_id, branch_id, name, address, city, state, pincode,
        latitude, longitude, geofence_radius_m, qr_token, required_guards, required_supervisors, security_instructions, status
@@ -188,8 +188,8 @@ clientAdminRoutes.post("/sites", requirePermission("clients", "create"), async (
 });
 
 // Client portal accounts
-clientAdminRoutes.get("/accounts", requirePermission("clients", "view"), (c) => {
-  const accounts = db
+clientAdminRoutes.get("/accounts", requirePermission("clients", "view"), async (c) => {
+  const accounts = await db
     .prepare(
       `SELECT u.id, u.email, u.full_name, u.phone, u.role, u.client_id, c.name as client_name, u.is_active, u.last_login_at
        FROM users u
@@ -202,8 +202,8 @@ clientAdminRoutes.get("/accounts", requirePermission("clients", "view"), (c) => 
 });
 
 // Service requests
-clientAdminRoutes.get("/service-requests", requirePermission("clients", "view"), (c) => {
-  const requests = db
+clientAdminRoutes.get("/service-requests", requirePermission("clients", "view"), async (c) => {
+  const requests = await db
     .prepare(
       `SELECT sr.*, c.name as client_name, s.name as site_name
        FROM service_requests sr
@@ -230,7 +230,7 @@ clientAdminRoutes.post("/service-requests", requirePermission("clients", "create
   }
   const srId = id("sr_");
   const requestCode = `SR-${id("").slice(0, 6).toUpperCase()}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO service_requests (id, request_code, client_id, site_id, request_type, description, effective_date, priority, created_by)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
@@ -252,15 +252,15 @@ clientAdminRoutes.post("/service-requests/:id/resolve", requirePermission("clien
     status: "approved" | "rejected";
     resolution?: string;
   };
-  db.prepare(
+  await db.prepare(
     `UPDATE service_requests SET approval_status = ?, resolution = ?, updated_at = ? WHERE id = ?`,
   ).run(status, resolution ?? null, nowIso(), c.req.param("id"));
   return c.json({ ok: true });
 });
 
 // Contracts & Renewals
-clientAdminRoutes.get("/contracts", requirePermission("clients", "view"), (c) => {
-  const contracts = db
+clientAdminRoutes.get("/contracts", requirePermission("clients", "view"), async (c) => {
+  const contracts = await db
     .prepare(
       `SELECT ctr.*,
               COALESCE(c.name, ctr.company_name, dr.organization_name) as client_name,
@@ -296,7 +296,7 @@ clientAdminRoutes.get("/contracts", requirePermission("clients", "view"), (c) =>
 clientAdminRoutes.patch("/contracts/:id", requirePermission("clients", "edit"), async (c) => {
   const actor = c.get("user");
   const contractId = c.req.param("id");
-  const existing = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as
+  const existing = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as
     | Record<string, any>
     | undefined;
   if (!existing) return c.json({ error: "Contract not found" }, 404);
@@ -320,7 +320,7 @@ clientAdminRoutes.patch("/contracts/:id", requirePermission("clients", "edit"), 
     remarks: isDraft ? "Draft updated" : "Submitted for management approval",
   });
 
-  db.prepare(
+  await db.prepare(
     `UPDATE contracts SET
        contract_title = ?, contract_type = ?, contract_date = ?, start_date = ?, end_date = ?, contract_months = ?,
        service_type = ?, billing_cycle = ?, billing_frequency = ?, notice_period_days = ?, renewal_terms = ?,
@@ -371,7 +371,7 @@ clientAdminRoutes.patch("/contracts/:id", requirePermission("clients", "edit"), 
     contractId,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: isDraft ? "contract_updated" : "contract_submitted_for_approval",
     entityType: "contract",
@@ -383,10 +383,10 @@ clientAdminRoutes.patch("/contracts/:id", requirePermission("clients", "edit"), 
   return c.json({ ok: true, status: nextStatus });
 });
 
-clientAdminRoutes.post("/contracts/:id/submit", requirePermission("clients", "edit"), (c) => {
+clientAdminRoutes.post("/contracts/:id/submit", requirePermission("clients", "edit"), async (c) => {
   const actor = c.get("user");
   const contractId = c.req.param("id");
-  const existing = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  const existing = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
   if (!existing) return c.json({ error: "Contract not found" }, 404);
   if (existing.status !== "draft") return c.json({ error: "Only draft contracts can be submitted" }, 400);
 
@@ -394,10 +394,10 @@ clientAdminRoutes.post("/contracts/:id/submit", requirePermission("clients", "ed
   const history = JSON.parse(String(existing.approval_history || "[]")) as any[];
   history.push({ action: "submitted_for_approval", by: actor.full_name, byId: actor.id, at: now, remarks: "Submitted for approval" });
 
-  db.prepare(
+  await db.prepare(
     `UPDATE contracts SET status = 'pending_approval', approval_status = 'pending_approval', approval_history = ?, updated_at = ? WHERE id = ?`,
   ).run(JSON.stringify(history), now, contractId);
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "contract_submitted_for_approval",
     entityType: "contract",
@@ -417,7 +417,7 @@ clientAdminRoutes.post("/contracts/:id/approve", requirePermission("clients", "a
   if (!body.decision || !["approve", "reject"].includes(body.decision)) {
     return c.json({ error: "Decision must be approve or reject" }, 400);
   }
-  const existing = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  const existing = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
   if (!existing) return c.json({ error: "Contract not found" }, 404);
   if (existing.status !== "pending_approval") {
     return c.json({ error: "Only contracts pending approval can be reviewed" }, 400);
@@ -439,7 +439,7 @@ clientAdminRoutes.post("/contracts/:id/approve", requirePermission("clients", "a
     remarks: body.remarks?.trim() || (approved ? "Approved by management" : "Changes requested"),
   });
 
-  db.prepare(
+  await db.prepare(
     `UPDATE contracts SET
        status = ?,
        approval_status = ?,
@@ -466,7 +466,7 @@ clientAdminRoutes.post("/contracts/:id/approve", requirePermission("clients", "a
     contractId,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: approved ? "contract_approved" : "contract_rejected",
     entityType: "contract",
@@ -477,10 +477,10 @@ clientAdminRoutes.post("/contracts/:id/approve", requirePermission("clients", "a
   return c.json({ ok: true, status: nextStatus, approvalStatus: nextApprovalStatus });
 });
 
-clientAdminRoutes.post("/contracts/:id/send-signature", requirePermission("clients", "edit"), (c) => {
+clientAdminRoutes.post("/contracts/:id/send-signature", requirePermission("clients", "edit"), async (c) => {
   const actor = c.get("user");
   const contractId = c.req.param("id");
-  const existing = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  const existing = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
   if (!existing) return c.json({ error: "Contract not found" }, 404);
   if (existing.status !== "approved" || existing.approval_status !== "approved") {
     return c.json({ error: "Contract must be approved before sending for signature" }, 400);
@@ -488,10 +488,10 @@ clientAdminRoutes.post("/contracts/:id/send-signature", requirePermission("clien
   const now = nowIso();
   const history = JSON.parse(String(existing.approval_history || "[]")) as any[];
   history.push({ action: "sent_for_signature", by: actor.full_name, byId: actor.id, at: now, remarks: "Sent for customer & company signatures" });
-  db.prepare(
+  await db.prepare(
     `UPDATE contracts SET status = 'sent_for_signature', signing_status = 'sent_for_signature', approval_history = ?, updated_at = ? WHERE id = ?`,
   ).run(JSON.stringify(history), now, contractId);
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "contract_sent_for_signature",
     entityType: "contract",
@@ -504,7 +504,7 @@ clientAdminRoutes.post("/contracts/:id/send-signature", requirePermission("clien
 clientAdminRoutes.post("/contracts/:id/sign", requirePermission("clients", "edit"), async (c) => {
   const actor = c.get("user");
   const contractId = c.req.param("id");
-  const existing = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  const existing = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
   if (!existing) return c.json({ error: "Contract not found" }, 404);
   if (!["approved", "sent_for_signature", "signed"].includes(existing.status)) {
     return c.json({ error: "Contract must be approved before recording signatures" }, 400);
@@ -535,7 +535,7 @@ clientAdminRoutes.post("/contracts/:id/sign", requirePermission("clients", "edit
     remarks: bothSigned ? "Signed by both customer and company" : "Partial signature recorded",
   });
 
-  db.prepare(
+  await db.prepare(
     `UPDATE contracts SET
        customer_rep_name = COALESCE(?, customer_rep_name),
        customer_rep_designation = COALESCE(?, customer_rep_designation),
@@ -567,7 +567,7 @@ clientAdminRoutes.post("/contracts/:id/sign", requirePermission("clients", "edit
     contractId,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: bothSigned ? "contract_signed" : "contract_partially_signed",
     entityType: "contract",
@@ -578,10 +578,10 @@ clientAdminRoutes.post("/contracts/:id/sign", requirePermission("clients", "edit
   return c.json({ ok: true, status: nextStatus, signingStatus });
 });
 
-clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "approve"), (c) => {
+clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "approve"), async (c) => {
   const actor = c.get("user");
   const contractId = c.req.param("id");
-  const ctr = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  const ctr = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
   if (!ctr) return c.json({ error: "Contract not found" }, 404);
   if (ctr.approval_status !== "approved") {
     return c.json({ error: "Contract must be approved before activation" }, 400);
@@ -594,24 +594,24 @@ clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "
   }
 
   const req = ctr.deployment_request_id
-    ? (db.prepare(`SELECT * FROM deployment_requests WHERE id = ?`).get(ctr.deployment_request_id) as Record<string, any> | undefined)
+    ? (await db.prepare(`SELECT * FROM deployment_requests WHERE id = ?`).get(ctr.deployment_request_id) as Record<string, any> | undefined)
     : undefined;
   const companyName = String(ctr.company_name || req?.organization_name || "Client");
   const now = nowIso();
 
   let clientId = ctr.client_id as string | null;
-  db.transaction(() => {
+  await db.transaction(async () => {
     if (!clientId) {
-      const existingClient = db
+      const existingClient = await db
         .prepare(`SELECT id FROM clients WHERE LOWER(name) = LOWER(?) LIMIT 1`)
         .get(companyName) as { id: string } | undefined;
       if (existingClient) {
         clientId = existingClient.id;
       } else {
         clientId = id("cli_");
-        const org = db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
+        const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
         const clientCode = `CL-${id("").slice(0, 6).toUpperCase()}`;
-        db.prepare(
+        await db.prepare(
           `INSERT INTO clients (id, organization_id, client_code, name, industry, billing_address, payment_terms, account_manager_id, status)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
         ).run(
@@ -627,12 +627,12 @@ clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "
       }
     }
 
-    const existingSite = db
+    const existingSite = await db
       .prepare(`SELECT id FROM client_sites WHERE client_id = ? LIMIT 1`)
       .get(clientId) as { id: string } | undefined;
     if (!existingSite) {
       const siteId = id("site_");
-      db.prepare(
+      await db.prepare(
         `INSERT INTO client_sites (
            id, client_id, site_code, name, address, city, state, pincode,
            required_guards, required_supervisors, qr_token, status
@@ -655,7 +655,7 @@ clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "
     const history = JSON.parse(String(ctr.approval_history || "[]")) as any[];
     history.push({ action: "activated", by: actor.full_name, byId: actor.id, at: now, remarks: "Contract activated and client linked" });
 
-    db.prepare(`UPDATE contracts SET client_id = ?, status = 'active', approval_history = ?, updated_at = ? WHERE id = ?`).run(
+    await db.prepare(`UPDATE contracts SET client_id = ?, status = 'active', approval_history = ?, updated_at = ? WHERE id = ?`).run(
       clientId,
       JSON.stringify(history),
       now,
@@ -663,27 +663,27 @@ clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "
     );
 
     if (ctr.deployment_request_id) {
-      db.prepare(`UPDATE deployment_requests SET status = 'contract_approved', client_id = ?, updated_at = ? WHERE id = ?`).run(
+      await db.prepare(`UPDATE deployment_requests SET status = 'contract_approved', client_id = ?, updated_at = ? WHERE id = ?`).run(
         clientId,
         now,
         ctr.deployment_request_id,
       );
-      db.prepare(`UPDATE leads SET status = 'won', updated_at = ? WHERE converted_request_id = ?`).run(
+      await db.prepare(`UPDATE leads SET status = 'won', updated_at = ? WHERE converted_request_id = ?`).run(
         now,
         ctr.deployment_request_id,
       );
     } else if (ctr.lead_id) {
-      db.prepare(`UPDATE leads SET status = 'won', updated_at = ? WHERE id = ?`).run(now, ctr.lead_id);
+      await db.prepare(`UPDATE leads SET status = 'won', updated_at = ? WHERE id = ?`).run(now, ctr.lead_id);
     }
   })();
 
-  notifyRole("operations_manager", {
+  await notifyRole("operations_manager", {
     title: "Contract activated — deployment planning ready",
     body: `${ctr.contract_code} (${companyName}) is active (${ctr.guards_count || 0}G / ${ctr.supervisors_count || 0}S).`,
     category: "contract",
     meta: { contractId, clientId },
   });
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "contract_activated",
     entityType: "contract",
@@ -700,19 +700,19 @@ clientAdminRoutes.post("/contracts/:id/terminate", requirePermission("clients", 
   const contractId = c.req.param("id");
   const body = (await c.req.json().catch(() => ({}))) as { status?: "terminated" | "cancelled"; reason?: string };
   const targetStatus = body.status === "cancelled" ? "cancelled" : "terminated";
-  const ctr = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  const ctr = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
   if (!ctr) return c.json({ error: "Contract not found" }, 404);
 
   const now = nowIso();
   const history = JSON.parse(String(ctr.approval_history || "[]")) as any[];
   history.push({ action: targetStatus, by: actor.full_name, byId: actor.id, at: now, remarks: body.reason || targetStatus });
-  db.prepare(`UPDATE contracts SET status = ?, approval_history = ?, updated_at = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE contracts SET status = ?, approval_history = ?, updated_at = ? WHERE id = ?`).run(
     targetStatus,
     JSON.stringify(history),
     now,
     contractId,
   );
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: `contract_${targetStatus}`,
     entityType: "contract",
@@ -723,8 +723,8 @@ clientAdminRoutes.post("/contracts/:id/terminate", requirePermission("clients", 
   return c.json({ ok: true, status: targetStatus });
 });
 
-clientAdminRoutes.get("/renewals", requirePermission("clients", "view"), (c) => {
-  const expiringContracts = db
+clientAdminRoutes.get("/renewals", requirePermission("clients", "view"), async (c) => {
+  const expiringContracts = await db
     .prepare(
       `SELECT ctr.*, c.name as client_name,
          CAST(julianday(ctr.end_date) - julianday('now') AS INTEGER) as days_remaining
@@ -734,7 +734,7 @@ clientAdminRoutes.get("/renewals", requirePermission("clients", "view"), (c) => 
        ORDER BY ctr.end_date ASC`,
     )
     .all();
-  const renewals = db
+  const renewals = await db
     .prepare(
       `SELECT r.*, ctr.contract_code, c.name as client_name
        FROM contract_renewals r
@@ -749,14 +749,14 @@ clientAdminRoutes.get("/renewals", requirePermission("clients", "view"), (c) => 
 clientAdminRoutes.post("/contracts/:id/renew", requirePermission("clients", "create"), async (c) => {
   const user = c.get("user");
   const contractId = c.req.param("id");
-  const ctr = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as
+  const ctr = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as
     | { id: string; client_id: string; amount: number; end_date: string }
     | undefined;
   if (!ctr) return c.json({ error: "Contract not found" }, 404);
 
   const body = (await c.req.json().catch(() => ({}))) as { proposedAmount?: number; notes?: string };
   const renId = id("ren_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO contract_renewals (id, contract_id, client_id, responsible_user_id, renewal_status, proposed_amount, notes)
      VALUES (?, ?, ?, ?, 'in_progress', ?, ?)`,
   ).run(renId, ctr.id, ctr.client_id, user.id, body.proposedAmount ?? ctr.amount, body.notes ?? null);
@@ -764,15 +764,15 @@ clientAdminRoutes.post("/contracts/:id/renew", requirePermission("clients", "cre
 });
 
 // Client detail (MUST stay after static sub-routes)
-clientAdminRoutes.get("/detail/:id", requirePermission("clients", "view"), (c) => {
+clientAdminRoutes.get("/detail/:id", requirePermission("clients", "view"), async (c) => {
   const cid = c.req.param("id");
-  const client = db.prepare(`SELECT * FROM clients WHERE id = ?`).get(cid);
+  const client = await db.prepare(`SELECT * FROM clients WHERE id = ?`).get(cid);
   if (!client) return c.json({ error: "Client not found" }, 404);
 
-  const contacts = db.prepare(`SELECT * FROM client_contacts WHERE client_id = ?`).all(cid);
-  const sites = db.prepare(`SELECT * FROM client_sites WHERE client_id = ?`).all(cid);
-  const contracts = db.prepare(`SELECT * FROM contracts WHERE client_id = ? ORDER BY created_at DESC`).all(cid);
-  const workforce = db
+  const contacts = await db.prepare(`SELECT * FROM client_contacts WHERE client_id = ?`).all(cid);
+  const sites = await db.prepare(`SELECT * FROM client_sites WHERE client_id = ?`).all(cid);
+  const contracts = await db.prepare(`SELECT * FROM contracts WHERE client_id = ? ORDER BY created_at DESC`).all(cid);
+  const workforce = await db
     .prepare(
       `SELECT d.*, e.full_name, e.employee_code, s.name as site_name
        FROM deployments d
@@ -781,23 +781,23 @@ clientAdminRoutes.get("/detail/:id", requirePermission("clients", "view"), (c) =
        WHERE d.client_id = ?`,
     )
     .all(cid);
-  const invoices = db.prepare(`SELECT * FROM invoices WHERE client_id = ? ORDER BY created_at DESC`).all(cid);
-  const incidents = db
+  const invoices = await db.prepare(`SELECT * FROM invoices WHERE client_id = ? ORDER BY created_at DESC`).all(cid);
+  const incidents = await db
     .prepare(
       `SELECT i.*, s.name as site_name FROM incidents i
        JOIN client_sites s ON s.id = i.site_id
        WHERE s.client_id = ? ORDER BY i.created_at DESC`,
     )
     .all(cid);
-  const serviceRequests = db
+  const serviceRequests = await db
     .prepare(`SELECT * FROM service_requests WHERE client_id = ? ORDER BY created_at DESC`)
     .all(cid);
 
   return c.json({ client, contacts, sites, contracts, workforce, invoices, incidents, serviceRequests });
 });
 
-clientAdminRoutes.get("/site-requests", (c) => {
-  const requests = db
+clientAdminRoutes.get("/site-requests", async (c) => {
+  const requests = await db
     .prepare(
       `SELECT r.*, c.name as client_name, u.full_name as requested_by_name
        FROM client_site_requests r
@@ -816,7 +816,7 @@ clientAdminRoutes.patch("/site-requests/:id/review", requirePermission("clients"
   if (!body.status || !["approved", "rejected"].includes(body.status)) {
     return c.json({ error: "status must be 'approved' or 'rejected'" }, 400);
   }
-  const req = db.prepare(`SELECT * FROM client_site_requests WHERE id = ?`).get(reqId) as any;
+  const req = await db.prepare(`SELECT * FROM client_site_requests WHERE id = ?`).get(reqId) as any;
   if (!req) return c.json({ error: "Site request not found" }, 404);
 
   let createdOrUpdatedSiteId = req.site_id || null;
@@ -825,7 +825,7 @@ clientAdminRoutes.patch("/site-requests/:id/review", requirePermission("clients"
       createdOrUpdatedSiteId = id("site_");
       const siteCode = `SITE-${Date.now().toString(36).toUpperCase().slice(-5)}`;
       const qrToken = `qr_${createdOrUpdatedSiteId}_${Math.random().toString(36).slice(2, 10)}`;
-      db.prepare(
+      await db.prepare(
         `INSERT INTO client_sites (
            id, client_id, site_code, name, address, city, state, pincode,
            required_guards, required_supervisors, security_instructions, status, qr_token
@@ -845,7 +845,7 @@ clientAdminRoutes.patch("/site-requests/:id/review", requirePermission("clients"
         qrToken,
       );
     } else if (req.request_type === "update_site" && req.site_id) {
-      db.prepare(
+      await db.prepare(
         `UPDATE client_sites SET
            name = COALESCE(?, name),
            address = COALESCE(?, address),
@@ -871,11 +871,11 @@ clientAdminRoutes.patch("/site-requests/:id/review", requirePermission("clients"
     }
   }
 
-  db.prepare(
+  await db.prepare(
     `UPDATE client_site_requests SET status = ?, admin_notes = ?, reviewed_by = ?, reviewed_at = ?, site_id = COALESCE(?, site_id) WHERE id = ?`,
   ).run(body.status, body.admin_notes?.trim() || null, actor.id, nowIso(), createdOrUpdatedSiteId, reqId);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: `admin_site_request_${body.status}`,
     entityType: "client_site_request",

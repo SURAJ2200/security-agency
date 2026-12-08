@@ -1,4 +1,4 @@
--- Stage 3: Recruitment & Employee Management
+-- Recruitment & Employee Management
 
 CREATE TABLE IF NOT EXISTS employee_private_details (
   employee_id UUID PRIMARY KEY REFERENCES employees(id) ON DELETE CASCADE,

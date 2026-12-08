@@ -14,9 +14,9 @@ import { computeEffectiveAccess } from "../services/rbac.js";
 
 export const authRoutes = new Hono();
 
-function attachPermissions(user: Omit<DbUser, "password_hash">) {
-  const roleRec = getRoleRecord(user.role);
-  const access = computeEffectiveAccess(user.id);
+async function attachPermissions(user: Omit<DbUser, "password_hash">) {
+  const roleRec = await getRoleRecord(user.role);
+  const access = await computeEffectiveAccess(user.id);
   return {
     ...user,
     permissions: access?.adminPermissions ?? roleRec.permissions,
@@ -33,12 +33,12 @@ authRoutes.post("/login", async (c) => {
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
   const email = body.data.email.trim().toLowerCase();
-  const user = db
+  const user = (await db
     .prepare(`SELECT * FROM users WHERE email = ?`)
-    .get(email) as (DbUser & { failed_login_attempts?: number; locked_until?: string | null }) | undefined;
+    .get(email)) as (DbUser & { failed_login_attempts?: number; locked_until?: string | null }) | undefined;
 
   if (!user) {
-    recordSecurityEvent({
+    await recordSecurityEvent({
       eventType: "login_failed",
       severity: "warning",
       details: { email, reason: "unknown_user" },
@@ -47,7 +47,7 @@ authRoutes.post("/login", async (c) => {
   }
 
   if (user.is_active !== 1) {
-    recordSecurityEvent({
+    await recordSecurityEvent({
       organizationId: user.organization_id,
       userId: user.id,
       eventType: "login_blocked_suspended",
@@ -64,12 +64,12 @@ authRoutes.post("/login", async (c) => {
   if (!verifyPassword(body.data.password, user.password_hash)) {
     const attempts = (user.failed_login_attempts ?? 0) + 1;
     const lockedUntil = attempts >= 5 ? new Date(Date.now() + 30 * 60_000).toISOString() : null;
-    db.prepare(`UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?`).run(
+    await db.prepare(`UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?`).run(
       attempts,
       lockedUntil,
       user.id,
     );
-    recordSecurityEvent({
+    await recordSecurityEvent({
       organizationId: user.organization_id,
       userId: user.id,
       eventType: lockedUntil ? "account_locked" : "login_failed",
@@ -79,17 +79,17 @@ authRoutes.post("/login", async (c) => {
     return c.json({ error: "Invalid credentials" }, 401);
   }
 
-  db.prepare(
+  await db.prepare(
     `UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = ? WHERE id = ?`,
   ).run(nowIso(), user.id);
 
   const token = randomBytes(32).toString("hex");
   const expires = new Date(Date.now() + 1000 * 60 * 60 * 12).toISOString();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`,
   ).run(id("ses_"), user.id, hashToken(token), expires);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "login",
     entityType: "session",
@@ -97,7 +97,7 @@ authRoutes.post("/login", async (c) => {
     organizationId: user.organization_id,
     branchId: user.branch_id,
   });
-  recordSecurityEvent({
+  await recordSecurityEvent({
     organizationId: user.organization_id,
     userId: user.id,
     eventType: "login_success",
@@ -106,16 +106,16 @@ authRoutes.post("/login", async (c) => {
   });
 
   const { password_hash: _, ...safe } = user;
-  return c.json({ token, expiresAt: expires, user: attachPermissions(safe) });
+  return c.json({ token, expiresAt: expires, user: await attachPermissions(safe) });
 });
 
 authRoutes.post("/logout", requireAuth, async (c) => {
   const token = getBearer(c);
   const user = c.get("user");
   if (token) {
-    db.prepare(`DELETE FROM sessions WHERE token_hash = ?`).run(hashToken(token));
+    await db.prepare(`DELETE FROM sessions WHERE token_hash = ?`).run(hashToken(token));
   }
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "logout",
     entityType: "session",
@@ -129,9 +129,9 @@ authRoutes.post("/logout", requireAuth, async (c) => {
 authRoutes.get("/session", async (c) => {
   const token = getBearer(c);
   if (!token) return c.json({ user: null });
-  const user = loadUserByToken(token);
+  const user = await loadUserByToken(token);
   if (!user) return c.json({ user: null });
-  return c.json({ user: attachPermissions(user) });
+  return c.json({ user: await attachPermissions(user) });
 });
 
 authRoutes.put("/profile", requireAuth, async (c) => {
@@ -139,11 +139,11 @@ authRoutes.put("/profile", requireAuth, async (c) => {
   const body = profileUpdateSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  db.prepare(
+  await db.prepare(
     `UPDATE users SET full_name = ?, phone = ?, locale = ?, updated_at = ? WHERE id = ?`,
   ).run(body.data.full_name, body.data.phone ?? null, body.data.locale, nowIso(), user.id);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "profile_updated",
     entityType: "user",
@@ -153,9 +153,9 @@ authRoutes.put("/profile", requireAuth, async (c) => {
     newValue: body.data,
   });
 
-  const updated = db.prepare(`SELECT * FROM users WHERE id = ?`).get(user.id) as DbUser;
+  const updated = (await db.prepare(`SELECT * FROM users WHERE id = ?`).get(user.id)) as DbUser;
   const { password_hash: _, ...safe } = updated;
-  return c.json({ user: attachPermissions(safe) });
+  return c.json({ user: await attachPermissions(safe) });
 });
 
 authRoutes.post("/change-password", requireAuth, async (c) => {
@@ -163,12 +163,12 @@ authRoutes.post("/change-password", requireAuth, async (c) => {
   const body = changePasswordSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  const row = db.prepare(`SELECT * FROM users WHERE id = ?`).get(user.id) as DbUser | undefined;
+  const row = (await db.prepare(`SELECT * FROM users WHERE id = ?`).get(user.id)) as DbUser | undefined;
   if (!row || !verifyPassword(body.data.currentPassword, row.password_hash)) {
     return c.json({ error: "Current password is incorrect" }, 400);
   }
 
-  db.prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`).run(
     hashPassword(body.data.newPassword),
     nowIso(),
     user.id,
@@ -176,19 +176,19 @@ authRoutes.post("/change-password", requireAuth, async (c) => {
   // Revoke other sessions
   const currentToken = getBearer(c);
   if (currentToken) {
-    db.prepare(`DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`).run(
+    await db.prepare(`DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`).run(
       user.id,
       hashToken(currentToken),
     );
   }
 
-  recordSecurityEvent({
+  await recordSecurityEvent({
     organizationId: user.organization_id,
     userId: user.id,
     eventType: "password_changed",
     severity: "info",
   });
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "password_changed",
     entityType: "user",
@@ -204,16 +204,16 @@ authRoutes.post("/password-reset-request", async (c) => {
   const payload = (await c.req.json().catch(() => ({}))) as { email?: string };
   const email = typeof payload.email === "string" ? payload.email.toLowerCase().trim() : "";
   if (email) {
-    const user = db.prepare(`SELECT id, organization_id FROM users WHERE email = ? AND is_active = 1`).get(email) as
+    const user = (await db.prepare(`SELECT id, organization_id FROM users WHERE email = ? AND is_active = 1`).get(email)) as
       | { id: string; organization_id: string | null }
       | undefined;
     if (user) {
       const rawToken = randomBytes(24).toString("hex");
       const expiresAt = new Date(Date.now() + 1000 * 60 * 60).toISOString();
-      db.prepare(
+      await db.prepare(
         `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`,
       ).run(id("prt_"), user.id, hashToken(rawToken), expiresAt);
-      recordSecurityEvent({
+      await recordSecurityEvent({
         organizationId: user.organization_id,
         userId: user.id,
         eventType: "password_reset_requested",
@@ -221,7 +221,7 @@ authRoutes.post("/password-reset-request", async (c) => {
       });
     }
   }
-  audit(null, "password_reset_requested", "user", email || "unknown", { at: nowIso() });
+  await audit(null, "password_reset_requested", "user", email || "unknown", { at: nowIso() });
   return c.json({
     ok: true,
     message: "If an account exists, a reset link would be emailed via the configured provider.",
@@ -232,27 +232,27 @@ authRoutes.post("/password-reset-confirm", async (c) => {
   const body = passwordResetConfirmSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  const tokenRow = db
+  const tokenRow = (await db
     .prepare(
       `SELECT * FROM password_reset_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > datetime('now')`,
     )
-    .get(hashToken(body.data.token)) as { id: string; user_id: string } | undefined;
+    .get(hashToken(body.data.token))) as { id: string; user_id: string } | undefined;
 
   if (!tokenRow) {
     return c.json({ error: "Invalid or expired reset token" }, 400);
   }
 
-  db.transaction(() => {
-    db.prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`).run(
+  await db.transaction(async () => {
+    await db.prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`).run(
       hashPassword(body.data.newPassword),
       nowIso(),
       tokenRow.user_id,
     );
-    db.prepare(`UPDATE password_reset_tokens SET used_at = ? WHERE id = ?`).run(nowIso(), tokenRow.id);
-    db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(tokenRow.user_id);
+    await db.prepare(`UPDATE password_reset_tokens SET used_at = ? WHERE id = ?`).run(nowIso(), tokenRow.id);
+    await db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(tokenRow.user_id);
   })();
 
-  recordSecurityEvent({
+  await recordSecurityEvent({
     userId: tokenRow.user_id,
     eventType: "password_reset_completed",
     severity: "info",
@@ -264,11 +264,11 @@ authRoutes.post("/accept-invitation", async (c) => {
   const body = acceptInvitationSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  const inv = db
+  const inv = (await db
     .prepare(
       `SELECT * FROM user_invitations WHERE token_hash = ? AND status = 'pending' AND expires_at > datetime('now')`,
     )
-    .get(hashToken(body.data.token)) as
+    .get(hashToken(body.data.token))) as
     | {
         id: string;
         organization_id: string;
@@ -284,7 +284,7 @@ authRoutes.post("/accept-invitation", async (c) => {
     return c.json({ error: "Invalid or expired invitation" }, 400);
   }
 
-  const existing = db.prepare(`SELECT id FROM users WHERE email = ?`).get(inv.email.toLowerCase());
+  const existing = await db.prepare(`SELECT id FROM users WHERE email = ?`).get(inv.email.toLowerCase());
   if (existing) {
     return c.json({ error: "User already exists for this email" }, 409);
   }
@@ -294,8 +294,8 @@ authRoutes.post("/accept-invitation", async (c) => {
   const sessionToken = randomBytes(32).toString("hex");
   const expires = new Date(Date.now() + 1000 * 60 * 60 * 12).toISOString();
 
-  db.transaction(() => {
-    db.prepare(
+  await db.transaction(async () => {
+    await db.prepare(
       `INSERT INTO users (id, email, password_hash, full_name, phone, role, organization_id, branch_id, locale, is_active)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'en', 1)`,
     ).run(
@@ -308,11 +308,11 @@ authRoutes.post("/accept-invitation", async (c) => {
       inv.organization_id,
       inv.branch_id,
     );
-    db.prepare(`UPDATE user_invitations SET status = 'accepted', accepted_at = ? WHERE id = ?`).run(
+    await db.prepare(`UPDATE user_invitations SET status = 'accepted', accepted_at = ? WHERE id = ?`).run(
       nowIso(),
       inv.id,
     );
-    db.prepare(`INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`).run(
+    await db.prepare(`INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`).run(
       id("ses_"),
       userId,
       hashToken(sessionToken),
@@ -320,7 +320,7 @@ authRoutes.post("/accept-invitation", async (c) => {
     );
   })();
 
-  auditExtended({
+  await auditExtended({
     actorUserId: userId,
     action: "invitation_accepted",
     entityType: "user",
@@ -329,7 +329,7 @@ authRoutes.post("/accept-invitation", async (c) => {
     branchId: inv.branch_id,
   });
 
-  const user = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId) as DbUser;
+  const user = (await db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId)) as DbUser;
   const { password_hash: _, ...safe } = user;
-  return c.json({ token: sessionToken, expiresAt: expires, user: attachPermissions(safe) }, 201);
+  return c.json({ token: sessionToken, expiresAt: expires, user: await attachPermissions(safe) }, 201);
 });

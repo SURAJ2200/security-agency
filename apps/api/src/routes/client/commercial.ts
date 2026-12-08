@@ -4,14 +4,14 @@ import { db, id, nowIso } from "../../db/index.js";
 import { assertSiteAllowed, requireClientPerm, siteFilterSql } from "../../middleware/client-scope.js";
 import { auditExtended } from "../../services/audit.js";
 
-export const clientStage2Routes = new Hono();
+export const clientCommercialRoutes = new Hono();
 
 // ─── Module 03: My Sites ──────────────────────────────────────────────────────
 
-clientStage2Routes.get("/sites", requireClientPerm("client.sites.read"), (c) => {
+clientCommercialRoutes.get("/sites", requireClientPerm("client.sites.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const filter = siteFilterSql(ctx, "s.id");
-  const sites = db
+  const sites = await db
     .prepare(
       `SELECT s.id, s.site_code, s.name, s.address, s.city, s.state, s.pincode,
               s.geofence_radius_m, s.required_guards, s.required_supervisors,
@@ -28,10 +28,10 @@ clientStage2Routes.get("/sites", requireClientPerm("client.sites.read"), (c) => 
   return c.json({ sites });
 });
 
-clientStage2Routes.get("/sites/requests", requireClientPerm("client.sites.read"), (c) => {
+clientCommercialRoutes.get("/sites/requests", requireClientPerm("client.sites.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const filter = siteFilterSql(ctx, "r.site_id");
-  const requests = db
+  const requests = await db
     .prepare(
       `SELECT r.*, u.full_name as requested_by_name, rev.full_name as reviewed_by_name
        FROM client_site_requests r
@@ -64,7 +64,7 @@ const siteRequestSchema = z.object({
   requested_changes: z.string().max(1000).optional().nullable(),
 });
 
-clientStage2Routes.post("/sites/requests", requireClientPerm("client.sites.request_update"), async (c) => {
+clientCommercialRoutes.post("/sites/requests", requireClientPerm("client.sites.request_update"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = siteRequestSchema.safeParse(await c.req.json().catch(() => ({})));
@@ -73,15 +73,15 @@ clientStage2Routes.post("/sites/requests", requireClientPerm("client.sites.reque
 
   if (d.request_type === "update_site") {
     if (!d.site_id) return c.json({ error: "site_id is required for update_site requests" }, 400);
-    if (!assertSiteAllowed(ctx, d.site_id)) return c.json({ error: "Forbidden for this site" }, 403);
-    const site = db
+    if (!await assertSiteAllowed(ctx, d.site_id)) return c.json({ error: "Forbidden for this site" }, 403);
+    const site = await db
       .prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`)
       .get(d.site_id, ctx.clientId);
     if (!site) return c.json({ error: "Site not found" }, 404);
   }
 
   const reqId = id("csr_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO client_site_requests (
        id, client_id, requested_by, request_type, site_id, site_name, address,
        city, state, pincode, site_type, contact_person, contact_phone, required_service,
@@ -110,7 +110,7 @@ clientStage2Routes.post("/sites/requests", requireClientPerm("client.sites.reque
     d.requested_changes?.trim() || null,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_site_request_created",
     entityType: "client_site_request",
@@ -121,12 +121,12 @@ clientStage2Routes.post("/sites/requests", requireClientPerm("client.sites.reque
   return c.json({ id: reqId, status: "submitted" }, 201);
 });
 
-clientStage2Routes.get("/sites/:siteId", requireClientPerm("client.sites.read"), (c) => {
+clientCommercialRoutes.get("/sites/:siteId", requireClientPerm("client.sites.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const siteId = c.req.param("siteId") ?? "";
-  if (!siteId || !assertSiteAllowed(ctx, siteId)) return c.json({ error: "Forbidden for this site" }, 403);
+  if (!siteId || !await assertSiteAllowed(ctx, siteId)) return c.json({ error: "Forbidden for this site" }, 403);
 
-  const site = db
+  const site = await db
     .prepare(
       `SELECT s.id, s.site_code, s.name, s.address, s.city, s.state, s.pincode,
               s.geofence_radius_m, s.required_guards, s.required_supervisors,
@@ -139,7 +139,7 @@ clientStage2Routes.get("/sites/:siteId", requireClientPerm("client.sites.read"),
     .get(siteId, ctx.clientId);
   if (!site) return c.json({ error: "Site not found" }, 404);
 
-  const deployments = db
+  const deployments = await db
     .prepare(
       `SELECT d.id, d.designation, d.shift_start, d.shift_end, d.start_date, d.end_date, d.status,
               e.id as employee_id, e.employee_code, e.full_name, e.designation as employee_designation, e.photo_url
@@ -150,7 +150,7 @@ clientStage2Routes.get("/sites/:siteId", requireClientPerm("client.sites.read"),
     )
     .all(siteId);
 
-  const recentIncidents = db
+  const recentIncidents = await db
     .prepare(
       `SELECT id, incident_code, category as title, severity, status, created_at as occurred_at
        FROM incidents
@@ -161,11 +161,11 @@ clientStage2Routes.get("/sites/:siteId", requireClientPerm("client.sites.read"),
     .all(siteId);
 
   const today = new Date().toISOString().slice(0, 10);
-  const attendanceToday = db
+  const attendanceToday = await db
     .prepare(
       `SELECT type, validation_status, COUNT(*) as count
        FROM attendance
-       WHERE site_id = ? AND date(recorded_at) = ?
+       WHERE site_id = ? AND substr(recorded_at, 1, 10) = ?
        GROUP BY type, validation_status`,
     )
     .all(siteId, today);
@@ -175,9 +175,9 @@ clientStage2Routes.get("/sites/:siteId", requireClientPerm("client.sites.read"),
 
 // ─── Module 04: Deployment Requests ──────────────────────────────────────────
 
-clientStage2Routes.get("/deployment-requests", requireClientPerm("client.requests.read"), (c) => {
+clientCommercialRoutes.get("/deployment-requests", requireClientPerm("client.requests.read"), async (c) => {
   const ctx = c.get("clientCtx");
-  const requests = db
+  const requests = await db
     .prepare(
       `SELECT dr.*,
               (SELECT COUNT(*) FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved') as quotation_count
@@ -213,18 +213,18 @@ const createDeploymentReqSchema = z.object({
   access_instructions: z.string().max(1000).optional().nullable(),
 });
 
-clientStage2Routes.post("/deployment-requests", requireClientPerm("client.requests.create"), async (c) => {
+clientCommercialRoutes.post("/deployment-requests", requireClientPerm("client.requests.create"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = createDeploymentReqSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  const clientRow = db.prepare(`SELECT name FROM clients WHERE id = ?`).get(ctx.clientId) as { name: string } | undefined;
+  const clientRow = await db.prepare(`SELECT name FROM clients WHERE id = ?`).get(ctx.clientId) as { name: string } | undefined;
   const reqId = id("dr_");
   const reqCode = `DR-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO deployment_requests (
        id, request_code, client_id, status, industry_type, organization_name,
        contact_name, contact_email, contact_phone, location_address, city, state, pincode,
@@ -260,7 +260,7 @@ clientStage2Routes.post("/deployment-requests", requireClientPerm("client.reques
     actor.id,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_deployment_request_submitted",
     entityType: "deployment_request",
@@ -271,15 +271,15 @@ clientStage2Routes.post("/deployment-requests", requireClientPerm("client.reques
   return c.json({ id: reqId, request_code: reqCode, status: "submitted" }, 201);
 });
 
-clientStage2Routes.get("/deployment-requests/:id", requireClientPerm("client.requests.read"), (c) => {
+clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client.requests.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const reqId = c.req.param("id");
-  const request = db
+  const request = await db
     .prepare(`SELECT * FROM deployment_requests WHERE id = ? AND client_id = ?`)
     .get(reqId, ctx.clientId);
   if (!request) return c.json({ error: "Deployment request not found" }, 404);
 
-  const surveys = db
+  const surveys = await db
     .prepare(
       `SELECT id, survey_code, status, review_status, scheduled_at, recommended_guards, recommended_supervisors, recommendations
        FROM site_surveys
@@ -288,7 +288,7 @@ clientStage2Routes.get("/deployment-requests/:id", requireClientPerm("client.req
     )
     .all(reqId);
 
-  const quotations = db
+  const quotations = await db
     .prepare(
       `SELECT id, quote_code, version_number, service_title, monthly_total, contract_total, amount, currency, valid_until, status, created_at
        FROM quotations
@@ -302,9 +302,9 @@ clientStage2Routes.get("/deployment-requests/:id", requireClientPerm("client.req
 
 // ─── Module 05: Quotations ───────────────────────────────────────────────────
 
-clientStage2Routes.get("/quotations", requireClientPerm("client.quotations.read"), (c) => {
+clientCommercialRoutes.get("/quotations", requireClientPerm("client.quotations.read"), async (c) => {
   const ctx = c.get("clientCtx");
-  const quotations = db
+  const quotations = await db
     .prepare(
       `SELECT q.id, q.quote_code, q.version_number, q.deployment_request_id, q.quotation_date,
               q.service_title, q.service_start_date, q.contract_months, q.billing_cycle,
@@ -328,10 +328,10 @@ clientStage2Routes.get("/quotations", requireClientPerm("client.quotations.read"
   return c.json({ quotations });
 });
 
-clientStage2Routes.get("/quotations/:id", requireClientPerm("client.quotations.read"), (c) => {
+clientCommercialRoutes.get("/quotations/:id", requireClientPerm("client.quotations.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const quoteId = c.req.param("id");
-  const quotation = db
+  const quotation = await db
     .prepare(
       `SELECT q.id, q.quote_code, q.version_number, q.deployment_request_id, q.quotation_date,
               q.service_title, q.service_start_date, q.contract_months, q.billing_cycle,
@@ -359,7 +359,7 @@ const quoteResponseSchema = z.object({
   notes: z.string().max(1000).optional().nullable(),
 });
 
-clientStage2Routes.post("/quotations/:id/respond", requireClientPerm("client.quotations.respond"), async (c) => {
+clientCommercialRoutes.post("/quotations/:id/respond", requireClientPerm("client.quotations.respond"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const quoteId = c.req.param("id");
@@ -367,7 +367,7 @@ clientStage2Routes.post("/quotations/:id/respond", requireClientPerm("client.quo
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const { action, notes } = parsed.data;
 
-  const quote = db
+  const quote = await db
     .prepare(
       `SELECT q.id, q.status, q.approval_status, q.quote_code
        FROM quotations q
@@ -384,13 +384,13 @@ clientStage2Routes.post("/quotations/:id/respond", requireClientPerm("client.quo
   }
 
   const nextStatus = action === "accept" ? "accepted" : action === "reject" ? "rejected" : "revision_requested";
-  db.prepare(
+  await db.prepare(
     `UPDATE quotations
      SET status = ?, customer_response_notes = COALESCE(?, customer_response_notes), updated_at = ?
      WHERE id = ?`,
   ).run(nextStatus, notes?.trim() || null, nowIso(), quoteId);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: `client_quotation_${action}`,
     entityType: "quotation",
@@ -404,9 +404,9 @@ clientStage2Routes.post("/quotations/:id/respond", requireClientPerm("client.quo
 
 // ─── Module 06: Contracts & Renewals ─────────────────────────────────────────
 
-clientStage2Routes.get("/contracts", requireClientPerm("client.contracts.read"), (c) => {
+clientCommercialRoutes.get("/contracts", requireClientPerm("client.contracts.read"), async (c) => {
   const ctx = c.get("clientCtx");
-  const contracts = db
+  const contracts = await db
     .prepare(
       `SELECT ct.*, se.full_name as sales_executive_name
        FROM contracts ct
@@ -416,7 +416,7 @@ clientStage2Routes.get("/contracts", requireClientPerm("client.contracts.read"),
     )
     .all(ctx.clientId);
 
-  const renewals = db
+  const renewals = await db
     .prepare(
       `SELECT cr.*, ct.contract_code, ct.end_date
        FROM contract_renewals cr
@@ -429,10 +429,10 @@ clientStage2Routes.get("/contracts", requireClientPerm("client.contracts.read"),
   return c.json({ contracts, renewals });
 });
 
-clientStage2Routes.get("/contracts/:id", requireClientPerm("client.contracts.read"), (c) => {
+clientCommercialRoutes.get("/contracts/:id", requireClientPerm("client.contracts.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const contractId = c.req.param("id");
-  const contract = db
+  const contract = await db
     .prepare(
       `SELECT ct.*, se.full_name as sales_executive_name
        FROM contracts ct
@@ -449,35 +449,35 @@ const renewalRequestSchema = z.object({
   notes: z.string().max(1000).optional().nullable(),
 });
 
-clientStage2Routes.post("/contracts/:id/renew", requireClientPerm("client.contracts.respond"), async (c) => {
+clientCommercialRoutes.post("/contracts/:id/renew", requireClientPerm("client.contracts.respond"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const contractId = c.req.param("id");
   const parsed = renewalRequestSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
 
-  const contract = db
+  const contract = await db
     .prepare(`SELECT id, contract_code, amount, status FROM contracts WHERE id = ? AND client_id = ? AND status != 'draft'`)
     .get(contractId, ctx.clientId) as { id: string; contract_code: string; amount: number; status: string } | undefined;
   if (!contract) return c.json({ error: "Contract not found" }, 404);
 
-  const existing = db
+  const existing = await db
     .prepare(`SELECT id FROM contract_renewals WHERE contract_id = ? AND renewal_status IN ('upcoming', 'client_requested')`)
     .get(contractId) as { id: string } | undefined;
   if (existing) {
-    db.prepare(
+    await db.prepare(
       `UPDATE contract_renewals SET renewal_status = 'client_requested', proposed_amount = COALESCE(?, proposed_amount), notes = COALESCE(?, notes), updated_at = ? WHERE id = ?`,
     ).run(parsed.data.proposed_amount ?? contract.amount, parsed.data.notes?.trim() || null, nowIso(), existing.id);
     return c.json({ id: existing.id, renewal_status: "client_requested" });
   }
 
   const rid = id("ren_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO contract_renewals (id, contract_id, client_id, responsible_user_id, renewal_status, proposed_amount, notes)
      VALUES (?, ?, ?, ?, 'client_requested', ?, ?)`,
   ).run(rid, contractId, ctx.clientId, actor.id, parsed.data.proposed_amount ?? contract.amount, parsed.data.notes?.trim() || null);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_contract_renewal_requested",
     entityType: "contract",

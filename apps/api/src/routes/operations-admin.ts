@@ -8,8 +8,8 @@ export const operationsAdminRoutes = new Hono();
 operationsAdminRoutes.use("*", requireAuth, requireAdmin);
 
 // --- Field Operations ---
-operationsAdminRoutes.get("/supervisors", requirePermission("operations", "view"), (c) => {
-  const supervisors = db
+operationsAdminRoutes.get("/supervisors", requirePermission("operations", "view"), async (c) => {
+  const supervisors = await db
     .prepare(
       `SELECT e.id, e.employee_code, e.full_name, e.phone, e.status, b.name as branch_name,
          (SELECT COUNT(DISTINCT d.site_id) FROM deployments d WHERE d.supervisor_id = e.id AND d.status = 'active') as assigned_sites,
@@ -23,8 +23,8 @@ operationsAdminRoutes.get("/supervisors", requirePermission("operations", "view"
   return c.json({ supervisors });
 });
 
-operationsAdminRoutes.get("/checkpoints", requirePermission("operations", "view"), (c) => {
-  const checkpoints = db
+operationsAdminRoutes.get("/checkpoints", requirePermission("operations", "view"), async (c) => {
+  const checkpoints = await db
     .prepare(
       `SELECT pc.*, s.name as site_name
        FROM patrol_checkpoints pc
@@ -40,7 +40,7 @@ operationsAdminRoutes.post("/checkpoints", requirePermission("operations", "crea
   if (!body.siteId || !body.name) return c.json({ error: "siteId and name required" }, 400);
   const cpId = id("cp_");
   const qr = body.qrToken?.trim() || `CP-${id("").slice(0, 8).toUpperCase()}`;
-  db.prepare(`INSERT INTO patrol_checkpoints (id, site_id, name, qr_token) VALUES (?, ?, ?, ?)`).run(
+  await db.prepare(`INSERT INTO patrol_checkpoints (id, site_id, name, qr_token) VALUES (?, ?, ?, ?)`).run(
     cpId,
     body.siteId,
     body.name,
@@ -49,8 +49,8 @@ operationsAdminRoutes.post("/checkpoints", requirePermission("operations", "crea
   return c.json({ id: cpId, qrToken: qr }, 201);
 });
 
-operationsAdminRoutes.get("/patrols", requirePermission("operations", "view"), (c) => {
-  const logs = db
+operationsAdminRoutes.get("/patrols", requirePermission("operations", "view"), async (c) => {
+  const logs = await db
     .prepare(
       `SELECT pl.*, pc.name as checkpoint_name, s.name as site_name, e.full_name as guard_name
        FROM patrol_logs pl
@@ -63,8 +63,8 @@ operationsAdminRoutes.get("/patrols", requirePermission("operations", "view"), (
   return c.json({ logs });
 });
 
-operationsAdminRoutes.get("/inspections", requirePermission("operations", "view"), (c) => {
-  const inspections = db
+operationsAdminRoutes.get("/inspections", requirePermission("operations", "view"), async (c) => {
+  const inspections = await db
     .prepare(
       `SELECT si.*, si.uniform_compliant as uniform_ok, si.equipment_compliant as equipment_ok,
               si.findings as notes, si.created_at as inspected_at,
@@ -93,14 +93,14 @@ operationsAdminRoutes.post("/inspections", requirePermission("operations", "crea
 
   const fallbackSup =
     body.supervisorId ||
-    (db.prepare(`SELECT id FROM employees LIMIT 1`).get() as { id: string } | undefined)?.id ||
+    (await db.prepare(`SELECT id FROM employees LIMIT 1`).get() as { id: string } | undefined)?.id ||
     user.employee_id;
   if (!fallbackSup) return c.json({ error: "supervisorId required" }, 400);
 
   const inspId = id("insp_");
   let actionId: string | null = null;
-  db.transaction(() => {
-    db.prepare(
+  await db.transaction(async () => {
+    await db.prepare(
       `INSERT INTO site_inspections (id, site_id, supervisor_id, findings, uniform_compliant, equipment_compliant, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).run(
@@ -116,7 +116,7 @@ operationsAdminRoutes.post("/inspections", requirePermission("operations", "crea
     if (body.generateCorrectiveAction || body.uniformOk === false || body.equipmentOk === false) {
       actionId = id("ca_");
       const code = `CA-${id("").slice(0, 6).toUpperCase()}`;
-      db.prepare(
+      await db.prepare(
         `INSERT INTO corrective_actions (id, action_code, source_type, source_id, site_id, issue, priority, status)
          VALUES (?, ?, 'inspection', ?, ?, ?, 'high', 'open')`,
       ).run(
@@ -132,8 +132,8 @@ operationsAdminRoutes.post("/inspections", requirePermission("operations", "crea
   return c.json({ id: inspId, correctiveActionId: actionId }, 201);
 });
 
-operationsAdminRoutes.get("/corrective-actions", requirePermission("operations", "view"), (c) => {
-  const actions = db
+operationsAdminRoutes.get("/corrective-actions", requirePermission("operations", "view"), async (c) => {
+  const actions = await db
     .prepare(
       `SELECT ca.*, s.name as site_name, e.full_name as assigned_name
        FROM corrective_actions ca
@@ -148,15 +148,15 @@ operationsAdminRoutes.get("/corrective-actions", requirePermission("operations",
 operationsAdminRoutes.post("/corrective-actions/:id/close", requirePermission("operations", "approve"), async (c) => {
   const user = c.get("user");
   const { resolutionNotes } = (await c.req.json().catch(() => ({}))) as { resolutionNotes?: string };
-  db.prepare(
+  await db.prepare(
     `UPDATE corrective_actions SET status = 'verified_closed', resolution_notes = ?, verified_by = ? WHERE id = ?`,
   ).run(resolutionNotes ?? "Verified and closed", user.id, c.req.param("id"));
   return c.json({ ok: true });
 });
 
 // --- Incidents, Emergencies, Complaints, Tickets, Escalation Rules ---
-operationsAdminRoutes.get("/incidents", requirePermission("incidents", "view"), (c) => {
-  const rows = db
+operationsAdminRoutes.get("/incidents", requirePermission("incidents", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT i.*, s.name as site_name, u.full_name as reporter_name
        FROM incidents i
@@ -175,10 +175,10 @@ operationsAdminRoutes.post("/incidents/:id/status", requirePermission("incidents
     status: string;
     resolution?: string;
   };
-  db.prepare(
+  await db.prepare(
     `UPDATE incidents SET status = ?, resolution_notes = COALESCE(?, resolution_notes), updated_at = ? WHERE id = ?`,
   ).run(status, resolution ?? null, nowIso(), incId);
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: `incident_${status}`,
     entityType: "incident",
@@ -188,8 +188,8 @@ operationsAdminRoutes.post("/incidents/:id/status", requirePermission("incidents
   return c.json({ ok: true });
 });
 
-operationsAdminRoutes.get("/emergencies", requirePermission("incidents", "view"), (c) => {
-  const emergencies = db
+operationsAdminRoutes.get("/emergencies", requirePermission("incidents", "view"), async (c) => {
+  const emergencies = await db
     .prepare(
       `SELECT i.*, s.name as site_name
        FROM incidents i
@@ -198,7 +198,7 @@ operationsAdminRoutes.get("/emergencies", requirePermission("incidents", "view")
        ORDER BY i.created_at DESC`,
     )
     .all();
-  const deliveries = db
+  const deliveries = await db
     .prepare(
       `SELECT nd.* FROM notification_deliveries nd
        ORDER BY nd.created_at DESC LIMIT 50`,
@@ -211,8 +211,8 @@ operationsAdminRoutes.get("/emergencies", requirePermission("incidents", "view")
   });
 });
 
-operationsAdminRoutes.get("/complaints", requirePermission("incidents", "view"), (c) => {
-  const complaints = db
+operationsAdminRoutes.get("/complaints", requirePermission("incidents", "view"), async (c) => {
+  const complaints = await db
     .prepare(
       `SELECT cmp.*, cl.name as client_name, s.name as site_name
        FROM complaints cmp
@@ -225,12 +225,12 @@ operationsAdminRoutes.get("/complaints", requirePermission("incidents", "view"),
 });
 
 operationsAdminRoutes.post("/complaints/:id/resolve", requirePermission("incidents", "edit"), async (c) => {
-  db.prepare(`UPDATE complaints SET status = 'resolved' WHERE id = ?`).run(c.req.param("id"));
+  await db.prepare(`UPDATE complaints SET status = 'resolved' WHERE id = ?`).run(c.req.param("id"));
   return c.json({ ok: true });
 });
 
-operationsAdminRoutes.get("/tickets", requirePermission("incidents", "view"), (c) => {
-  const tickets = db
+operationsAdminRoutes.get("/tickets", requirePermission("incidents", "view"), async (c) => {
+  const tickets = await db
     .prepare(
       `SELECT t.*, cl.name as client_name, u.full_name as requester_name
        FROM support_tickets t
@@ -250,17 +250,17 @@ operationsAdminRoutes.post("/tickets/:id/reply", requirePermission("incidents", 
     closeTicket?: boolean;
   };
   if (!message?.trim()) return c.json({ error: "message is required" }, 400);
-  db.prepare(
+  await db.prepare(
     `INSERT INTO ticket_messages (id, ticket_id, sender_user_id, message) VALUES (?, ?, ?, ?)`,
   ).run(id("tmsg_"), ticketId, user.id, message.trim());
   if (closeTicket) {
-    db.prepare(`UPDATE support_tickets SET status = 'closed' WHERE id = ?`).run(ticketId);
+    await db.prepare(`UPDATE support_tickets SET status = 'closed' WHERE id = ?`).run(ticketId);
   }
   return c.json({ ok: true }, 201);
 });
 
-operationsAdminRoutes.get("/escalation-rules", requirePermission("incidents", "view"), (c) => {
-  return c.json({ rules: db.prepare(`SELECT * FROM escalation_rules ORDER BY severity`).all() });
+operationsAdminRoutes.get("/escalation-rules", requirePermission("incidents", "view"), async (c) => {
+  return c.json({ rules: await db.prepare(`SELECT * FROM escalation_rules ORDER BY severity`).all() });
 });
 
 operationsAdminRoutes.post("/escalation-rules", requirePermission("incidents", "create"), async (c) => {
@@ -275,7 +275,7 @@ operationsAdminRoutes.post("/escalation-rules", requirePermission("incidents", "
     return c.json({ error: "All fields are required" }, 400);
   }
   const rId = id("esc_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO escalation_rules (id, event_type, severity, responsible_role, response_deadline_minutes, escalation_target_role)
      VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(rId, body.eventType, body.severity, body.responsibleRole, body.responseDeadlineMinutes ?? 30, body.escalationTargetRole);
@@ -283,8 +283,8 @@ operationsAdminRoutes.post("/escalation-rules", requirePermission("incidents", "
 });
 
 // --- Supervisor Site Assignments, Shift Changes, Manual Attendance & Daily Report Reviews ---
-operationsAdminRoutes.get("/site-assignments", requirePermission("operations", "view"), (_c) => {
-  const assignments = db
+operationsAdminRoutes.get("/site-assignments", requirePermission("operations", "view"), async (_c) => {
+  const assignments = await db
     .prepare(
       `SELECT ssa.*, e.employee_code, e.full_name as supervisor_name, s.name as site_name, s.site_code
        FROM supervisor_site_assignments ssa
@@ -308,7 +308,7 @@ operationsAdminRoutes.post("/site-assignments", requirePermission("operations", 
     return c.json({ error: "supervisorEmployeeId and siteId are required" }, 400);
   }
   const aId = id("ssa_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO supervisor_site_assignments (id, supervisor_employee_id, site_id, effective_from, effective_to, status, assigned_by)
      VALUES (?, ?, ?, ?, ?, 'active', ?)
      ON CONFLICT(supervisor_employee_id, site_id) DO UPDATE SET
@@ -325,8 +325,8 @@ operationsAdminRoutes.post("/site-assignments", requirePermission("operations", 
     body.effectiveTo || null,
     user.id,
   );
-  db.prepare(`UPDATE client_sites SET supervisor_id = ? WHERE id = ?`).run(body.supervisorEmployeeId, body.siteId);
-  auditExtended({
+  await db.prepare(`UPDATE client_sites SET supervisor_id = ? WHERE id = ?`).run(body.supervisorEmployeeId, body.siteId);
+  await auditExtended({
     actorUserId: user.id,
     action: "supervisor_site_assigned",
     entityType: "supervisor_site_assignment",
@@ -336,17 +336,17 @@ operationsAdminRoutes.post("/site-assignments", requirePermission("operations", 
   return c.json({ id: aId, status: "active" }, 201);
 });
 
-operationsAdminRoutes.post("/site-assignments/:id/revoke", requirePermission("operations", "assign"), (c) => {
+operationsAdminRoutes.post("/site-assignments/:id/revoke", requirePermission("operations", "assign"), async (c) => {
   const user = c.get("user");
   const aId = c.req.param("id");
-  const row = db.prepare(`SELECT * FROM supervisor_site_assignments WHERE id = ?`).get(aId) as
+  const row = await db.prepare(`SELECT * FROM supervisor_site_assignments WHERE id = ?`).get(aId) as
     | { id: string; supervisor_employee_id: string; site_id: string }
     | undefined;
   if (!row) return c.json({ error: "Assignment not found" }, 404);
-  db.prepare(`UPDATE supervisor_site_assignments SET status = 'revoked', effective_to = date('now'), updated_at = datetime('now') WHERE id = ?`).run(
+  await db.prepare(`UPDATE supervisor_site_assignments SET status = 'revoked', effective_to = date('now'), updated_at = datetime('now') WHERE id = ?`).run(
     aId,
   );
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "supervisor_site_revoked",
     entityType: "supervisor_site_assignment",
@@ -356,8 +356,8 @@ operationsAdminRoutes.post("/site-assignments/:id/revoke", requirePermission("op
   return c.json({ ok: true, status: "revoked" });
 });
 
-operationsAdminRoutes.get("/daily-reports", requirePermission("operations", "view"), (_c) => {
-  const reports = db
+operationsAdminRoutes.get("/daily-reports", requirePermission("operations", "view"), async (_c) => {
+  const reports = await db
     .prepare(
       `SELECT dsr.*, s.name as site_name, u.full_name as supervisor_name
        FROM daily_site_reports dsr
@@ -379,15 +379,15 @@ operationsAdminRoutes.post("/daily-reports/:id/review", requirePermission("opera
   if (!["accepted", "returned_for_correction"].includes(body.decision)) {
     return c.json({ error: "decision must be accepted or returned_for_correction" }, 400);
   }
-  const rep = db.prepare(`SELECT * FROM daily_site_reports WHERE id = ?`).get(reportId) as any;
+  const rep = await db.prepare(`SELECT * FROM daily_site_reports WHERE id = ?`).get(reportId) as any;
   if (!rep) return c.json({ error: "Daily report not found" }, 404);
 
   const now = nowIso();
-  db.prepare(
+  await db.prepare(
     `UPDATE daily_site_reports SET status = ?, reviewed_by = ?, reviewed_at = ?, review_notes = ?, updated_at = ? WHERE id = ?`,
   ).run(body.decision, user.id, now, body.reviewNotes || null, now, reportId);
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO notifications (id, user_id, title, body, category, meta)
      VALUES (?, ?, ?, ?, 'report', ?)`,
   ).run(
@@ -397,7 +397,7 @@ operationsAdminRoutes.post("/daily-reports/:id/review", requirePermission("opera
     `${rep.report_code}: ${body.reviewNotes || body.decision}`,
     JSON.stringify({ reportId, status: body.decision }),
   );
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: `daily_report_${body.decision}`,
     entityType: "daily_site_report",
@@ -407,8 +407,8 @@ operationsAdminRoutes.post("/daily-reports/:id/review", requirePermission("opera
   return c.json({ ok: true, status: body.decision });
 });
 
-operationsAdminRoutes.get("/manual-attendance", requirePermission("attendance", "view"), (_c) => {
-  const requests = db
+operationsAdminRoutes.get("/manual-attendance", requirePermission("attendance", "view"), async (_c) => {
+  const requests = await db
     .prepare(
       `SELECT amr.*, e.full_name, e.employee_code, s.name as site_name
        FROM attendance_manual_requests amr
@@ -424,15 +424,15 @@ operationsAdminRoutes.post("/manual-attendance/:id/review", requirePermission("a
   const user = c.get("user");
   const reqId = c.req.param("id");
   const body = (await c.req.json().catch(() => ({}))) as { status: "approved" | "rejected"; notes?: string };
-  const row = db.prepare(`SELECT * FROM attendance_manual_requests WHERE id = ?`).get(reqId) as any;
+  const row = await db.prepare(`SELECT * FROM attendance_manual_requests WHERE id = ?`).get(reqId) as any;
   if (!row) return c.json({ error: "Manual request not found" }, 404);
   if (row.status !== "pending") return c.json({ error: "Already reviewed" }, 409);
 
   let attId: string | null = null;
-  db.transaction(() => {
+  await db.transaction(async () => {
     if (body.status === "approved") {
       attId = id("att_");
-      db.prepare(
+      await db.prepare(
         `INSERT INTO attendance (
            id, employee_id, site_id, shift_id, type, recorded_at, server_validated, validation_status,
            source, manual_reason, entered_by, verified_by, verified_at, notes
@@ -451,7 +451,7 @@ operationsAdminRoutes.post("/manual-attendance/:id/review", requirePermission("a
         row.notes,
       );
     }
-    db.prepare(
+    await db.prepare(
       `UPDATE attendance_manual_requests SET status = ?, reviewed_by = ?, reviewed_at = ?, review_notes = ?, attendance_id = ? WHERE id = ?`,
     ).run(body.status, user.id, nowIso(), body.notes || null, attId, reqId);
   })();
@@ -462,17 +462,17 @@ operationsAdminRoutes.post("/shift-changes/:id/review", requirePermission("roste
   const user = c.get("user");
   const reqId = c.req.param("id");
   const body = (await c.req.json().catch(() => ({}))) as { status: "approved" | "rejected"; notes?: string };
-  const scr = db.prepare(`SELECT * FROM shift_change_requests WHERE id = ?`).get(reqId) as any;
+  const scr = await db.prepare(`SELECT * FROM shift_change_requests WHERE id = ?`).get(reqId) as any;
   if (!scr) return c.json({ error: "Shift change request not found" }, 404);
   if (scr.status !== "pending") return c.json({ error: "Already reviewed" }, 409);
 
-  db.transaction(() => {
-    db.prepare(
+  await db.transaction(async () => {
+    await db.prepare(
       `UPDATE shift_change_requests SET status = ?, reviewed_by = ?, reviewed_at = ?, review_notes = ? WHERE id = ?`,
     ).run(body.status, user.id, nowIso(), body.notes || null, reqId);
 
     if (body.status === "approved") {
-      db.prepare(
+      await db.prepare(
         `UPDATE shifts
          SET employee_id = COALESCE(?, employee_id),
              start_time = COALESCE(?, start_time),

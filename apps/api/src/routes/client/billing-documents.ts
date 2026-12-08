@@ -4,14 +4,14 @@ import { db, id } from "../../db/index.js";
 import { requireClientPerm } from "../../middleware/client-scope.js";
 import { auditExtended } from "../../services/audit.js";
 
-export const clientStage6Routes = new Hono();
+export const clientBillingDocumentRoutes = new Hono();
 
 // ─── Module 15: Billing & Payments ───────────────────────────────────────────
 
-clientStage6Routes.get("/billing", requireClientPerm("client.billing.read"), (c) => {
+clientBillingDocumentRoutes.get("/billing", requireClientPerm("client.billing.read"), async (c) => {
   const ctx = c.get("clientCtx");
 
-  const invoices = db
+  const invoices = await db
     .prepare(
       `SELECT i.*,
               COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_id = i.id), 0) as paid_amount
@@ -21,7 +21,7 @@ clientStage6Routes.get("/billing", requireClientPerm("client.billing.read"), (c)
     )
     .all(ctx.clientId) as any[];
 
-  const payments = db
+  const payments = await db
     .prepare(
       `SELECT p.*, i.invoice_code
        FROM payments p
@@ -31,7 +31,7 @@ clientStage6Routes.get("/billing", requireClientPerm("client.billing.read"), (c)
     )
     .all(ctx.clientId);
 
-  const paymentSubmissions = db
+  const paymentSubmissions = await db
     .prepare(
       `SELECT cps.*, i.invoice_code, u.full_name as submitted_by_name
        FROM client_payment_submissions cps
@@ -42,7 +42,7 @@ clientStage6Routes.get("/billing", requireClientPerm("client.billing.read"), (c)
     )
     .all(ctx.clientId) as any[];
 
-  const creditNotes = db
+  const creditNotes = await db
     .prepare(
       `SELECT cn.*, i.invoice_code
        FROM credit_notes cn
@@ -84,27 +84,27 @@ const paymentSubmitSchema = z.object({
   notes: z.string().max(500).optional().nullable(),
 });
 
-clientStage6Routes.post("/billing/payments", requireClientPerm("client.payments.submit"), async (c) => {
+clientBillingDocumentRoutes.post("/billing/payments", requireClientPerm("client.payments.submit"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = paymentSubmitSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  const inv = db
+  const inv = await db
     .prepare(`SELECT id, invoice_code, status FROM invoices WHERE id = ? AND client_id = ? AND status != 'draft'`)
     .get(d.invoiceId, ctx.clientId) as { id: string; invoice_code: string; status: string } | undefined;
   if (!inv) return c.json({ error: "Issued invoice not found" }, 404);
 
   const subId = id("cps_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO client_payment_submissions (
        id, client_id, invoice_id, submitted_by, amount, payment_date,
        payment_method, utr_reference, notes, verification_status
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
   ).run(subId, ctx.clientId, d.invoiceId, actor.id, d.amount, d.paymentDate, d.paymentMethod, d.utrReference.trim(), d.notes?.trim() || null);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_payment_submitted",
     entityType: "client_payment_submission",
@@ -121,19 +121,19 @@ const billingDisputeSchema = z.object({
   reason: z.string().min(4).max(1000),
 });
 
-clientStage6Routes.post("/billing/disputes", requireClientPerm("client.billing.read"), async (c) => {
+clientBillingDocumentRoutes.post("/billing/disputes", requireClientPerm("client.billing.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = billingDisputeSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
 
-  const inv = db
+  const inv = await db
     .prepare(`SELECT id, invoice_code FROM invoices WHERE id = ? AND client_id = ?`)
     .get(parsed.data.invoiceId, ctx.clientId) as { id: string; invoice_code: string } | undefined;
   if (!inv) return c.json({ error: "Invoice not found" }, 404);
 
   const tktId = id("tkt_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO support_tickets (id, client_id, raised_by, subject, body, status)
      VALUES (?, ?, ?, ?, ?, 'open')`,
   ).run(tktId, ctx.clientId, actor.id, `Billing Dispute: ${inv.invoice_code}`, parsed.data.reason.trim());
@@ -143,10 +143,10 @@ clientStage6Routes.post("/billing/disputes", requireClientPerm("client.billing.r
 
 // ─── Module 17: Documents Center ─────────────────────────────────────────────
 
-clientStage6Routes.get("/documents", requireClientPerm("client.documents.download"), (c) => {
+clientBillingDocumentRoutes.get("/documents", requireClientPerm("client.documents.download"), async (c) => {
   const ctx = c.get("clientCtx");
 
-  const contracts = db
+  const contracts = await db
     .prepare(
       `SELECT id, contract_code as code, COALESCE(contract_title, 'Security Services Agreement') as title,
               status, start_date as date, created_at
@@ -156,7 +156,7 @@ clientStage6Routes.get("/documents", requireClientPerm("client.documents.downloa
     )
     .all(ctx.clientId) as any[];
 
-  const quotations = db
+  const quotations = await db
     .prepare(
       `SELECT q.id, q.quote_code as code, COALESCE(q.service_title, 'Security Quotation') as title,
               q.status, q.quotation_date as date, q.created_at
@@ -167,7 +167,7 @@ clientStage6Routes.get("/documents", requireClientPerm("client.documents.downloa
     )
     .all(ctx.clientId) as any[];
 
-  const invoices = db
+  const invoices = await db
     .prepare(
       `SELECT id, invoice_code as code, COALESCE(period_month, 'Monthly Invoice') as title,
               status, due_date as date, created_at
@@ -177,7 +177,7 @@ clientStage6Routes.get("/documents", requireClientPerm("client.documents.downloa
     )
     .all(ctx.clientId) as any[];
 
-  const compliance = db
+  const compliance = await db
     .prepare(
       `SELECT id, category as code, title, 'valid' as status, expires_at as date, created_at
        FROM compliance_records

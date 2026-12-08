@@ -7,8 +7,8 @@ export const payrollAdminRoutes = new Hono();
 
 payrollAdminRoutes.use("*", requireAdmin);
 
-payrollAdminRoutes.get("/structures", requirePermission("payroll", "view"), (c) => {
-  return c.json({ structures: db.prepare(`SELECT * FROM salary_structures ORDER BY effective_from DESC`).all() });
+payrollAdminRoutes.get("/structures", requirePermission("payroll", "view"), async (c) => {
+  return c.json({ structures: await db.prepare(`SELECT * FROM salary_structures ORDER BY effective_from DESC`).all() });
 });
 
 payrollAdminRoutes.post("/structures", requirePermission("payroll", "create"), async (c) => {
@@ -28,7 +28,7 @@ payrollAdminRoutes.post("/structures", requirePermission("payroll", "create"), a
     return c.json({ error: "name, designation, basicSalary, and effectiveFrom are required" }, 400);
   }
   const sId = id("sal_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO salary_structures (id, name, designation, basic_salary, hra, conveyance, special_allowance, epf_rate, esi_rate, overtime_hourly_rate, effective_from)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
@@ -47,8 +47,8 @@ payrollAdminRoutes.post("/structures", requirePermission("payroll", "create"), a
   return c.json({ id: sId }, 201);
 });
 
-payrollAdminRoutes.get("/adjustments", requirePermission("payroll", "view"), (c) => {
-  const rows = db
+payrollAdminRoutes.get("/adjustments", requirePermission("payroll", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT sa.*, e.full_name, e.employee_code
        FROM salary_adjustments sa
@@ -71,22 +71,22 @@ payrollAdminRoutes.post("/adjustments", requirePermission("payroll", "create"), 
     return c.json({ error: "All fields are required" }, 400);
   }
   const aId = id("adj_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO salary_adjustments (id, employee_id, period_month, adjustment_type, amount, reason, status)
      VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
   ).run(aId, body.employeeId, body.periodMonth, body.adjustmentType, body.amount, body.reason);
   return c.json({ id: aId }, 201);
 });
 
-payrollAdminRoutes.post("/adjustments/:id/approve", requirePermission("payroll", "approve"), (c) => {
-  db.prepare(`UPDATE salary_adjustments SET status = 'approved', approved_by = ? WHERE id = ?`).run(
+payrollAdminRoutes.post("/adjustments/:id/approve", requirePermission("payroll", "approve"), async (c) => {
+  await db.prepare(`UPDATE salary_adjustments SET status = 'approved', approved_by = ? WHERE id = ?`).run(
     c.get("user").id,
     c.req.param("id"),
   );
   return c.json({ ok: true });
 });
 
-payrollAdminRoutes.get("/statutory", requirePermission("payroll", "view"), (c) => {
+payrollAdminRoutes.get("/statutory", requirePermission("payroll", "view"), async (c) => {
   return c.json({
     components: [
       { code: "EPF", name: "Employees' Provident Fund", employeeRate: 12, employerRate: 12, wageCeiling: 15000 },
@@ -96,10 +96,10 @@ payrollAdminRoutes.get("/statutory", requirePermission("payroll", "view"), (c) =
   });
 });
 
-payrollAdminRoutes.post("/runs/:id/finalize", requirePermission("payroll", "finalize"), (c) => {
+payrollAdminRoutes.post("/runs/:id/finalize", requirePermission("payroll", "finalize"), async (c) => {
   const user = c.get("user");
   const runId = c.req.param("id");
-  const run = db.prepare(`SELECT * FROM payroll_runs WHERE id = ?`).get(runId) as
+  const run = await db.prepare(`SELECT * FROM payroll_runs WHERE id = ?`).get(runId) as
     | { id: string; status: string }
     | undefined;
   if (!run) return c.json({ error: "Payroll run not found" }, 404);
@@ -107,12 +107,12 @@ payrollAdminRoutes.post("/runs/:id/finalize", requirePermission("payroll", "fina
     return c.json({ error: "Payroll run is already finalized and immutable" }, 409);
   }
 
-  db.prepare(`UPDATE payroll_runs SET status = 'finalized', approved_by = ?, approved_at = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE payroll_runs SET status = 'finalized', approved_by = ?, approved_at = ? WHERE id = ?`).run(
     user.id,
     nowIso(),
     runId,
   );
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "payroll_finalized",
     entityType: "payroll_run",
@@ -122,8 +122,8 @@ payrollAdminRoutes.post("/runs/:id/finalize", requirePermission("payroll", "fina
   return c.json({ ok: true, status: "finalized" });
 });
 
-payrollAdminRoutes.get("/payslips", requirePermission("payroll", "view"), (c) => {
-  const rows = db
+payrollAdminRoutes.get("/payslips", requirePermission("payroll", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT p.*, e.full_name, e.employee_code, e.designation, r.period_month, r.status as run_status
        FROM payslips p
@@ -135,8 +135,8 @@ payrollAdminRoutes.get("/payslips", requirePermission("payroll", "view"), (c) =>
   return c.json({ payslips: rows });
 });
 
-payrollAdminRoutes.get("/payments", requirePermission("payroll", "view"), (c) => {
-  const rows = db
+payrollAdminRoutes.get("/payments", requirePermission("payroll", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT sp.*, e.full_name, e.employee_code, r.period_month
        FROM salary_payments sp
@@ -156,7 +156,7 @@ payrollAdminRoutes.post("/payments", requirePermission("payroll", "approve"), as
     reference?: string;
   };
   if (!body.payslipId) return c.json({ error: "payslipId is required" }, 400);
-  const ps = db
+  const ps = await db
     .prepare(`SELECT p.*, r.status as run_status FROM payslips p JOIN payroll_runs r ON r.id = p.payroll_run_id WHERE p.id = ?`)
     .get(body.payslipId) as
     | { id: string; payroll_run_id: string; employee_id: string; net: number; run_status: string }
@@ -165,11 +165,11 @@ payrollAdminRoutes.post("/payments", requirePermission("payroll", "approve"), as
   if (ps.run_status !== "finalized" && ps.run_status !== "approved") {
     return c.json({ error: "Payroll run must be finalized/approved before recording salary disbursement" }, 409);
   }
-  const dup = db.prepare(`SELECT id FROM salary_payments WHERE payslip_id = ?`).get(ps.id);
+  const dup = await db.prepare(`SELECT id FROM salary_payments WHERE payslip_id = ?`).get(ps.id);
   if (dup) return c.json({ error: "Salary payment already recorded for this payslip" }, 409);
 
   const spId = id("sp_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO salary_payments (id, payroll_run_id, payslip_id, employee_id, amount, payment_date, method, reference, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'paid')`,
   ).run(

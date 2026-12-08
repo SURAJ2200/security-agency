@@ -1,4 +1,4 @@
--- Stage 8: Inventory & Compliance
+-- Inventory & Compliance
 
 CREATE TABLE IF NOT EXISTS stock_movements (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

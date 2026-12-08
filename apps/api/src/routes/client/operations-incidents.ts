@@ -4,14 +4,14 @@ import { db, id } from "../../db/index.js";
 import { assertSiteAllowed, requireClientPerm, siteFilterSql } from "../../middleware/client-scope.js";
 import { auditExtended } from "../../services/audit.js";
 
-export const clientStage5Routes = new Hono();
+export const clientOperationsIncidentRoutes = new Hono();
 
 // ─── Module 13: Patrols & Inspections ────────────────────────────────────────
 
-clientStage5Routes.get("/operations/patrols", requireClientPerm("client.operations.read"), (c) => {
+clientOperationsIncidentRoutes.get("/operations/patrols", requireClientPerm("client.operations.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const siteId = c.req.query("siteId");
-  if (siteId && !assertSiteAllowed(ctx, siteId)) {
+  if (siteId && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
 
@@ -21,7 +21,7 @@ clientStage5Routes.get("/operations/patrols", requireClientPerm("client.operatio
   if (siteId) params.push(siteId);
 
   // Strictly omit pc.qr_token
-  const checkpoints = db
+  const checkpoints = await db
     .prepare(
       `SELECT pc.id, pc.site_id, s.name as site_name, pc.name, pc.sequence_no
        FROM patrol_checkpoints pc
@@ -31,7 +31,7 @@ clientStage5Routes.get("/operations/patrols", requireClientPerm("client.operatio
     )
     .all(...params);
 
-  const logs = db
+  const logs = await db
     .prepare(
       `SELECT pl.id, pl.checkpoint_id, pc.name as checkpoint_name, pc.site_id, s.name as site_name,
               pl.employee_id, e.full_name as employee_name, e.employee_code, pl.scanned_at, pl.notes
@@ -48,10 +48,10 @@ clientStage5Routes.get("/operations/patrols", requireClientPerm("client.operatio
   return c.json({ checkpoints, logs });
 });
 
-clientStage5Routes.get("/operations/inspections", requireClientPerm("client.operations.read"), (c) => {
+clientOperationsIncidentRoutes.get("/operations/inspections", requireClientPerm("client.operations.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const siteId = c.req.query("siteId");
-  if (siteId && !assertSiteAllowed(ctx, siteId)) {
+  if (siteId && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
 
@@ -60,7 +60,7 @@ clientStage5Routes.get("/operations/inspections", requireClientPerm("client.oper
   const params: any[] = [ctx.clientId, ...filter.params];
   if (siteId) params.push(siteId);
 
-  const inspections = db
+  const inspections = await db
     .prepare(
       `SELECT si.id, si.site_id, s.name as site_name, si.findings,
               si.uniform_compliant, si.equipment_compliant, si.created_at,
@@ -75,7 +75,7 @@ clientStage5Routes.get("/operations/inspections", requireClientPerm("client.oper
     .all(...params);
 
   const caFilter = siteFilterSql(ctx, "ca.site_id");
-  const correctiveActions = db
+  const correctiveActions = await db
     .prepare(
       `SELECT ca.id, ca.action_code, ca.site_id, s.name as site_name, ca.issue,
               ca.priority, ca.due_date, ca.resolution_notes, ca.status, ca.created_at
@@ -88,7 +88,7 @@ clientStage5Routes.get("/operations/inspections", requireClientPerm("client.oper
     .all(ctx.clientId, ...caFilter.params);
 
   const reqFilter = siteFilterSql(ctx, "cir.site_id");
-  const inspectionRequests = db
+  const inspectionRequests = await db
     .prepare(
       `SELECT cir.*, s.name as site_name
        FROM client_inspection_requests cir
@@ -108,24 +108,24 @@ const inspectionReqSchema = z.object({
   notes: z.string().max(1000).optional().nullable(),
 });
 
-clientStage5Routes.post("/operations/inspections/request", requireClientPerm("client.requests.create"), async (c) => {
+clientOperationsIncidentRoutes.post("/operations/inspections/request", requireClientPerm("client.requests.create"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = inspectionReqSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  if (!assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
-  const site = db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
+  if (!await assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
+  const site = await db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
   if (!site) return c.json({ error: "Site not found" }, 404);
 
   const reqId = id("cir_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO client_inspection_requests (id, client_id, site_id, requested_by, reason, preferred_date, notes, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'submitted')`,
   ).run(reqId, ctx.clientId, d.siteId, actor.id, d.reason.trim(), d.preferredDate || null, d.notes?.trim() || null);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_inspection_requested",
     entityType: "client_inspection_request",
@@ -138,10 +138,10 @@ clientStage5Routes.post("/operations/inspections/request", requireClientPerm("cl
 
 // ─── Module 14: Incidents & Emergencies ──────────────────────────────────────
 
-clientStage5Routes.get("/incidents", requireClientPerm("client.incidents.read"), (c) => {
+clientOperationsIncidentRoutes.get("/incidents", requireClientPerm("client.incidents.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const siteId = c.req.query("siteId");
-  if (siteId && !assertSiteAllowed(ctx, siteId)) {
+  if (siteId && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
 
@@ -150,7 +150,7 @@ clientStage5Routes.get("/incidents", requireClientPerm("client.incidents.read"),
   const params: any[] = [ctx.clientId, ...filter.params];
   if (siteId) params.push(siteId);
 
-  const incidents = db
+  const incidents = await db
     .prepare(
       `SELECT i.id, i.incident_code, i.site_id, s.name as site_name, i.category, i.severity,
               i.description, i.status, i.is_emergency, i.resolution_notes, i.delivery_status,
@@ -174,28 +174,28 @@ const incidentCreateSchema = z.object({
   isEmergency: z.boolean().optional().default(false),
 });
 
-clientStage5Routes.post("/incidents", requireClientPerm("client.incidents.create"), async (c) => {
+clientOperationsIncidentRoutes.post("/incidents", requireClientPerm("client.incidents.create"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = incidentCreateSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  if (!assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
-  const site = db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
+  if (!await assertSiteAllowed(ctx, d.siteId)) return c.json({ error: "Forbidden for this site" }, 403);
+  const site = await db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(d.siteId, ctx.clientId);
   if (!site) return c.json({ error: "Site not found" }, 404);
 
   const incId = id("inc_");
   const incCode = `${d.isEmergency ? "EMG" : "INC"}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO incidents (
        id, incident_code, site_id, reporter_user_id, category, severity, description,
        status, is_emergency, delivery_status, client_visible
      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'reported', ?, 'queued', 1)`,
   ).run(incId, incCode, d.siteId, actor.id, d.category.trim(), d.isEmergency ? "critical" : d.severity, d.description.trim(), d.isEmergency ? 1 : 0);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: d.isEmergency ? "client_emergency_alert_triggered" : "client_incident_reported",
     entityType: "incident",

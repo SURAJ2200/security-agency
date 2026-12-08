@@ -7,28 +7,28 @@ export const attendanceAdminRoutes = new Hono();
 
 attendanceAdminRoutes.use("*", requireAdmin);
 
-attendanceAdminRoutes.get("/live", requirePermission("attendance", "view"), (c) => {
+attendanceAdminRoutes.get("/live", requirePermission("attendance", "view"), async (c) => {
   const today = new Date().toISOString().slice(0, 10);
   const scheduled = (
-    db.prepare(`SELECT COUNT(*) as c FROM shifts WHERE shift_date = ?`).get(today) as { c: number }
+    await db.prepare(`SELECT COUNT(*) as c FROM shifts WHERE shift_date = ?`).get(today) as { c: number }
   ).c;
   const checkedIn = (
-    db
-      .prepare(`SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE date(recorded_at) = ? AND type = 'check_in'`)
+    await db
+      .prepare(`SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE substr(recorded_at, 1, 10) = ? AND type = 'check_in'`)
       .get(today) as { c: number }
   ).c;
   const pendingVerification = (
-    db
-      .prepare(`SELECT COUNT(*) as c FROM attendance WHERE date(recorded_at) = ? AND validation_status = 'pending'`)
+    await db
+      .prepare(`SELECT COUNT(*) as c FROM attendance WHERE substr(recorded_at, 1, 10) = ? AND validation_status = 'pending'`)
       .get(today) as { c: number }
   ).c;
   const manualEntries = (
-    db
-      .prepare(`SELECT COUNT(*) as c FROM attendance WHERE date(recorded_at) = ? AND source = 'admin_manual'`)
+    await db
+      .prepare(`SELECT COUNT(*) as c FROM attendance WHERE substr(recorded_at, 1, 10) = ? AND source = 'admin_manual'`)
       .get(today) as { c: number }
   ).c;
 
-  const recent = db
+  const recent = await db
     .prepare(
       `SELECT a.*, e.full_name, e.employee_code, s.name as site_name
        FROM attendance a
@@ -44,15 +44,15 @@ attendanceAdminRoutes.get("/live", requirePermission("attendance", "view"), (c) 
   });
 });
 
-attendanceAdminRoutes.get("/daily", requirePermission("attendance", "view"), (c) => {
+attendanceAdminRoutes.get("/daily", requirePermission("attendance", "view"), async (c) => {
   const date = c.req.query("date") || new Date().toISOString().slice(0, 10);
-  const records = db
+  const records = await db
     .prepare(
       `SELECT a.*, e.full_name, e.employee_code, s.name as site_name
        FROM attendance a
        JOIN employees e ON e.id = a.employee_id
        JOIN client_sites s ON s.id = a.site_id
-       WHERE date(a.recorded_at) = ?
+       WHERE substr(a.recorded_at, 1, 10) = ?
        ORDER BY a.recorded_at DESC`,
     )
     .all(date);
@@ -74,7 +74,7 @@ attendanceAdminRoutes.post("/manual", requirePermission("attendance", "create"),
   }
 
   const periodMonth = body.date.slice(0, 7);
-  const finalized = db
+  const finalized = await db
     .prepare(`SELECT status FROM attendance_periods WHERE period_month = ?`)
     .get(periodMonth) as { status: string } | undefined;
   if (finalized?.status === "finalized") {
@@ -83,14 +83,14 @@ attendanceAdminRoutes.post("/manual", requirePermission("attendance", "create"),
 
   const recordedAt = `${body.date}T${body.time}:00.000Z`;
   const attId = id("att_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO attendance (
        id, employee_id, site_id, type, recorded_at, server_validated, validation_status,
        qr_verified, source, manual_reason, entered_by
      ) VALUES (?, ?, ?, ?, ?, 1, 'admin_manual_verified', 0, 'admin_manual', ?, ?)`,
   ).run(attId, body.employeeId, body.siteId, body.type, recordedAt, body.reason.trim(), user.id);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "manual_attendance_recorded",
     entityType: "attendance",
@@ -102,12 +102,12 @@ attendanceAdminRoutes.post("/manual", requirePermission("attendance", "create"),
   return c.json({ id: attId, source: "admin_manual" }, 201);
 });
 
-attendanceAdminRoutes.get("/monthly", requirePermission("attendance", "view"), (c) => {
+attendanceAdminRoutes.get("/monthly", requirePermission("attendance", "view"), async (c) => {
   const month = c.req.query("month") || new Date().toISOString().slice(0, 7);
-  const rows = db
+  const rows = await db
     .prepare(
       `SELECT e.id as employee_id, e.employee_code, e.full_name, e.designation,
-         COUNT(DISTINCT CASE WHEN a.type = 'check_in' THEN date(a.recorded_at) END) as present_days,
+         COUNT(DISTINCT CASE WHEN a.type = 'check_in' THEN substr(a.recorded_at, 1, 10) END) as present_days,
          COALESCE(SUM(a.overtime_minutes), 0) as overtime_minutes
        FROM employees e
        LEFT JOIN attendance a ON a.employee_id = e.id AND substr(a.recorded_at, 1, 7) = ?
@@ -120,8 +120,8 @@ attendanceAdminRoutes.get("/monthly", requirePermission("attendance", "view"), (
 });
 
 // Corrections
-attendanceAdminRoutes.get("/corrections", requirePermission("attendance", "view"), (c) => {
-  const rows = db
+attendanceAdminRoutes.get("/corrections", requirePermission("attendance", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT ac.*, e.full_name, e.employee_code
        FROM attendance_corrections ac
@@ -144,7 +144,7 @@ attendanceAdminRoutes.post("/corrections", requirePermission("attendance", "crea
     return c.json({ error: "employeeId, shiftDate, proposedStatus, and reason are required" }, 400);
   }
   const cId = id("ac_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO attendance_corrections (id, employee_id, shift_date, original_status, proposed_status, reason, status)
      VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
   ).run(cId, body.employeeId, body.shiftDate, body.originalStatus ?? "absent", body.proposedStatus, body.reason);
@@ -155,26 +155,26 @@ attendanceAdminRoutes.post("/corrections/:id/review", requirePermission("attenda
   const user = c.get("user");
   const cId = c.req.param("id");
   const { status } = (await c.req.json().catch(() => ({}))) as { status: "approved" | "rejected" };
-  const corr = db.prepare(`SELECT * FROM attendance_corrections WHERE id = ?`).get(cId) as
+  const corr = await db.prepare(`SELECT * FROM attendance_corrections WHERE id = ?`).get(cId) as
     | { shift_date: string }
     | undefined;
   if (!corr) return c.json({ error: "Correction not found" }, 404);
 
   const periodMonth = corr.shift_date.slice(0, 7);
-  const period = db
+  const period = await db
     .prepare(`SELECT status FROM attendance_periods WHERE period_month = ?`)
     .get(periodMonth) as { status: string } | undefined;
   if (period?.status === "finalized") {
     return c.json({ error: "Cannot approve correction for a finalized attendance period" }, 409);
   }
 
-  db.prepare(`UPDATE attendance_corrections SET status = ?, reviewer_id = ?, reviewed_at = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE attendance_corrections SET status = ?, reviewer_id = ?, reviewed_at = ? WHERE id = ?`).run(
     status,
     user.id,
     nowIso(),
     cId,
   );
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: `attendance_correction_${status}`,
     entityType: "attendance_correction",
@@ -185,8 +185,8 @@ attendanceAdminRoutes.post("/corrections/:id/review", requirePermission("attenda
 });
 
 // Overtime
-attendanceAdminRoutes.get("/overtime", requirePermission("attendance", "view"), (c) => {
-  const rows = db
+attendanceAdminRoutes.get("/overtime", requirePermission("attendance", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT o.*, e.full_name, e.employee_code, s.name as site_name
        FROM overtime_requests o
@@ -210,7 +210,7 @@ attendanceAdminRoutes.post("/overtime", requirePermission("attendance", "create"
     return c.json({ error: "employeeId, shiftDate, and requestedHours are required" }, 400);
   }
   const otId = id("ot_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO overtime_requests (id, employee_id, site_id, shift_date, requested_hours, reason, status)
      VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
   ).run(otId, body.employeeId, body.siteId ?? null, body.shiftDate, body.requestedHours, body.reason ?? null);
@@ -223,11 +223,11 @@ attendanceAdminRoutes.post("/overtime/:id/review", requirePermission("attendance
     status: "approved" | "rejected";
     approvedHours?: number;
   };
-  const row = db.prepare(`SELECT requested_hours FROM overtime_requests WHERE id = ?`).get(c.req.param("id")) as
+  const row = await db.prepare(`SELECT requested_hours FROM overtime_requests WHERE id = ?`).get(c.req.param("id")) as
     | { requested_hours: number }
     | undefined;
   if (!row) return c.json({ error: "Overtime request not found" }, 404);
-  db.prepare(`UPDATE overtime_requests SET status = ?, approved_hours = ?, approved_by = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE overtime_requests SET status = ?, approved_hours = ?, approved_by = ? WHERE id = ?`).run(
     status,
     status === "approved" ? (approvedHours ?? row.requested_hours) : 0,
     user.id,
@@ -237,8 +237,8 @@ attendanceAdminRoutes.post("/overtime/:id/review", requirePermission("attendance
 });
 
 // Period Finalization
-attendanceAdminRoutes.get("/periods", requirePermission("attendance", "view"), (c) => {
-  const periods = db
+attendanceAdminRoutes.get("/periods", requirePermission("attendance", "view"), async (c) => {
+  const periods = await db
     .prepare(
       `SELECT ap.*, u.full_name as finalized_by_name
        FROM attendance_periods ap
@@ -254,13 +254,13 @@ attendanceAdminRoutes.post("/periods/finalize", requirePermission("attendance", 
   const { periodMonth } = (await c.req.json().catch(() => ({}))) as { periodMonth?: string };
   if (!periodMonth) return c.json({ error: "periodMonth (YYYY-MM) is required" }, 400);
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO attendance_periods (id, period_month, branch_id, status, finalized_by, finalized_at)
      VALUES (?, ?, ?, 'finalized', ?, ?)
      ON CONFLICT(period_month) DO UPDATE SET status = 'finalized', finalized_by = excluded.finalized_by, finalized_at = excluded.finalized_at`,
   ).run(id("ap_"), periodMonth, user.branch_id ?? null, user.id, nowIso());
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "attendance_period_finalized",
     entityType: "attendance_period",
@@ -279,11 +279,11 @@ attendanceAdminRoutes.post("/periods/reopen", requirePermission("attendance", "r
   if (!periodMonth || !reason?.trim()) {
     return c.json({ error: "periodMonth and reason are required" }, 400);
   }
-  db.prepare(`UPDATE attendance_periods SET status = 'reopened', reopen_reason = ? WHERE period_month = ?`).run(
+  await db.prepare(`UPDATE attendance_periods SET status = 'reopened', reopen_reason = ? WHERE period_month = ?`).run(
     reason.trim(),
     periodMonth,
   );
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "attendance_period_reopened",
     entityType: "attendance_period",

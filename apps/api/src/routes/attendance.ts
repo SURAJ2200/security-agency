@@ -16,7 +16,7 @@ attendanceRoutes.post("/check", requireAuth, async (c) => {
   const parsed = attendanceCheckSchema.safeParse(await c.req.json());
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
 
-  const site = db
+  const site = await db
     .prepare(`SELECT * FROM client_sites WHERE id = ?`)
     .get(parsed.data.siteId) as
     | {
@@ -30,7 +30,7 @@ attendanceRoutes.post("/check", requireAuth, async (c) => {
     | undefined;
   if (!site) return c.json({ error: "Site not found" }, 404);
 
-  const deployment = db
+  const deployment = await db
     .prepare(
       `SELECT * FROM deployments WHERE employee_id = ? AND site_id = ? AND status = 'active'`,
     )
@@ -38,9 +38,9 @@ attendanceRoutes.post("/check", requireAuth, async (c) => {
   if (!deployment) return c.json({ error: "Not assigned to this site" }, 403);
 
   const today = new Date().toISOString().slice(0, 10);
-  const duplicate = db
+  const duplicate = await db
     .prepare(
-      `SELECT id FROM attendance WHERE employee_id = ? AND site_id = ? AND type = ? AND date(recorded_at) = ?`,
+      `SELECT id FROM attendance WHERE employee_id = ? AND site_id = ? AND type = ? AND substr(recorded_at, 1, 10) = ?`,
     )
     .get(user.employee_id, site.id, parsed.data.type, today);
   if (duplicate) {
@@ -87,7 +87,7 @@ attendanceRoutes.post("/check", requireAuth, async (c) => {
 
   const recordedAt = nowIso();
   let lateMinutes = 0;
-  const shift = db
+  const shift = await db
     .prepare(`SELECT * FROM shifts WHERE employee_id = ? AND shift_date = ? LIMIT 1`)
     .get(user.employee_id, today) as { id: string; start_time: string } | undefined;
   if (parsed.data.type === "check_in" && shift) {
@@ -99,7 +99,7 @@ attendanceRoutes.post("/check", requireAuth, async (c) => {
   }
 
   const attendanceId = id("att_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO attendance (
       id, employee_id, site_id, shift_id, type, recorded_at, server_validated, validation_status,
       latitude, longitude, accuracy_meters, qr_verified, late_minutes, notes, created_at
@@ -122,14 +122,14 @@ attendanceRoutes.post("/check", requireAuth, async (c) => {
   );
 
   if (validationStatus === "validated") {
-    notifyRole("field_supervisor", {
+    await notifyRole("field_supervisor", {
       title: `Attendance ${parsed.data.type.replace("_", " ")}`,
       body: `${user.full_name} ${parsed.data.type} validated`,
       category: "attendance",
       meta: { attendanceId, siteId: site.id },
     });
     if (lateMinutes > 0) {
-      notifyRole("operations_manager", {
+      await notifyRole("operations_manager", {
         title: "Late attendance",
         body: `${user.full_name} checked in ${lateMinutes} minutes late`,
         category: "attendance",
@@ -138,7 +138,7 @@ attendanceRoutes.post("/check", requireAuth, async (c) => {
     }
   }
 
-  audit(user.id, parsed.data.type, "attendance", attendanceId, { validationStatus });
+  await audit(user.id, parsed.data.type, "attendance", attendanceId, { validationStatus });
   return c.json({
     id: attendanceId,
     validationStatus,
@@ -149,10 +149,10 @@ attendanceRoutes.post("/check", requireAuth, async (c) => {
   });
 });
 
-attendanceRoutes.get("/mine", requireAuth, (c) => {
+attendanceRoutes.get("/mine", requireAuth, async (c) => {
   const user = c.get("user");
   if (!user.employee_id) return c.json({ error: "Forbidden" }, 403);
-  const rows = db
+  const rows = await db
     .prepare(
       `SELECT a.*, s.name as site_name FROM attendance a
        JOIN client_sites s ON s.id = a.site_id
@@ -170,11 +170,11 @@ attendanceRoutes.post(
     if (!user.employee_id) return c.json({ error: "Forbidden" }, 403);
     const body = await c.req.json();
     const correctionId = id("ac_");
-    db.prepare(
+    await db.prepare(
       `INSERT INTO attendance_corrections (id, attendance_id, employee_id, reason, status)
        VALUES (?, ?, ?, ?, 'pending')`,
     ).run(correctionId, body.attendanceId || null, user.employee_id, body.reason);
-    notifyRole("field_supervisor", {
+    await notifyRole("field_supervisor", {
       title: "Attendance correction requested",
       body: user.full_name,
       category: "attendance_correction",
@@ -191,7 +191,7 @@ attendanceRoutes.post(
   async (c) => {
     const body = await c.req.json();
     const status = body.status === "approved" ? "approved" : "rejected";
-    db.prepare(
+    await db.prepare(
       `UPDATE attendance_corrections SET status = ?, reviewed_by = ? WHERE id = ?`,
     ).run(status, c.get("user").id, c.req.param("id"));
     return c.json({ ok: true, status });
@@ -202,9 +202,9 @@ attendanceRoutes.get(
   "/missed",
   requireAuth,
   requireRoles("field_supervisor", "operations_manager", "super_admin"),
-  (c) => {
+  async (c) => {
     const today = new Date().toISOString().slice(0, 10);
-    const missed = db
+    const missed = await db
       .prepare(
         `SELECT sh.*, e.full_name, e.id as employee_id, s.name as site_name
          FROM shifts sh
@@ -214,7 +214,7 @@ attendanceRoutes.get(
          AND NOT EXISTS (
            SELECT 1 FROM attendance a
            WHERE a.employee_id = sh.employee_id AND a.site_id = sh.site_id
-             AND date(a.recorded_at) = sh.shift_date AND a.type = 'check_in'
+             AND substr(a.recorded_at, 1, 10) = sh.shift_date AND a.type = 'check_in'
              AND a.validation_status = 'validated'
          )`,
       )

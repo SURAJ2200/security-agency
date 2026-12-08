@@ -56,9 +56,9 @@ const BUILTIN_ROLE_META: Array<{
   { code: "client_site_manager", name: "Client Site Manager", description: "Site-scoped client manager", portalAccess: "client", scope: "site", dataScope: "assigned" },
 ];
 
-export function ensureDefaultRbacRoles() {
+export async function ensureDefaultRbacRoles() {
   for (const meta of BUILTIN_ROLE_META) {
-    const existing = db.prepare(`SELECT id, employee_modules_json FROM roles WHERE code = ?`).get(meta.code) as
+    const existing = (await db.prepare(`SELECT id, employee_modules_json FROM roles WHERE code = ?`).get(meta.code)) as
       | { id: string; employee_modules_json: string | null }
       | undefined;
     const adminPerms = JSON.stringify(DEFAULT_ROLE_PERMISSIONS[meta.code as Role] ?? {});
@@ -66,11 +66,12 @@ export function ensureDefaultRbacRoles() {
     const dash = JSON.stringify({ widgets: DEFAULT_ROLE_DASHBOARDS[meta.code] ?? [] });
 
     if (!existing) {
-      db.prepare(
+      await db.prepare(
         `INSERT INTO roles (
            id, code, name, description, scope, permissions_json, is_system,
            portal_access, is_active, data_scope, dashboard_config_json, employee_modules_json
-         ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?, ?)
+         ON CONFLICT (code) DO NOTHING`,
       ).run(
         id("role_"),
         meta.code,
@@ -84,7 +85,7 @@ export function ensureDefaultRbacRoles() {
         empMods,
       );
     } else if (!existing.employee_modules_json || existing.employee_modules_json === "{}") {
-      db.prepare(
+      await db.prepare(
         `UPDATE roles SET
            employee_modules_json = ?,
            dashboard_config_json = CASE WHEN dashboard_config_json = '{}' OR dashboard_config_json IS NULL THEN ? ELSE dashboard_config_json END,
@@ -94,22 +95,22 @@ export function ensureDefaultRbacRoles() {
       ).run(empMods, dash, meta.dataScope, meta.portalAccess, existing.id);
     }
 
-    const hasDash = db.prepare(`SELECT id FROM role_dashboard_configs WHERE role_code = ?`).get(meta.code);
+    const hasDash = await db.prepare(`SELECT id FROM role_dashboard_configs WHERE role_code = ?`).get(meta.code);
     if (!hasDash) {
-      db.prepare(
-        `INSERT INTO role_dashboard_configs (id, role_code, widgets_json) VALUES (?, ?, ?)`,
+      await db.prepare(
+        `INSERT INTO role_dashboard_configs (id, role_code, widgets_json) VALUES (?, ?, ?) ON CONFLICT (role_code) DO NOTHING`,
       ).run(id("rdc_"), meta.code, JSON.stringify(DEFAULT_ROLE_DASHBOARDS[meta.code] ?? []));
     }
   }
 }
 
-export function computeEffectiveAccess(userId: string): EffectiveAccess | null {
-  const user = db
+export async function computeEffectiveAccess(userId: string): Promise<EffectiveAccess | null> {
+  const user = (await db
     .prepare(
       `SELECT id, role, branch_id, department_id, employee_id, portal_access, is_active
        FROM users WHERE id = ?`,
     )
-    .get(userId) as
+    .get(userId)) as
     | {
         id: string;
         role: string;
@@ -123,18 +124,18 @@ export function computeEffectiveAccess(userId: string): EffectiveAccess | null {
 
   if (!user || user.is_active !== 1) return null;
 
-  const extraRoles = db
+  const extraRoles = (await db
     .prepare(`SELECT role_code FROM user_roles WHERE user_id = ?`)
-    .all(userId) as Array<{ role_code: string }>;
+    .all(userId)) as Array<{ role_code: string }>;
 
   const candidateCodes = Array.from(new Set([user.role, ...extraRoles.map((r) => r.role_code)].filter(Boolean)));
 
-  const activeRoleRows = db
+  const activeRoleRows = (await db
     .prepare(
       `SELECT code, scope, portal_access, is_active, data_scope, permissions_json, employee_modules_json, dashboard_config_json
        FROM roles WHERE code IN (${candidateCodes.map(() => "?").join(",")})`,
     )
-    .all(...candidateCodes) as Array<{
+    .all(...candidateCodes)) as Array<{
     code: string;
     scope: string;
     portal_access: string | null;
@@ -207,9 +208,9 @@ export function computeEffectiveAccess(userId: string): EffectiveAccess | null {
     }
 
     // 3. Dashboard widgets
-    const dashRow = db
+    const dashRow = (await db
       .prepare(`SELECT widgets_json FROM role_dashboard_configs WHERE role_code = ?`)
-      .get(code) as { widgets_json: string } | undefined;
+      .get(code)) as { widgets_json: string } | undefined;
     let widgets: DashboardWidgetKey[] = DEFAULT_ROLE_DASHBOARDS[code] ?? [];
     if (dashRow?.widgets_json) {
       try {
@@ -223,9 +224,9 @@ export function computeEffectiveAccess(userId: string): EffectiveAccess | null {
   }
 
   // Apply individual user permission overrides (allow first, then deny — deny-by-default)
-  const overrides = db
+  const overrides = (await db
     .prepare(`SELECT module_key, actions_json, scope, effect FROM user_permission_overrides WHERE user_id = ?`)
-    .all(userId) as Array<{ module_key: string; actions_json: string; scope: DataAccessScope; effect: "allow" | "deny" }>;
+    .all(userId)) as Array<{ module_key: string; actions_json: string; scope: DataAccessScope; effect: "allow" | "deny" }>;
 
   for (const ov of overrides.filter((o) => o.effect === "allow")) {
     const key = ov.module_key as EmployeeModuleKey;

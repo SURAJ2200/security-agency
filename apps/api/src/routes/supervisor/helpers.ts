@@ -25,7 +25,7 @@ export type OperationalMetrics = {
   pendingCorrectiveActions: number;
 };
 
-export function computeSiteOperationalMetrics(siteIds: string[], targetDate: string): OperationalMetrics {
+export async function computeSiteOperationalMetrics(siteIds: string[], targetDate: string): Promise<OperationalMetrics> {
   if (siteIds.length === 0) {
     return {
       assignedSites: 0,
@@ -55,152 +55,156 @@ export function computeSiteOperationalMetrics(siteIds: string[], targetDate: str
   const { clause, params } = sqlInClause(siteIds);
 
   const assignedWorkforce = (
-    db
+    (await db
       .prepare(`SELECT COUNT(DISTINCT employee_id) as c FROM deployments WHERE site_id IN ${clause} AND status = 'active'`)
-      .get(...params) as { c: number }
+      .get(...params)) as { c: number }
   ).c;
 
   const scheduledGuardsToday = (
-    db
+    (await db
       .prepare(
         `SELECT COUNT(DISTINCT employee_id) as c FROM shifts WHERE site_id IN ${clause} AND shift_date = ? AND status != 'cancelled' AND employee_id IS NOT NULL`,
       )
-      .get(...params, targetDate) as { c: number }
+      .get(...params, targetDate)) as { c: number }
   ).c;
 
   const checkedInToday = (
-    db
+    (await db
       .prepare(
-        `SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE site_id IN ${clause} AND date(recorded_at) = ? AND type = 'check_in'`,
+        `SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE site_id IN ${clause} AND substr(recorded_at, 1, 10) = ? AND type = 'check_in'`,
       )
-      .get(...params, targetDate) as { c: number }
+      .get(...params, targetDate)) as { c: number }
   ).c;
 
   const checkedOutToday = (
-    db
+    (await db
       .prepare(
-        `SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE site_id IN ${clause} AND date(recorded_at) = ? AND type = 'check_out'`,
+        `SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE site_id IN ${clause} AND substr(recorded_at, 1, 10) = ? AND type = 'check_out'`,
       )
-      .get(...params, targetDate) as { c: number }
+      .get(...params, targetDate)) as { c: number }
   ).c;
 
   const onDutyGuards = Math.max(0, checkedInToday - checkedOutToday);
 
   const lateEmployees = (
-    db
+    (await db
       .prepare(
-        `SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE site_id IN ${clause} AND date(recorded_at) = ? AND type = 'check_in' AND late_minutes > 0`,
+        `SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE site_id IN ${clause} AND substr(recorded_at, 1, 10) = ? AND type = 'check_in' AND late_minutes > 0`,
       )
-      .get(...params, targetDate) as { c: number }
+      .get(...params, targetDate)) as { c: number }
   ).c;
 
   const employeesOnLeave = (
-    db
+    (await db
       .prepare(
         `SELECT COUNT(DISTINCT lr.employee_id) as c
          FROM leave_requests lr
          JOIN deployments d ON d.employee_id = lr.employee_id AND d.status = 'active'
          WHERE d.site_id IN ${clause} AND lr.status = 'approved' AND lr.start_date <= ? AND lr.end_date >= ?`,
       )
-      .get(...params, targetDate, targetDate) as { c: number }
+      .get(...params, targetDate, targetDate)) as { c: number }
   ).c;
 
   const absentEmployees = Math.max(0, scheduledGuardsToday - checkedInToday - employeesOnLeave);
 
   const pendingAttendanceVerification = (
-    db
+    (await db
       .prepare(
         `SELECT COUNT(*) as c FROM attendance WHERE site_id IN ${clause} AND validation_status IN ('pending', 'needs_review')`,
       )
-      .get(...params) as { c: number }
+      .get(...params)) as { c: number }
   ).c;
 
   const uncoveredShifts = (
-    db
+    (await db
       .prepare(`SELECT COUNT(*) as c FROM shifts WHERE site_id IN ${clause} AND shift_date >= ? AND uncovered = 1`)
-      .get(...params, targetDate) as { c: number }
+      .get(...params, targetDate)) as { c: number }
   ).c;
 
   const pendingLeaveRequests = (
-    db
+    (await db
       .prepare(
         `SELECT COUNT(DISTINCT lr.id) as c
          FROM leave_requests lr
          JOIN deployments d ON d.employee_id = lr.employee_id AND d.status = 'active'
          WHERE d.site_id IN ${clause} AND lr.status = 'pending'`,
       )
-      .get(...params) as { c: number }
+      .get(...params)) as { c: number }
   ).c;
 
   const pendingReplacementRequests = (
-    db
+    (await db
       .prepare(
         `SELECT COUNT(*) as c FROM replacement_requests
          WHERE site_id IN ${clause} AND status IN ('open', 'submitted', 'under_review', 'candidate_identified', 'approved')`,
       )
-      .get(...params) as { c: number }
+      .get(...params)) as { c: number }
   ).c;
 
   const scheduledPatrols = (
-    db.prepare(`SELECT COUNT(*) as c FROM patrol_checkpoints WHERE site_id IN ${clause}`).get(...params) as { c: number }
+    (await db.prepare(`SELECT COUNT(*) as c FROM patrol_checkpoints WHERE site_id IN ${clause}`).get(...params)) as {
+      c: number;
+    }
   ).c;
 
   const completedPatrols = (
-    db
+    (await db
       .prepare(
         `SELECT COUNT(DISTINCT pl.checkpoint_id) as c
          FROM patrol_logs pl
          JOIN patrol_checkpoints pc ON pc.id = pl.checkpoint_id
-         WHERE pc.site_id IN ${clause} AND date(pl.scanned_at) = ?`,
+         WHERE pc.site_id IN ${clause} AND substr(pl.scanned_at, 1, 10) = ?`,
       )
-      .get(...params, targetDate) as { c: number }
+      .get(...params, targetDate)) as { c: number }
   ).c;
 
   const missedPatrols = Math.max(0, scheduledPatrols - completedPatrols);
 
   const pendingInspections = (
-    db
+    (await db
       .prepare(
         `SELECT COUNT(*) as c FROM client_inspection_requests WHERE site_id IN ${clause} AND status IN ('submitted', 'scheduled')`,
       )
-      .get(...params) as { c: number }
+      .get(...params)) as { c: number }
   ).c;
 
   const completedInspectionsToday = (
-    db
-      .prepare(`SELECT COUNT(*) as c FROM site_inspections WHERE site_id IN ${clause} AND date(COALESCE(inspection_date, created_at)) = ?`)
-      .get(...params, targetDate) as { c: number }
+    (await db
+      .prepare(
+        `SELECT COUNT(*) as c FROM site_inspections WHERE site_id IN ${clause} AND substr(COALESCE(inspection_date, created_at), 1, 10) = ?`,
+      )
+      .get(...params, targetDate)) as { c: number }
   ).c;
 
   const openIncidents = (
-    db
+    (await db
       .prepare(`SELECT COUNT(*) as c FROM incidents WHERE site_id IN ${clause} AND status NOT IN ('resolved', 'closed')`)
-      .get(...params) as { c: number }
+      .get(...params)) as { c: number }
   ).c;
 
   const resolvedIncidentsToday = (
-    db
+    (await db
       .prepare(
-        `SELECT COUNT(*) as c FROM incidents WHERE site_id IN ${clause} AND status IN ('resolved', 'closed') AND date(updated_at) = ?`,
+        `SELECT COUNT(*) as c FROM incidents WHERE site_id IN ${clause} AND status IN ('resolved', 'closed') AND substr(updated_at, 1, 10) = ?`,
       )
-      .get(...params, targetDate) as { c: number }
+      .get(...params, targetDate)) as { c: number }
   ).c;
 
   const unacknowledgedEmergencies = (
-    db
+    (await db
       .prepare(
         `SELECT COUNT(*) as c FROM incidents
          WHERE site_id IN ${clause} AND is_emergency = 1 AND status NOT IN ('resolved', 'closed') AND acknowledged_at IS NULL`,
       )
-      .get(...params) as { c: number }
+      .get(...params)) as { c: number }
   ).c;
 
   const pendingCorrectiveActions = (
-    db
+    (await db
       .prepare(
         `SELECT COUNT(*) as c FROM corrective_actions WHERE site_id IN ${clause} AND status NOT IN ('verified_closed', 'closed')`,
       )
-      .get(...params) as { c: number }
+      .get(...params)) as { c: number }
   ).c;
 
   return {

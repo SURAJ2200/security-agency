@@ -35,7 +35,7 @@ export function redactSensitive<T>(input: T): T {
   return input;
 }
 
-export function audit(
+export async function audit(
   actorUserId: string | null,
   action: string,
   entityType: string,
@@ -43,7 +43,7 @@ export function audit(
   meta?: Record<string, unknown>,
 ) {
   const safeMeta = redactSensitive(meta || {});
-  db.prepare(
+  await db.prepare(
     `INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, meta, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(
@@ -57,7 +57,7 @@ export function audit(
   );
 }
 
-export function auditExtended(params: {
+export async function auditExtended(params: {
   actorUserId: string | null;
   action: string;
   entityType: string;
@@ -70,7 +70,7 @@ export function auditExtended(params: {
   reason?: string | null;
   meta?: Record<string, unknown>;
 }) {
-  db.prepare(
+  await db.prepare(
     `INSERT INTO audit_logs (
        id, actor_user_id, action, entity_type, entity_id,
        organization_id, branch_id, request_id, previous_value, new_value, reason, meta, created_at
@@ -92,7 +92,7 @@ export function auditExtended(params: {
   );
 }
 
-export function recordSecurityEvent(params: {
+export async function recordSecurityEvent(params: {
   organizationId?: string | null;
   userId?: string | null;
   eventType: string;
@@ -101,7 +101,7 @@ export function recordSecurityEvent(params: {
   userAgent?: string | null;
   details?: Record<string, unknown>;
 }) {
-  db.prepare(
+  await db.prepare(
     `INSERT INTO security_events (id, organization_id, user_id, event_type, severity, ip_address, user_agent, details_json, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(

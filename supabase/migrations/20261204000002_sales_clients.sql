@@ -1,4 +1,4 @@
--- Stage 2: Sales & CRM + Client Management
+-- Sales & CRM + Client Management
 
 CREATE TABLE IF NOT EXISTS lead_notes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

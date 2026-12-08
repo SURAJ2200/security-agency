@@ -15,7 +15,7 @@ Full-stack security agency & integrated workforce ERP platform connecting five i
 
 - **Frontend**: React 19, Vite, TypeScript, React Router, Tailwind CSS, TanStack Query, Zod, Recharts, Lucide React
 - **Backend**: Node.js, Hono REST API, TypeScript, Zod validation, RBAC + Branch/Client/Site isolation, audit logging
-- **Database**: SQLite (`apps/api/data/sentricore.db`, `better-sqlite3`) for local development; PostgreSQL + Supabase Auth, Storage, Realtime & Row Level Security migrations under `supabase/migrations/` for production wiring
+- **Database**: PostgreSQL (`pg`) — local PostgreSQL (`sentricore` database for DBeaver inspection in `NODE_ENV=development`) and Supabase PostgreSQL (`DATABASE_URL` pooler in `NODE_ENV=production` / Vercel), plus Supabase RLS migrations under `supabase/migrations/`
 - **Monorepo**: `pnpm` workspaces (`apps/api`, `apps/web`, `packages/shared`)
 
 ---
@@ -24,22 +24,26 @@ Full-stack security agency & integrated workforce ERP platform connecting five i
 
 - **Node.js** >= 20
 - **pnpm** >= 9
+- **PostgreSQL** >= 12 (local PostgreSQL for DBeaver integration, or Supabase Postgres)
 
 ```bash
-# 1. Install dependencies
+# 1. Create local PostgreSQL database (connectable via DBeaver on 127.0.0.1:5432)
+createdb -h 127.0.0.1 -U postgres sentricore
+
+# 2. Install dependencies
 pnpm install
 
-# 2. Build shared package (types, roles, permissions, Zod schemas)
+# 3. Build shared package (types, roles, permissions, Zod schemas)
 pnpm --filter @sentricore/shared build
 
-# 3. Configure environment
+# 4. Configure environment
 cp .env.example .env
 
-# 4. Start frontend (http://localhost:5173) + API (http://localhost:8787)
+# 5. Start frontend (http://localhost:5173) + API (http://localhost:8787)
 pnpm dev
 ```
 
-On first API boot (when `SENTRICORE_ALLOW_DEMO_SEED=1`), the SQLite database auto-initializes and seeds demo organizations, sites, contracts, shifts, and accounts.
+On first API boot (when `SENTRICORE_ALLOW_DEMO_SEED=1`), `apps/api/src/db/schema.sql` executes automatically against PostgreSQL and seeds demo organizations, sites, contracts, shifts, and accounts. You can also execute `apps/api/src/db/schema.sql` directly inside DBeaver or Supabase SQL Editor.
 
 ### Available Scripts
 
@@ -75,13 +79,15 @@ Password for seeded demo accounts: `Demo@12345`
 ```
 security/
 ├── apps/
-│   ├── api/                 # Hono REST API, auth/RBAC middleware, SQLite schema & workflow routes
+│   ├── api/                 # Hono REST API, auth/RBAC middleware, PostgreSQL schema & workflow routes
 │   └── web/                 # React 19 + Vite + TypeScript SPA (Public, Admin, Client, Employee, Supervisor portals)
+├── api/                     # Vercel Serverless Functions entrypoints routing /api/* to Hono
 ├── packages/
 │   └── shared/              # Roles, granular permissions, nav items, constants, Zod schemas
 ├── supabase/
 │   └── migrations/          # Production PostgreSQL schema & Row Level Security migrations
 ├── scripts/                 # smoke.sh utility script
+├── vercel.json              # Vercel monorepo build & SPA/API routing config
 ├── .env.example             # Environment variable template
 └── package.json             # Workspace scripts
 ```
@@ -122,8 +128,8 @@ security/
 ## 🏢 Client Portal (20 Modules)
 
 ### Architecture & Isolation
-- **Frontend**: `ClientStage1Pages.tsx`–`ClientStage8Pages.tsx` inside `ClientLayout` (`/app/client/*`), with organization/site context selectors and permission-gated UI.
-- **Backend**: `apps/api/src/routes/client/stage1-foundation.ts`–`stage8-dashboard-reports.ts` behind `client-scope.ts`.
+- **Frontend**: Domain-organized page modules (`ClientFoundationPages.tsx`, `ClientCommercialPages.tsx`, `ClientWorkforcePages.tsx`, `ClientAttendanceServicesPages.tsx`, `ClientOperationsIncidentsPages.tsx`, `ClientBillingDocumentsPages.tsx`, `ClientSupportNotificationsPages.tsx`, `ClientDashboardReportsPages.tsx`) inside `ClientLayout` (`/app/client/*`), with organization/site context selectors and permission-gated UI.
+- **Backend**: Domain route modules under `apps/api/src/routes/client/` (`foundation.ts`, `commercial.ts`, `workforce.ts`, `attendance-services.ts`, `operations-incidents.ts`, `billing-documents.ts`, `support-notifications.ts`, `dashboard-reports.ts`) behind `client-scope.ts`.
 - **Roles**:
   - `client_org_admin`: Organization-wide access for their authorized `client_id`.
   - `client_site_manager`: Site-scoped strictly via `user_site_scopes`; cannot modify billing/commercial contracts unless delegated.
@@ -230,21 +236,28 @@ security/
 - All packages compile cleanly via `pnpm build` (`@sentricore/shared`, `@sentricore/api`, `@sentricore/web`).
 
 ### Requires External Credentials / Production Wiring
-- **Supabase Postgres, Auth, Storage & Realtime**: Apply `supabase/migrations/*.sql` and configure `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` in `.env` (local mode uses SQLite, polling, and a demo HMAC signed upload sink).
+- **Supabase Postgres, Auth, Storage & Realtime**: Set `DATABASE_URL` (Supabase session/transaction pooler) along with `NODE_ENV=production` on Vercel. Optionally configure `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` for Supabase Storage/Auth SDK features.
 - **Email / SMS / WhatsApp / Push Gateways**: Set `EMAIL_*`, `SMS_*`, `WHATSAPP_*` keys in `.env` for live external dispatch (development adapters record honest queued logs).
 - **Maps Geocoding / Tiles**: Configure `MAPS_API_KEY` (manual latitude/longitude entry supported locally).
 
 ---
 
-## 📦 Deployment & Hardening Checklist
+## 📦 Vercel Deployment & Hardening Checklist
 
 ```bash
-# Build shared, API, and static web assets
+# Build shared, API, and static web assets (configured in vercel.json)
 pnpm build
 
-# Start API server
+# Start standalone API server (non-Vercel hosting)
 node apps/api/dist/index.js
 ```
 
-- Serve `apps/web/dist` behind HTTPS and reverse-proxy `/api` to the Hono backend (`apps/api/dist/index.js`).
-- Restrict CORS `WEB_ORIGIN`, enforce TLS and strong passwords/MFA on privileged roles, never expose `SUPABASE_SERVICE_ROLE_KEY` to browsers, and back up SQLite (`apps/api/data/sentricore.db`) or enable Supabase PITR.
+### Deploying to Vercel
+1. Connect the repository in Vercel (`vercel.json` is preconfigured with `buildCommand: "pnpm build"` and `outputDirectory: "apps/web/dist"`).
+2. Add environment variables in Vercel Project Settings -> Environment Variables:
+   - `NODE_ENV=production`
+   - `DATABASE_URL` (Supabase PostgreSQL pooler URI)
+   - `JWT_SECRET`, `UPLOAD_SIGNING_SECRET`, `SENTRICORE_ALLOW_DEMO_SEED` (`1` only if demo seed desired)
+   - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
+   - `EMAIL_PROVIDER`, `EMAIL_FROM`, `EMAIL_PASSWORD`
+3. Restrict CORS `WEB_ORIGIN` / `FRONTEND_URL` to your production domain, enforce TLS and strong passwords/MFA on privileged roles, never expose `SUPABASE_SERVICE_ROLE_KEY` or `DATABASE_URL` to browsers, and enable Supabase PITR backups.

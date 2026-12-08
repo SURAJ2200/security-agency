@@ -22,7 +22,7 @@ declare module "hono" {
   }
 }
 
-function getEffectiveSupervisorPermissions(user: AppUser, roles: string[]): SupervisorPermission[] {
+async function getEffectiveSupervisorPermissions(user: AppUser, roles: string[]): Promise<SupervisorPermission[]> {
   const granted = new Set<SupervisorPermission>();
   for (const r of roles) {
     for (const p of SUPERVISOR_PERMISSIONS) {
@@ -33,11 +33,11 @@ function getEffectiveSupervisorPermissions(user: AppUser, roles: string[]): Supe
   }
 
   // Check explicit user_permission_overrides for supervisor final approvals or restrictions
-  const overrides = db
+  const overrides = (await db
     .prepare(
       `SELECT module_key, actions_json, effect FROM user_permission_overrides WHERE user_id = ? AND module_key LIKE 'supervisor%'`,
     )
-    .all(user.id) as Array<{ module_key: string; actions_json: string; effect: "allow" | "deny" }>;
+    .all(user.id)) as Array<{ module_key: string; actions_json: string; effect: "allow" | "deny" }>;
 
   for (const ov of overrides.filter((o) => o.effect === "allow")) {
     if ((SUPERVISOR_PERMISSIONS as readonly string[]).includes(ov.module_key)) {
@@ -74,7 +74,7 @@ function getEffectiveSupervisorPermissions(user: AppUser, roles: string[]): Supe
   return Array.from(granted);
 }
 
-export function resolveSupervisorScope(c: Context): SupervisorContext | null {
+export async function resolveSupervisorScope(c: Context): Promise<SupervisorContext | null> {
   const user = c.get("user");
   const access = c.get("access");
   if (!user) return null;
@@ -93,32 +93,32 @@ export function resolveSupervisorScope(c: Context): SupervisorContext | null {
   let authorizedSiteIds: string[] = [];
 
   if (roles.some((r) => ["super_admin", "operations_manager"].includes(r))) {
-    const rows = db.prepare(`SELECT id FROM client_sites WHERE status != 'archived' ORDER BY name`).all() as Array<{
+    const rows = (await db.prepare(`SELECT id FROM client_sites WHERE status != 'archived' ORDER BY name`).all()) as Array<{
       id: string;
     }>;
     authorizedSiteIds = rows.map((r) => r.id);
   } else if (roles.includes("branch_admin")) {
     const rows = user.branch_id
-      ? (db
+      ? ((await db
           .prepare(`SELECT id FROM client_sites WHERE branch_id = ? AND status != 'archived' ORDER BY name`)
-          .all(user.branch_id) as Array<{ id: string }>)
-      : (db.prepare(`SELECT id FROM client_sites WHERE status != 'archived' ORDER BY name`).all() as Array<{ id: string }>);
+          .all(user.branch_id)) as Array<{ id: string }>)
+      : ((await db.prepare(`SELECT id FROM client_sites WHERE status != 'archived' ORDER BY name`).all()) as Array<{ id: string }>);
     authorizedSiteIds = rows.map((r) => r.id);
   } else if (user.employee_id) {
     const empId = user.employee_id;
 
     // 1. Sites revoked or expired in supervisor_site_assignments are strictly excluded
-    const blockedRows = db
+    const blockedRows = (await db
       .prepare(
         `SELECT site_id FROM supervisor_site_assignments
          WHERE supervisor_employee_id = ?
            AND (status != 'active' OR effective_from > ? OR (effective_to IS NOT NULL AND effective_to < ?))`,
       )
-      .all(empId, today, today) as Array<{ site_id: string }>;
+      .all(empId, today, today)) as Array<{ site_id: string }>;
     const blockedSet = new Set(blockedRows.map((b) => b.site_id));
 
     // 2. Explicitly active supervisor_site_assignments
-    const explicitActive = db
+    const explicitActive = (await db
       .prepare(
         `SELECT site_id FROM supervisor_site_assignments
          WHERE supervisor_employee_id = ?
@@ -126,10 +126,10 @@ export function resolveSupervisorScope(c: Context): SupervisorContext | null {
            AND effective_from <= ?
            AND (effective_to IS NULL OR effective_to >= ?)`,
       )
-      .all(empId, today, today) as Array<{ site_id: string }>;
+      .all(empId, today, today)) as Array<{ site_id: string }>;
 
     // 3. Backward-compatible assignments via deployments / deployment_plans / client_sites (unless revoked/expired)
-    const depSites = db
+    const depSites = (await db
       .prepare(
         `SELECT DISTINCT site_id FROM deployments WHERE supervisor_id = ? AND status = 'active'
          UNION
@@ -137,7 +137,7 @@ export function resolveSupervisorScope(c: Context): SupervisorContext | null {
          UNION
          SELECT DISTINCT id as site_id FROM client_sites WHERE supervisor_id = ? AND status != 'archived'`,
       )
-      .all(empId, empId, empId) as Array<{ site_id: string }>;
+      .all(empId, empId, empId)) as Array<{ site_id: string }>;
 
     const combined = new Set<string>();
     for (const r of explicitActive) combined.add(r.site_id);
@@ -152,13 +152,13 @@ export function resolveSupervisorScope(c: Context): SupervisorContext | null {
     supervisorEmployeeId: user.employee_id || null,
     isOpsOrAdmin,
     authorizedSiteIds,
-    permissions: getEffectiveSupervisorPermissions(user, roles),
+    permissions: await getEffectiveSupervisorPermissions(user, roles),
     canSwitchToEmployee: Boolean(user.employee_id),
   };
 }
 
 export async function attachSupervisorScope(c: Context, next: Next) {
-  const ctx = resolveSupervisorScope(c);
+  const ctx = await resolveSupervisorScope(c);
   if (!ctx) {
     return c.json({ error: "Forbidden", message: "Supervisor portal access required" }, 403);
   }
@@ -188,17 +188,17 @@ export function sqlInClause(ids: string[]): { clause: string; params: string[] }
   return { clause: `(${ids.map(() => "?").join(",")})`, params: ids };
 }
 
-export function employeeInSupervisorScope(ctx: SupervisorContext, employeeId: string): boolean {
+export async function employeeInSupervisorScope(ctx: SupervisorContext, employeeId: string): Promise<boolean> {
   if (ctx.isOpsOrAdmin) return true;
   if (ctx.authorizedSiteIds.length === 0) return false;
   const { clause, params } = sqlInClause(ctx.authorizedSiteIds);
-  const found = db
+  const found = await db
     .prepare(
       `SELECT 1 FROM deployments WHERE employee_id = ? AND site_id IN ${clause} AND status = 'active' LIMIT 1`,
     )
     .get(employeeId, ...params);
   if (found) return true;
-  const shiftFound = db
+  const shiftFound = await db
     .prepare(`SELECT 1 FROM shifts WHERE employee_id = ? AND site_id IN ${clause} LIMIT 1`)
     .get(employeeId, ...params);
   return Boolean(shiftFound);

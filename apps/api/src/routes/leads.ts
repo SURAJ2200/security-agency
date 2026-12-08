@@ -46,7 +46,7 @@ leadRoutes.post("/", async (c) => {
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const leadId = id("lead_");
   const leadCode = `LD-${id("").slice(0, 6).toUpperCase()}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO leads (id, lead_code, name, email, phone, organization, message, source, status, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`,
   ).run(
@@ -61,7 +61,7 @@ leadRoutes.post("/", async (c) => {
     nowIso(),
     nowIso(),
   );
-  notifyRole("sales_manager", {
+  await notifyRole("sales_manager", {
     title: "New lead received",
     body: `${parsed.data.name} submitted a ${parsed.data.source} inquiry.`,
     category: "lead",
@@ -74,8 +74,8 @@ leadRoutes.get(
   "/executives",
   requireAuth,
   requireRoles("super_admin", "branch_admin", "sales_manager", "operations_manager"),
-  (c) => {
-    const executives = db
+  async (c) => {
+    const executives = await db
       .prepare(
         `SELECT id, full_name, email, role
          FROM users
@@ -92,7 +92,7 @@ leadRoutes.get(
   "/",
   requireAuth,
   requireRoles("super_admin", "branch_admin", "sales_manager", "operations_manager"),
-  (c) => {
+  async (c) => {
     const status = c.req.query("status");
     let sql = `
       SELECT l.*, u.full_name as assigned_name
@@ -106,7 +106,7 @@ leadRoutes.get(
       params.push(status);
     }
     sql += ` ORDER BY l.created_at DESC`;
-    const leads = db.prepare(sql).all(...params);
+    const leads = await db.prepare(sql).all(...params);
     return c.json({ leads });
   },
 );
@@ -120,7 +120,7 @@ leadRoutes.post("/admin", requireAuth, requirePermission("crm", "create"), async
   const leadCode = `LD-${id("").slice(0, 6).toUpperCase()}`;
   const assignedTo = d.assigned_to?.trim() || null;
   const initialStatus = assignedTo ? "assigned" : "new";
-  db.prepare(
+  await db.prepare(
     `INSERT INTO leads (
        id, lead_code, name, email, phone, organization, industry, service_requirement,
        estimated_manpower, location, priority, source, message, next_follow_up, assigned_to, status, created_at, updated_at
@@ -146,7 +146,7 @@ leadRoutes.post("/admin", requireAuth, requirePermission("crm", "create"), async
     nowIso(),
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "lead_created",
     entityType: "lead",
@@ -164,32 +164,32 @@ leadRoutes.post("/:id/assign", requireAuth, requirePermission("crm", "edit"), as
   const assignedTo = body.assignedTo?.trim();
   if (!assignedTo) return c.json({ error: "Sales executive is required" }, 400);
 
-  const lead = db.prepare(`SELECT * FROM leads WHERE id = ?`).get(leadId) as
+  const lead = await db.prepare(`SELECT * FROM leads WHERE id = ?`).get(leadId) as
     | { id: string; lead_code: string | null; name: string; status: string; assigned_to: string | null }
     | undefined;
   if (!lead) return c.json({ error: "Lead not found" }, 404);
 
-  const exec = db
+  const exec = await db
     .prepare(`SELECT id, full_name FROM users WHERE id = ? AND is_active = 1`)
     .get(assignedTo) as { id: string; full_name: string } | undefined;
   if (!exec) return c.json({ error: "Sales executive not found" }, 404);
 
   const nextStatus = lead.status === "new" || lead.status === "lost" ? "assigned" : lead.status;
-  db.prepare(`UPDATE leads SET assigned_to = ?, status = ?, updated_at = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE leads SET assigned_to = ?, status = ?, updated_at = ? WHERE id = ?`).run(
     exec.id,
     nextStatus,
     nowIso(),
     leadId,
   );
 
-  notify({
+  await notify({
     userId: exec.id,
     title: "Lead assigned",
     body: `${lead.lead_code || lead.name} has been assigned to you.`,
     category: "lead",
     meta: { leadId },
   });
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "lead_assigned",
     entityType: "lead",
@@ -206,7 +206,7 @@ leadRoutes.post("/:id/status", requireAuth, requirePermission("crm", "edit"), as
   const actor = c.get("user");
   const leadId = c.req.param("id");
   const body = (await c.req.json().catch(() => ({}))) as { status?: string; lostReason?: string };
-  const lead = db.prepare(`SELECT * FROM leads WHERE id = ?`).get(leadId) as
+  const lead = await db.prepare(`SELECT * FROM leads WHERE id = ?`).get(leadId) as
     | { id: string; status: string }
     | undefined;
   if (!lead) return c.json({ error: "Lead not found" }, 404);
@@ -219,13 +219,13 @@ leadRoutes.post("/:id/status", requireAuth, requirePermission("crm", "edit"), as
     return c.json({ error: "Lost reason is required when marking a lead as lost" }, 400);
   }
 
-  db.prepare(`UPDATE leads SET status = ?, lost_reason = ?, updated_at = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE leads SET status = ?, lost_reason = ?, updated_at = ? WHERE id = ?`).run(
     nextStatus,
     body.lostReason ?? null,
     nowIso(),
     leadId,
   );
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "lead_status_changed",
     entityType: "lead",
@@ -240,7 +240,7 @@ leadRoutes.post("/:id/status", requireAuth, requirePermission("crm", "edit"), as
 leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"), async (c) => {
   const actor = c.get("user");
   const leadId = c.req.param("id");
-  const lead = db.prepare(`SELECT * FROM leads WHERE id = ?`).get(leadId) as
+  const lead = await db.prepare(`SELECT * FROM leads WHERE id = ?`).get(leadId) as
     | {
         id: string;
         name: string;
@@ -263,8 +263,8 @@ leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"),
   const requestCode = `DR-${id("").slice(0, 6).toUpperCase()}`;
   const startDate = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
 
-  db.transaction(() => {
-    db.prepare(
+  await db.transaction(async () => {
+    await db.prepare(
       `INSERT INTO deployment_requests (
          id, request_code, status, industry_type, organization_name, contact_name, contact_email, contact_phone,
          location_address, city, state, pincode, guards_required, supervisors_required,
@@ -287,14 +287,14 @@ leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"),
       nowIso(),
       nowIso(),
     );
-    db.prepare(`UPDATE leads SET status = 'qualified', converted_request_id = ?, updated_at = ? WHERE id = ?`).run(
+    await db.prepare(`UPDATE leads SET status = 'qualified', converted_request_id = ?, updated_at = ? WHERE id = ?`).run(
       reqId,
       nowIso(),
       leadId,
     );
   })();
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "lead_converted",
     entityType: "lead",
@@ -310,8 +310,8 @@ leadRoutes.get(
   "/executives",
   requireAuth,
   requireRoles("super_admin", "branch_admin", "sales_manager", "operations_manager"),
-  (c) => {
-    const executives = db
+  async (c) => {
+    const executives = await db
       .prepare(
         `SELECT id, full_name, email, role
          FROM users
@@ -324,8 +324,8 @@ leadRoutes.get(
   },
 );
 
-leadRoutes.get("/:id/notes", requireAuth, requirePermission("crm", "view"), (c) => {
-  const notes = db
+leadRoutes.get("/:id/notes", requireAuth, requirePermission("crm", "view"), async (c) => {
+  const notes = await db
     .prepare(
       `SELECT n.*, u.full_name as author_name
        FROM lead_notes n
@@ -342,7 +342,7 @@ leadRoutes.post("/:id/notes", requireAuth, requirePermission("crm", "edit"), asy
   const { note } = (await c.req.json().catch(() => ({}))) as { note?: string };
   if (!note?.trim()) return c.json({ error: "Note is required" }, 400);
   const noteId = id("ln_");
-  db.prepare(`INSERT INTO lead_notes (id, lead_id, author_id, note) VALUES (?, ?, ?, ?)`).run(
+  await db.prepare(`INSERT INTO lead_notes (id, lead_id, author_id, note) VALUES (?, ?, ?, ?)`).run(
     noteId,
     c.req.param("id"),
     actor.id,
@@ -355,8 +355,8 @@ leadRoutes.get(
   "/executives",
   requireAuth,
   requireRoles("super_admin", "branch_admin", "sales_manager", "operations_manager"),
-  (c) => {
-    const executives = db
+  async (c) => {
+    const executives = await db
       .prepare(
         `SELECT id, full_name, email, role
          FROM users
@@ -369,8 +369,8 @@ leadRoutes.get(
   },
 );
 
-leadRoutes.get("/followups", requireAuth, requirePermission("crm", "view"), (c) => {
-  const rows = db
+leadRoutes.get("/followups", requireAuth, requirePermission("crm", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT f.*, l.lead_code, l.name as lead_name, l.organization as lead_org,
               l.phone as lead_phone, l.email as lead_email,
@@ -409,7 +409,7 @@ leadRoutes.post("/followups", requireAuth, requirePermission("crm", "create"), a
 
   let assignedTo = body.assignedTo?.trim() || "";
   if (!assignedTo && body.leadId) {
-    const lead = db.prepare(`SELECT assigned_to FROM leads WHERE id = ?`).get(body.leadId) as
+    const lead = await db.prepare(`SELECT assigned_to FROM leads WHERE id = ?`).get(body.leadId) as
       | { assigned_to: string | null }
       | undefined;
     assignedTo = lead?.assigned_to || "";
@@ -417,7 +417,7 @@ leadRoutes.post("/followups", requireAuth, requirePermission("crm", "create"), a
   if (!assignedTo) assignedTo = actor.id;
 
   const fId = id("fu_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO lead_followups (id, lead_id, deployment_request_id, assigned_to, followup_type, scheduled_at, priority, notes, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled')`,
   ).run(
@@ -431,7 +431,7 @@ leadRoutes.post("/followups", requireAuth, requirePermission("crm", "create"), a
     body.notes ?? null,
   );
   if (body.leadId) {
-    db.prepare(`UPDATE leads SET next_follow_up = ?, updated_at = ? WHERE id = ?`).run(
+    await db.prepare(`UPDATE leads SET next_follow_up = ?, updated_at = ? WHERE id = ?`).run(
       body.scheduledAt,
       nowIso(),
       body.leadId,
@@ -443,7 +443,7 @@ leadRoutes.post("/followups", requireAuth, requirePermission("crm", "create"), a
 leadRoutes.patch("/followups/:id", requireAuth, requirePermission("crm", "edit"), async (c) => {
   const actor = c.get("user");
   const followupId = c.req.param("id");
-  const existing = db.prepare(`SELECT * FROM lead_followups WHERE id = ?`).get(followupId) as
+  const existing = await db.prepare(`SELECT * FROM lead_followups WHERE id = ?`).get(followupId) as
     | { id: string; lead_id: string | null; status: string }
     | undefined;
   if (!existing) return c.json({ error: "Follow-up not found" }, 404);
@@ -475,7 +475,7 @@ leadRoutes.patch("/followups/:id", requireAuth, requirePermission("crm", "edit")
   const completedBy = d.mode === "save_and_complete" ? actor.id : null;
   const completedAt = d.mode === "save_and_complete" ? now : null;
 
-  db.prepare(
+  await db.prepare(
     `UPDATE lead_followups
      SET conversation_notes = ?,
          outcome = ?,
@@ -500,7 +500,7 @@ leadRoutes.patch("/followups/:id", requireAuth, requirePermission("crm", "edit")
     followupId,
   );
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: d.mode === "save_and_complete" ? "followup_completed" : "followup_updated",
     entityType: "lead_followup",
@@ -524,7 +524,7 @@ leadRoutes.post("/followups/:id/complete", requireAuth, requirePermission("crm",
   const actor = c.get("user");
   const { outcome } = (await c.req.json().catch(() => ({}))) as { outcome?: string };
   const now = nowIso();
-  db.prepare(
+  await db.prepare(
     `UPDATE lead_followups SET status = 'completed', outcome = ?, completed_by = ?, completed_at = ?, updated_at = ? WHERE id = ?`,
   ).run(outcome ?? "Completed", actor.id, now, now, c.req.param("id"));
   return c.json({ ok: true });

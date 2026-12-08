@@ -50,7 +50,7 @@ export async function requireAuthByDefault(c: Context, next: Next) {
     return c.json({ error: "Unauthorized", message: "Login required" }, 401);
   }
 
-  const user = loadUserByToken(token);
+  const user = await loadUserByToken(token);
   if (!user) {
     return c.json({ error: "Unauthorized", message: "Invalid or expired session" }, 401);
   }

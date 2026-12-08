@@ -9,11 +9,11 @@ import { auditExtended } from "../../services/audit.js";
 import { notifyRole } from "../../services/notifications.js";
 import { resolveSiteScopeIds } from "./helpers.js";
 
-export const supervisorStage4Routes = new Hono();
+export const supervisorReplacementRoutes = new Hono();
 
 // ─── MODULE 07: REPLACEMENTS ──────────────────────────────────────────────────
 
-supervisorStage4Routes.get("/replacements", requireSupervisorPerm("supervisor.replacements.request"), (c) => {
+supervisorReplacementRoutes.get("/replacements", requireSupervisorPerm("supervisor.replacements.request"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const siteId = c.req.query("siteId");
   if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) {
@@ -24,7 +24,7 @@ supervisorStage4Routes.get("/replacements", requireSupervisorPerm("supervisor.re
   const { clause, params } = sqlInClause(scopedSites);
   const today = new Date().toISOString().slice(0, 10);
 
-  const uncoveredShifts = db
+  const uncoveredShifts = await db
     .prepare(
       `SELECT sh.id, sh.site_id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
               s.name as site_name, cl.name as client_name
@@ -36,14 +36,14 @@ supervisorStage4Routes.get("/replacements", requireSupervisorPerm("supervisor.re
     )
     .all(...params, today);
 
-  const replacements = db
+  const replacements = await db
     .prepare(
       `SELECT rr.*, s.name as site_name,
               orig.full_name as original_employee_name,
               sug.full_name as suggested_name, sug.employee_code as suggested_code,
               asg.full_name as assigned_name, asg.employee_code as assigned_code,
               sh.shift_date as linked_shift_date, sh.start_time as linked_shift_start, sh.end_time as linked_shift_end,
-              (SELECT a.type FROM attendance a WHERE a.employee_id = rr.assigned_employee_id AND a.site_id = rr.site_id AND date(a.recorded_at) >= date(rr.created_at) ORDER BY a.recorded_at DESC LIMIT 1) as assigned_att_type
+              (SELECT a.type FROM attendance a WHERE a.employee_id = rr.assigned_employee_id AND a.site_id = rr.site_id AND substr(a.recorded_at, 1, 10) >= substr(rr.created_at, 1, 10) ORDER BY a.recorded_at DESC LIMIT 1) as assigned_att_type
        FROM replacement_requests rr
        JOIN client_sites s ON s.id = rr.site_id
        LEFT JOIN employees orig ON orig.id = rr.original_employee_id
@@ -71,7 +71,7 @@ supervisorStage4Routes.get("/replacements", requireSupervisorPerm("supervisor.re
   });
 });
 
-supervisorStage4Routes.post("/replacements", requireSupervisorPerm("supervisor.replacements.request"), async (c) => {
+supervisorReplacementRoutes.post("/replacements", requireSupervisorPerm("supervisor.replacements.request"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const body = (await c.req.json().catch(() => ({}))) as {
     siteId: string;
@@ -94,7 +94,7 @@ supervisorStage4Routes.post("/replacements", requireSupervisorPerm("supervisor.r
 
   // Prevent duplicate active replacement request for the same shift
   if (body.shiftId) {
-    const existing = db
+    const existing = await db
       .prepare(
         `SELECT id FROM replacement_requests
          WHERE shift_id = ? AND status IN ('open', 'submitted', 'under_review', 'candidate_identified', 'approved')`,
@@ -106,7 +106,7 @@ supervisorStage4Routes.post("/replacements", requireSupervisorPerm("supervisor.r
   }
 
   const reqId = id("rep_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO replacement_requests (
        id, site_id, shift_id, original_employee_id, required_designation,
        shift_date, shift_start, shift_end, priority, instructions, requested_by, reason, status, created_at
@@ -127,14 +127,14 @@ supervisorStage4Routes.post("/replacements", requireSupervisorPerm("supervisor.r
     nowIso(),
   );
 
-  notifyRole("operations_manager", {
+  await notifyRole("operations_manager", {
     title: "Replacement request submitted",
     body: `${body.requiredDesignation || "Guard"} needed (${body.shiftDate || "Today"}): ${body.reason.trim()}`,
     category: "replacement",
     meta: { replacementId: reqId, siteId: body.siteId },
   });
 
-  auditExtended({
+  await auditExtended({
     actorUserId: ctx.user.id,
     action: "supervisor_replacement_requested",
     entityType: "replacement_request",
@@ -145,10 +145,10 @@ supervisorStage4Routes.post("/replacements", requireSupervisorPerm("supervisor.r
   return c.json({ id: reqId, status: "submitted" }, 201);
 });
 
-supervisorStage4Routes.get(
+supervisorReplacementRoutes.get(
   "/replacements/eligible-workforce",
   requireSupervisorPerm("supervisor.replacements.recommend"),
-  (c) => {
+  async (c) => {
     const ctx = c.get("supervisorCtx");
     const siteId = c.req.query("siteId");
     const targetDate = c.req.query("date") || new Date().toISOString().slice(0, 10);
@@ -157,7 +157,7 @@ supervisorStage4Routes.get(
     }
 
     // Safe operational projection — omits salary, bank, private address
-    const candidates = db
+    const candidates = await db
       .prepare(
         `SELECT e.id, e.employee_code, e.full_name, e.designation, e.training_status, e.verification_status,
                 b.name as branch_name,
@@ -177,9 +177,9 @@ supervisorStage4Routes.get(
   },
 );
 
-supervisorStage4Routes.get("/replacements/:id", requireSupervisorPerm("supervisor.replacements.request"), (c) => {
+supervisorReplacementRoutes.get("/replacements/:id", requireSupervisorPerm("supervisor.replacements.request"), async (c) => {
   const ctx = c.get("supervisorCtx");
-  const row = db
+  const row = await db
     .prepare(
       `SELECT rr.*, s.name as site_name, sug.full_name as suggested_name, asg.full_name as assigned_name
        FROM replacement_requests rr
@@ -194,7 +194,7 @@ supervisorStage4Routes.get("/replacements/:id", requireSupervisorPerm("superviso
   return c.json({ replacement: row });
 });
 
-supervisorStage4Routes.post(
+supervisorReplacementRoutes.post(
   "/replacements/:id/recommend",
   requireSupervisorPerm("supervisor.replacements.recommend"),
   async (c) => {
@@ -203,14 +203,14 @@ supervisorStage4Routes.post(
     const body = (await c.req.json().catch(() => ({}))) as { employeeId: string; notes?: string };
     if (!body.employeeId) return c.json({ error: "employeeId is required" }, 400);
 
-    const rep = db.prepare(`SELECT * FROM replacement_requests WHERE id = ?`).get(repId) as any;
+    const rep = await db.prepare(`SELECT * FROM replacement_requests WHERE id = ?`).get(repId) as any;
     if (!rep) return c.json({ error: "Replacement request not found" }, 404);
     if (!assertSiteInScope(ctx, rep.site_id)) return c.json({ error: "Forbidden" }, 403);
     if (!["open", "submitted", "under_review", "candidate_identified"].includes(rep.status)) {
       return c.json({ error: "Replacement request is no longer awaiting candidate selection" }, 409);
     }
 
-    const emp = db
+    const emp = await db
       .prepare(`SELECT id, full_name, status, verification_status FROM employees WHERE id = ?`)
       .get(body.employeeId) as { id: string; full_name: string; status: string; verification_status: string } | undefined;
     if (!emp || emp.status !== "active") {
@@ -218,32 +218,32 @@ supervisorStage4Routes.post(
     }
 
     const checkDate = rep.shift_date || new Date().toISOString().slice(0, 10);
-    const leaveConflict = db
+    const leaveConflict = await db
       .prepare(`SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ?`)
       .get(emp.id, checkDate, checkDate);
     if (leaveConflict) {
       return c.json({ error: "Recommended candidate is on approved leave" }, 409);
     }
 
-    const shiftConflict = db
+    const shiftConflict = await db
       .prepare(`SELECT id FROM shifts WHERE employee_id = ? AND shift_date = ? AND status != 'cancelled'`)
       .get(emp.id, checkDate);
     if (shiftConflict) {
       return c.json({ error: "Recommended candidate already has an overlapping shift on this date" }, 409);
     }
 
-    db.prepare(
+    await db.prepare(
       `UPDATE replacement_requests SET suggested_employee_id = ?, status = 'candidate_identified' WHERE id = ?`,
     ).run(emp.id, repId);
 
-    notifyRole("operations_manager", {
+    await notifyRole("operations_manager", {
       title: "Replacement candidate recommended",
       body: `Supervisor recommended ${emp.full_name} for replacement ${repId}`,
       category: "replacement",
       meta: { replacementId: repId, suggestedEmployeeId: emp.id },
     });
 
-    auditExtended({
+    await auditExtended({
       actorUserId: ctx.user.id,
       action: "supervisor_replacement_candidate_recommended",
       entityType: "replacement_request",

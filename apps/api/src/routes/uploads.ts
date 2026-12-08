@@ -8,7 +8,7 @@ export const uploadRoutes = new Hono();
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "application/pdf"];
 
 function sign(objectKey: string, expiresAt: number) {
-  const secret = process.env.UPLOAD_SIGNING_SECRET || "demo-upload-secret";
+  const secret = process.env.UPLOAD_SIGNING_SECRET || process.env.JWT_SECRET || "demo-upload-secret";
   return createHmac("sha256", secret).update(`${objectKey}:${expiresAt}`).digest("hex");
 }
 
@@ -36,7 +36,7 @@ uploadRoutes.post("/signed-url", requireAuth, async (c) => {
   const expiresAt = Date.now() + 10 * 60 * 1000;
   const signature = sign(objectKey, expiresAt);
 
-  audit(user.id, "signed_url", "upload", objectKey, { contentType, expiresAt });
+  await audit(user.id, "signed_url", "upload", objectKey, { contentType, expiresAt });
 
   return c.json({
     uploadUrl: `/api/uploads/demo-put?key=${encodeURIComponent(objectKey)}&exp=${expiresAt}&sig=${signature}`,

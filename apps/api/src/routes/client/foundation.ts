@@ -5,14 +5,14 @@ import { db, hashPassword, id, nowIso } from "../../db/index.js";
 import { requireClientPerm, resolveClientContext, siteFilterSql } from "../../middleware/client-scope.js";
 import { auditExtended } from "../../services/audit.js";
 
-export const clientStage1Routes = new Hono();
+export const clientFoundationRoutes = new Hono();
 
-clientStage1Routes.get("/session", (c) => {
+clientFoundationRoutes.get("/session", async (c) => {
   const user = c.get("user");
-  const ctx = resolveClientContext(c);
+  const ctx = await resolveClientContext(c);
   if ("error" in ctx) return c.json({ error: ctx.error }, ctx.status);
 
-  const client = db
+  const client = await db
     .prepare(
       `SELECT c.id, c.client_code, c.name, c.display_name, c.legal_name, c.logo_url, c.industry, c.status,
               b.name as branch_name
@@ -23,8 +23,8 @@ clientStage1Routes.get("/session", (c) => {
     .get(ctx.clientId);
 
   const memberships = ctx.isAdminPreview
-    ? db.prepare(`SELECT id as client_id, name as client_name, client_code FROM clients ORDER BY name ASC`).all()
-    : db
+    ? await db.prepare(`SELECT id as client_id, name as client_name, client_code FROM clients ORDER BY name ASC`).all()
+    : await db
         .prepare(
           `SELECT m.client_id, m.role, c.name as client_name, c.client_code
            FROM client_account_memberships m
@@ -34,7 +34,7 @@ clientStage1Routes.get("/session", (c) => {
         .all(user.id);
 
   const filter = siteFilterSql(ctx, "id");
-  const sites = db
+  const sites = await db
     .prepare(
       `SELECT id, site_code, name, city, state, status, required_guards, required_supervisors
        FROM client_sites
@@ -58,9 +58,9 @@ clientStage1Routes.get("/session", (c) => {
   });
 });
 
-clientStage1Routes.get("/organization", requireClientPerm("client.organization.read"), (c) => {
+clientFoundationRoutes.get("/organization", requireClientPerm("client.organization.read"), async (c) => {
   const ctx = c.get("clientCtx");
-  const org = db
+  const org = await db
     .prepare(
       `SELECT c.id, c.client_code, c.name, c.display_name, c.legal_name, c.logo_url, c.industry,
               c.registered_address, c.billing_address, c.gstin, c.email, c.phone, c.payment_terms, c.status,
@@ -75,10 +75,10 @@ clientStage1Routes.get("/organization", requireClientPerm("client.organization.r
     .get(ctx.clientId);
 
   const filter = siteFilterSql(ctx, "id");
-  const siteCount = db
+  const siteCount = await db
     .prepare(`SELECT COUNT(*) as c FROM client_sites WHERE client_id = ? AND status = 'active'${filter.clause}`)
     .get(ctx.clientId, ...filter.params) as { c: number };
-  const contractCount = db
+  const contractCount = await db
     .prepare(`SELECT COUNT(*) as c FROM contracts WHERE client_id = ? AND status = 'active'`)
     .get(ctx.clientId) as { c: number };
 
@@ -97,15 +97,15 @@ const orgUpdateSchema = z.object({
   phone: z.string().max(30).optional().nullable(),
 });
 
-clientStage1Routes.patch("/organization", requireClientPerm("client.organization.update"), async (c) => {
+clientFoundationRoutes.patch("/organization", requireClientPerm("client.organization.update"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = orgUpdateSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  const prev = db.prepare(`SELECT display_name, email, phone FROM clients WHERE id = ?`).get(ctx.clientId);
-  db.prepare(
+  const prev = await db.prepare(`SELECT display_name, email, phone FROM clients WHERE id = ?`).get(ctx.clientId);
+  await db.prepare(
     `UPDATE clients SET
        display_name = COALESCE(?, display_name),
        email = COALESCE(?, email),
@@ -113,7 +113,7 @@ clientStage1Routes.patch("/organization", requireClientPerm("client.organization
      WHERE id = ?`,
   ).run(d.display_name?.trim() || null, d.email?.trim() || null, d.phone?.trim() || null, ctx.clientId);
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_organization_updated",
     entityType: "client",
@@ -126,9 +126,9 @@ clientStage1Routes.patch("/organization", requireClientPerm("client.organization
 });
 
 // Contacts
-clientStage1Routes.get("/contacts", requireClientPerm("client.organization.read"), (c) => {
+clientFoundationRoutes.get("/contacts", requireClientPerm("client.organization.read"), async (c) => {
   const ctx = c.get("clientCtx");
-  const contacts = db
+  const contacts = await db
     .prepare(
       `SELECT cc.*, s.name as site_name
        FROM client_contacts cc
@@ -151,21 +151,21 @@ const contactSchema = z.object({
   escalation_responsibility: z.boolean().optional().default(false),
 });
 
-clientStage1Routes.post("/contacts", requireClientPerm("client.organization.update"), async (c) => {
+clientFoundationRoutes.post("/contacts", requireClientPerm("client.organization.update"), async (c) => {
   const ctx = c.get("clientCtx");
   const parsed = contactSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
   if (d.site_id) {
-    const validSite = db
+    const validSite = await db
       .prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`)
       .get(d.site_id, ctx.clientId);
     if (!validSite) return c.json({ error: "Invalid site for organization" }, 400);
   }
 
   const cid = id("cc_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO client_contacts (
        id, client_id, site_id, name, designation, email, phone, contact_type,
        billing_responsibility, escalation_responsibility, status
@@ -185,16 +185,16 @@ clientStage1Routes.post("/contacts", requireClientPerm("client.organization.upda
   return c.json({ id: cid }, 201);
 });
 
-clientStage1Routes.patch("/contacts/:id", requireClientPerm("client.organization.update"), async (c) => {
+clientFoundationRoutes.patch("/contacts/:id", requireClientPerm("client.organization.update"), async (c) => {
   const ctx = c.get("clientCtx");
   const contactId = c.req.param("id");
-  const existing = db
+  const existing = await db
     .prepare(`SELECT id FROM client_contacts WHERE id = ? AND client_id = ?`)
     .get(contactId, ctx.clientId);
   if (!existing) return c.json({ error: "Contact not found" }, 404);
 
   const body = (await c.req.json().catch(() => ({}))) as Record<string, any>;
-  db.prepare(
+  await db.prepare(
     `UPDATE client_contacts SET
        name = COALESCE(?, name),
        designation = COALESCE(?, designation),
@@ -215,9 +215,9 @@ clientStage1Routes.patch("/contacts/:id", requireClientPerm("client.organization
 });
 
 // Client Users (Site Managers & Delegated Org Users)
-clientStage1Routes.get("/users", requireClientPerm("client.users.manage"), (c) => {
+clientFoundationRoutes.get("/users", requireClientPerm("client.users.manage"), async (c) => {
   const ctx = c.get("clientCtx");
-  const users = db
+  const users = await db
     .prepare(
       `SELECT u.id, u.email, u.full_name, u.phone, m.role, u.is_active, u.last_login_at, m.status as membership_status
        FROM client_account_memberships m
@@ -227,7 +227,7 @@ clientStage1Routes.get("/users", requireClientPerm("client.users.manage"), (c) =
     )
     .all(ctx.clientId) as Array<Record<string, any>>;
 
-  const scopes = db
+  const scopes = await db
     .prepare(
       `SELECT uss.user_id, uss.site_id, s.name as site_name
        FROM user_site_scopes uss
@@ -252,7 +252,7 @@ const inviteClientUserSchema = z.object({
   siteIds: z.array(z.string()).default([]),
 });
 
-clientStage1Routes.post("/users/invite", requireClientPerm("client.users.manage"), async (c) => {
+clientFoundationRoutes.post("/users/invite", requireClientPerm("client.users.manage"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const parsed = inviteClientUserSchema.safeParse(await c.req.json().catch(() => ({})));
@@ -262,22 +262,22 @@ clientStage1Routes.post("/users/invite", requireClientPerm("client.users.manage"
 
   // Verify all siteIds belong to this client
   for (const sid of d.siteIds) {
-    const ok = db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(sid, ctx.clientId);
+    const ok = await db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(sid, ctx.clientId);
     if (!ok) return c.json({ error: "Invalid site assignment for this client" }, 400);
   }
 
-  const existingUser = db.prepare(`SELECT id, role, client_id FROM users WHERE email = ?`).get(email) as
+  const existingUser = await db.prepare(`SELECT id, role, client_id FROM users WHERE email = ?`).get(email) as
     | { id: string; role: string; client_id: string | null }
     | undefined;
   if (existingUser && !["client_org_admin", "client_site_manager"].includes(existingUser.role)) {
     return c.json({ error: "Cannot invite internal SentriCore staff as client portal user" }, 400);
   }
 
-  const org = db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
+  const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
   let userId = existingUser?.id;
   if (!userId) {
     userId = id("usr_");
-    db.prepare(
+    await db.prepare(
       `INSERT INTO users (id, email, password_hash, full_name, phone, role, organization_id, client_id, is_active)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     ).run(
@@ -292,15 +292,15 @@ clientStage1Routes.post("/users/invite", requireClientPerm("client.users.manage"
     );
   }
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO client_account_memberships (id, user_id, client_id, role, status)
      VALUES (?, ?, ?, ?, 'active')
      ON CONFLICT(user_id, client_id) DO UPDATE SET role = excluded.role, status = 'active'`,
   ).run(id("cam_"), userId, ctx.clientId, d.role);
 
-  db.prepare(`DELETE FROM user_site_scopes WHERE user_id = ? AND client_id = ?`).run(userId, ctx.clientId);
+  await db.prepare(`DELETE FROM user_site_scopes WHERE user_id = ? AND client_id = ?`).run(userId, ctx.clientId);
   for (const sid of d.siteIds) {
-    db.prepare(`INSERT OR IGNORE INTO user_site_scopes (id, user_id, client_id, site_id) VALUES (?, ?, ?, ?)`).run(
+    await db.prepare(`INSERT INTO user_site_scopes (id, user_id, client_id, site_id) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, site_id) DO NOTHING`).run(
       id("uss_"),
       userId,
       ctx.clientId,
@@ -308,7 +308,7 @@ clientStage1Routes.post("/users/invite", requireClientPerm("client.users.manage"
     );
   }
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_user_invited",
     entityType: "user",
@@ -319,7 +319,7 @@ clientStage1Routes.post("/users/invite", requireClientPerm("client.users.manage"
   return c.json({ id: userId, email, role: d.role, status: "active" }, 201);
 });
 
-clientStage1Routes.patch("/users/:id", requireClientPerm("client.users.manage"), async (c) => {
+clientFoundationRoutes.patch("/users/:id", requireClientPerm("client.users.manage"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const targetUserId = c.req.param("id");
@@ -333,23 +333,23 @@ clientStage1Routes.patch("/users/:id", requireClientPerm("client.users.manage"),
     return c.json({ error: "You cannot suspend your own account" }, 400);
   }
 
-  const membership = db
+  const membership = await db
     .prepare(`SELECT id, role FROM client_account_memberships WHERE user_id = ? AND client_id = ?`)
     .get(targetUserId, ctx.clientId) as { id: string; role: string } | undefined;
   if (!membership) return c.json({ error: "Client user not found in this organization" }, 404);
 
   if (body.role && ["client_site_manager", "client_org_admin"].includes(body.role)) {
-    db.prepare(`UPDATE client_account_memberships SET role = ? WHERE id = ?`).run(body.role, membership.id);
-    db.prepare(`UPDATE users SET role = ? WHERE id = ? AND client_id = ?`).run(body.role, targetUserId, ctx.clientId);
+    await db.prepare(`UPDATE client_account_memberships SET role = ? WHERE id = ?`).run(body.role, membership.id);
+    await db.prepare(`UPDATE users SET role = ? WHERE id = ? AND client_id = ?`).run(body.role, targetUserId, ctx.clientId);
   }
 
   if (typeof body.isActive === "boolean") {
-    db.prepare(`UPDATE users SET is_active = ? WHERE id = ? AND client_id = ?`).run(
+    await db.prepare(`UPDATE users SET is_active = ? WHERE id = ? AND client_id = ?`).run(
       body.isActive ? 1 : 0,
       targetUserId,
       ctx.clientId,
     );
-    db.prepare(`UPDATE client_account_memberships SET status = ? WHERE id = ?`).run(
+    await db.prepare(`UPDATE client_account_memberships SET status = ? WHERE id = ?`).run(
       body.isActive ? "active" : "suspended",
       membership.id,
     );
@@ -357,12 +357,12 @@ clientStage1Routes.patch("/users/:id", requireClientPerm("client.users.manage"),
 
   if (Array.isArray(body.siteIds)) {
     for (const sid of body.siteIds) {
-      const ok = db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(sid, ctx.clientId);
+      const ok = await db.prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`).get(sid, ctx.clientId);
       if (!ok) return c.json({ error: "Invalid site assignment" }, 400);
     }
-    db.prepare(`DELETE FROM user_site_scopes WHERE user_id = ? AND client_id = ?`).run(targetUserId, ctx.clientId);
+    await db.prepare(`DELETE FROM user_site_scopes WHERE user_id = ? AND client_id = ?`).run(targetUserId, ctx.clientId);
     for (const sid of body.siteIds) {
-      db.prepare(`INSERT OR IGNORE INTO user_site_scopes (id, user_id, client_id, site_id) VALUES (?, ?, ?, ?)`).run(
+      await db.prepare(`INSERT INTO user_site_scopes (id, user_id, client_id, site_id) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, site_id) DO NOTHING`).run(
         id("uss_"),
         targetUserId,
         ctx.clientId,
@@ -371,7 +371,7 @@ clientStage1Routes.patch("/users/:id", requireClientPerm("client.users.manage"),
     }
   }
 
-  auditExtended({
+  await auditExtended({
     actorUserId: actor.id,
     action: "client_user_updated",
     entityType: "user",
@@ -383,12 +383,12 @@ clientStage1Routes.patch("/users/:id", requireClientPerm("client.users.manage"),
 });
 
 // Account Settings & Preferences
-clientStage1Routes.get("/settings", (c) => {
+clientFoundationRoutes.get("/settings", async (c) => {
   const user = c.get("user");
-  const ctx = resolveClientContext(c);
+  const ctx = await resolveClientContext(c);
   if ("error" in ctx) return c.json({ error: ctx.error }, ctx.status);
 
-  const prefs = db
+  const prefs = await db
     .prepare(`SELECT * FROM client_notification_preferences WHERE user_id = ?`)
     .get(user.id) as Record<string, any> | undefined;
 
@@ -416,14 +416,14 @@ clientStage1Routes.get("/settings", (c) => {
   });
 });
 
-clientStage1Routes.patch("/settings", async (c) => {
+clientFoundationRoutes.patch("/settings", async (c) => {
   const user = c.get("user");
-  const ctx = resolveClientContext(c);
+  const ctx = await resolveClientContext(c);
   if ("error" in ctx) return c.json({ error: ctx.error }, ctx.status);
 
   const body = (await c.req.json().catch(() => ({}))) as Record<string, any>;
   if (body.full_name || body.phone || body.locale) {
-    db.prepare(
+    await db.prepare(
       `UPDATE users SET
          full_name = COALESCE(?, full_name),
          phone = COALESCE(?, phone),
@@ -435,7 +435,7 @@ clientStage1Routes.patch("/settings", async (c) => {
   if (body.preferences) {
     const p = body.preferences;
     // Mandatory operational/security alerts cannot be completely disabled
-    db.prepare(
+    await db.prepare(
       `INSERT INTO client_notification_preferences (
          user_id, in_app, email, sms, whatsapp, billing_reminders, service_updates,
          attendance_summaries, operational_alerts, date_format, theme, updated_at

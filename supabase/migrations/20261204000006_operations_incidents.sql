@@ -1,4 +1,4 @@
--- Stage 6: Field Operations & Incidents
+-- Field Operations & Incidents
 
 CREATE TABLE IF NOT EXISTS corrective_actions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

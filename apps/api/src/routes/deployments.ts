@@ -26,8 +26,8 @@ function intervalsOverlap(s1: string, e1: string, s2: string, e2: string): boole
 }
 
 // --- Deployment Plans ---
-deploymentRoutes.get("/plans", requirePermission("deployments", "view"), (c) => {
-  const plans = db
+deploymentRoutes.get("/plans", requirePermission("deployments", "view"), async (c) => {
+  const plans = await db
     .prepare(
       `SELECT dp.*, cl.name as client_name, s.name as site_name, ctr.contract_code,
          sup.full_name as supervisor_name,
@@ -63,7 +63,7 @@ deploymentRoutes.post("/plans", requirePermission("deployments", "create"), asyn
   if (!body.contractId || !body.siteId || !body.startDate) {
     return c.json({ error: "contractId, siteId, and startDate are required" }, 400);
   }
-  const ctr = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(body.contractId) as
+  const ctr = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(body.contractId) as
     | { id: string; client_id: string; status: string; end_date: string }
     | undefined;
   if (!ctr) return c.json({ error: "Contract not found" }, 404);
@@ -73,7 +73,7 @@ deploymentRoutes.post("/plans", requirePermission("deployments", "create"), asyn
 
   const planId = id("dp_");
   const planCode = `DEP-${id("").slice(0, 6).toUpperCase()}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO deployment_plans (id, plan_code, contract_id, client_id, site_id, required_guards, required_supervisors, supervisor_id, start_date, end_date, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'partial_staffing')`,
   ).run(
@@ -88,7 +88,7 @@ deploymentRoutes.post("/plans", requirePermission("deployments", "create"), asyn
     body.startDate,
     body.endDate ?? ctr.end_date,
   );
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "deployment_plan_created",
     entityType: "deployment_plan",
@@ -100,8 +100,8 @@ deploymentRoutes.post("/plans", requirePermission("deployments", "create"), asyn
 });
 
 // --- Site Assignments ---
-deploymentRoutes.get("/assignments", requirePermission("deployments", "view"), (c) => {
-  const assignments = db
+deploymentRoutes.get("/assignments", requirePermission("deployments", "view"), async (c) => {
+  const assignments = await db
     .prepare(
       `SELECT d.*, e.full_name, e.employee_code, s.name as site_name, cl.name as client_name, ctr.contract_code
        FROM deployments d
@@ -129,14 +129,14 @@ deploymentRoutes.post("/assignments", requirePermission("deployments", "assign")
   if (!body.contractId || !body.siteId || !body.employeeId) {
     return c.json({ error: "contractId, siteId, and employeeId are required" }, 400);
   }
-  const ctr = db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(body.contractId) as
+  const ctr = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(body.contractId) as
     | { id: string; client_id: string; status: string; end_date: string; start_date: string }
     | undefined;
   if (!ctr || !["approved", "active"].includes(ctr.status) || ctr.end_date < new Date().toISOString().slice(0, 10)) {
     return c.json({ error: "Cannot assign to an inactive or expired contract" }, 400);
   }
 
-  const emp = db.prepare(`SELECT * FROM employees WHERE id = ?`).get(body.employeeId) as
+  const emp = await db.prepare(`SELECT * FROM employees WHERE id = ?`).get(body.employeeId) as
     | { id: string; status: string; designation: string; user_id: string | null }
     | undefined;
   if (!emp) return c.json({ error: "Employee not found" }, 404);
@@ -144,13 +144,13 @@ deploymentRoutes.post("/assignments", requirePermission("deployments", "assign")
     return c.json({ error: "Inactive or draft employees cannot be deployed" }, 400);
   }
 
-  const dup = db
+  const dup = await db
     .prepare(`SELECT id FROM deployments WHERE employee_id = ? AND site_id = ? AND status = 'active'`)
     .get(emp.id, body.siteId);
   if (dup) return c.json({ error: "Employee already has an active assignment at this site" }, 409);
 
   const depId = id("dep_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO deployments (id, contract_id, client_id, site_id, employee_id, supervisor_id, designation, shift_start, shift_end, start_date, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
   ).run(
@@ -167,23 +167,23 @@ deploymentRoutes.post("/assignments", requirePermission("deployments", "assign")
   );
 
   // Update deployment plan status if fully staffed
-  const plan = db
+  const plan = await db
     .prepare(`SELECT id, required_guards FROM deployment_plans WHERE contract_id = ? AND site_id = ?`)
     .get(ctr.id, body.siteId) as { id: string; required_guards: number } | undefined;
   if (plan) {
     const count = (
-      db
+      await db
         .prepare(`SELECT COUNT(*) as c FROM deployments WHERE contract_id = ? AND site_id = ? AND status = 'active'`)
         .get(ctr.id, body.siteId) as { c: number }
     ).c;
-    db.prepare(`UPDATE deployment_plans SET status = ? WHERE id = ?`).run(
+    await db.prepare(`UPDATE deployment_plans SET status = ? WHERE id = ?`).run(
       count >= plan.required_guards ? "active" : "partial_staffing",
       plan.id,
     );
   }
 
   if (emp.user_id) {
-    notify({
+    await notify({
       userId: emp.user_id,
       title: "Deployment assigned",
       body: "You have been assigned to a client site.",
@@ -191,7 +191,7 @@ deploymentRoutes.post("/assignments", requirePermission("deployments", "assign")
       meta: { depId, siteId: body.siteId },
     });
   }
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "workforce_assigned",
     entityType: "deployment",
@@ -202,18 +202,18 @@ deploymentRoutes.post("/assignments", requirePermission("deployments", "assign")
   return c.json({ id: depId }, 201);
 });
 
-deploymentRoutes.post("/assignments/:id/release", requirePermission("deployments", "edit"), (c) => {
+deploymentRoutes.post("/assignments/:id/release", requirePermission("deployments", "edit"), async (c) => {
   const depId = c.req.param("id");
-  db.prepare(`UPDATE deployments SET status = 'released', end_date = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE deployments SET status = 'released', end_date = ? WHERE id = ?`).run(
     new Date().toISOString().slice(0, 10),
     depId,
   );
   return c.json({ ok: true });
 });
 
-deploymentRoutes.get("/availability", requirePermission("deployments", "view"), (c) => {
+deploymentRoutes.get("/availability", requirePermission("deployments", "view"), async (c) => {
   const today = new Date().toISOString().slice(0, 10);
-  const employees = db
+  const employees = await db
     .prepare(
       `SELECT e.id, e.employee_code, e.full_name, e.designation, e.status, e.verification_status, e.training_status,
          b.name as branch_name,
@@ -228,14 +228,14 @@ deploymentRoutes.get("/availability", requirePermission("deployments", "view"), 
   return c.json({ workforce: employees });
 });
 
-deploymentRoutes.get("/changes", requirePermission("deployments", "view"), (c) => {
-  const changes = db.prepare(`SELECT * FROM deployment_change_requests ORDER BY created_at DESC`).all();
+deploymentRoutes.get("/changes", requirePermission("deployments", "view"), async (c) => {
+  const changes = await db.prepare(`SELECT * FROM deployment_change_requests ORDER BY created_at DESC`).all();
   return c.json({ changes });
 });
 
 // --- Shift Templates & Duty Roster ---
-rosterRoutes.get("/templates", requirePermission("rosters", "view"), (c) => {
-  const templates = db
+rosterRoutes.get("/templates", requirePermission("rosters", "view"), async (c) => {
+  const templates = await db
     .prepare(
       `SELECT t.*, s.name as site_name FROM shift_templates t LEFT JOIN client_sites s ON s.id = t.site_id ORDER BY t.name`,
     )
@@ -258,7 +258,7 @@ rosterRoutes.post("/templates", requirePermission("rosters", "create"), async (c
   }
   const tplId = id("stpl_");
   const isOvernight = toMinutes(body.endTime) <= toMinutes(body.startTime) ? 1 : 0;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO shift_templates (id, site_id, code, name, start_time, end_time, is_overnight, break_minutes, grace_minutes)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
@@ -275,7 +275,7 @@ rosterRoutes.post("/templates", requirePermission("rosters", "create"), async (c
   return c.json({ id: tplId, isOvernight: isOvernight === 1 }, 201);
 });
 
-rosterRoutes.get("/shifts", requirePermission("rosters", "view"), (c) => {
+rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
   const date = c.req.query("date");
   let sql = `
     SELECT sh.*, e.full_name as employee_name, e.employee_code, s.name as site_name
@@ -290,7 +290,7 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), (c) => {
     params.push(date);
   }
   sql += ` ORDER BY sh.shift_date DESC, sh.start_time ASC LIMIT 200`;
-  return c.json({ shifts: db.prepare(sql).all(...params) });
+  return c.json({ shifts: await db.prepare(sql).all(...params) });
 });
 
 rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) => {
@@ -307,14 +307,14 @@ rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) =
   }
 
   if (body.employeeId) {
-    const emp = db.prepare(`SELECT status FROM employees WHERE id = ?`).get(body.employeeId) as
+    const emp = await db.prepare(`SELECT status FROM employees WHERE id = ?`).get(body.employeeId) as
       | { status: string }
       | undefined;
     if (!emp || emp.status !== "active") {
       return c.json({ error: "Cannot schedule inactive employee" }, 400);
     }
 
-    const leaveConflict = db
+    const leaveConflict = await db
       .prepare(
         `SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ?`,
       )
@@ -323,7 +323,7 @@ rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) =
       return c.json({ error: "Employee is on approved leave on this date" }, 409);
     }
 
-    const existingShifts = db
+    const existingShifts = await db
       .prepare(`SELECT start_time, end_time FROM shifts WHERE employee_id = ? AND shift_date = ? AND status != 'cancelled'`)
       .all(body.employeeId, body.shiftDate) as Array<{ start_time: string; end_time: string }>;
 
@@ -336,7 +336,7 @@ rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) =
 
   const shiftId = id("sh_");
   const uncovered = body.employeeId ? 0 : 1;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO shifts (id, deployment_id, site_id, employee_id, shift_date, start_time, end_time, status, uncovered)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)`,
   ).run(
@@ -352,8 +352,8 @@ rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) =
   return c.json({ id: shiftId, uncovered: uncovered === 1 }, 201);
 });
 
-rosterRoutes.get("/uncovered", requirePermission("rosters", "view"), (c) => {
-  const shifts = db
+rosterRoutes.get("/uncovered", requirePermission("rosters", "view"), async (c) => {
+  const shifts = await db
     .prepare(
       `SELECT sh.*, s.name as site_name, cl.name as client_name
        FROM shifts sh
@@ -366,8 +366,8 @@ rosterRoutes.get("/uncovered", requirePermission("rosters", "view"), (c) => {
   return c.json({ uncoveredShifts: shifts });
 });
 
-rosterRoutes.get("/changes", requirePermission("rosters", "view"), (c) => {
-  const changes = db
+rosterRoutes.get("/changes", requirePermission("rosters", "view"), async (c) => {
+  const changes = await db
     .prepare(
       `SELECT scr.*, sh.shift_date, sh.start_time, sh.end_time
        FROM shift_change_requests scr

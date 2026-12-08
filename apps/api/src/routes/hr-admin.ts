@@ -7,8 +7,8 @@ export const hrAdminRoutes = new Hono();
 
 hrAdminRoutes.use("*", requireAuth, requireAdmin);
 
-hrAdminRoutes.get("/leave-requests", requirePermission("hr", "view"), (c) => {
-  const rows = db
+hrAdminRoutes.get("/leave-requests", requirePermission("hr", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT lr.*, e.full_name, e.employee_code, lt.name as leave_type
        FROM leave_requests lr
@@ -39,7 +39,7 @@ hrAdminRoutes.post("/leave-requests", requirePermission("hr", "create"), async (
     1,
     Math.round((new Date(body.endDate).getTime() - new Date(body.startDate).getTime()) / 86400_000) + 1,
   );
-  const bal = db
+  const bal = await db
     .prepare(`SELECT balance_days FROM leave_balances WHERE employee_id = ? AND leave_type_id = ?`)
     .get(body.employeeId, body.leaveTypeId) as { balance_days: number } | undefined;
   if (bal && bal.balance_days < days) {
@@ -47,11 +47,11 @@ hrAdminRoutes.post("/leave-requests", requirePermission("hr", "create"), async (
   }
 
   const leaveId = id("lv_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO leave_requests (id, employee_id, leave_type_id, start_date, end_date, reason, status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
   ).run(leaveId, body.employeeId, body.leaveTypeId, body.startDate, body.endDate, body.reason, nowIso());
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "leave_request_created_by_admin",
     entityType: "leave_request",
@@ -61,8 +61,8 @@ hrAdminRoutes.post("/leave-requests", requirePermission("hr", "create"), async (
   return c.json({ id: leaveId }, 201);
 });
 
-hrAdminRoutes.get("/leave-balances", requirePermission("hr", "view"), (c) => {
-  const rows = db
+hrAdminRoutes.get("/leave-balances", requirePermission("hr", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT lb.*, e.full_name, e.employee_code, lt.name as leave_type, lt.code as leave_code
        FROM leave_balances lb
@@ -74,8 +74,8 @@ hrAdminRoutes.get("/leave-balances", requirePermission("hr", "view"), (c) => {
   return c.json({ balances: rows });
 });
 
-hrAdminRoutes.get("/leave-policies", requirePermission("hr", "view"), (c) => {
-  const types = db.prepare(`SELECT * FROM leave_types ORDER BY name`).all();
+hrAdminRoutes.get("/leave-policies", requirePermission("hr", "view"), async (c) => {
+  const types = await db.prepare(`SELECT * FROM leave_types ORDER BY name`).all();
   return c.json({ policies: types });
 });
 
@@ -87,7 +87,7 @@ hrAdminRoutes.post("/leave-policies", requirePermission("hr", "create"), async (
   };
   if (!body.code || !body.name) return c.json({ error: "code and name required" }, 400);
   const ltId = id("lt_");
-  db.prepare(`INSERT INTO leave_types (id, code, name, annual_quota) VALUES (?, ?, ?, ?)`).run(
+  await db.prepare(`INSERT INTO leave_types (id, code, name, annual_quota) VALUES (?, ?, ?, ?)`).run(
     ltId,
     body.code.toUpperCase(),
     body.name,
@@ -96,9 +96,9 @@ hrAdminRoutes.post("/leave-policies", requirePermission("hr", "create"), async (
   return c.json({ id: ltId }, 201);
 });
 
-hrAdminRoutes.get("/holidays", requirePermission("hr", "view"), (c) => {
+hrAdminRoutes.get("/holidays", requirePermission("hr", "view"), async (c) => {
   const user = c.get("user");
-  const holidays = db
+  const holidays = await db
     .prepare(`SELECT * FROM holidays WHERE organization_id = ? ORDER BY holiday_date ASC`)
     .all(user.organization_id);
   return c.json({ holidays });
@@ -113,7 +113,7 @@ hrAdminRoutes.post("/holidays", requirePermission("hr", "create"), async (c) => 
   };
   if (!body.name || !body.holidayDate) return c.json({ error: "name and holidayDate required" }, 400);
   const hId = id("hol_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO holidays (id, organization_id, branch_id, name, holiday_date, holiday_type)
      VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(hId, user.organization_id, user.branch_id ?? null, body.name, body.holidayDate, body.holidayType ?? "national");
@@ -121,8 +121,8 @@ hrAdminRoutes.post("/holidays", requirePermission("hr", "create"), async (c) => 
 });
 
 // Grievances (Confidential — restricted to manage_confidential)
-hrAdminRoutes.get("/grievances", requirePermission("hr", "manage_confidential"), (c) => {
-  const rows = db
+hrAdminRoutes.get("/grievances", requirePermission("hr", "manage_confidential"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT g.*, e.full_name, e.employee_code
        FROM grievances g
@@ -145,7 +145,7 @@ hrAdminRoutes.post("/grievances", requirePermission("hr", "create"), async (c) =
   }
   const gId = id("grv_");
   const code = `GRV-${id("").slice(0, 6).toUpperCase()}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO grievances (id, grievance_code, employee_id, category, description, priority, status)
      VALUES (?, ?, ?, ?, ?, ?, 'open')`,
   ).run(gId, code, body.employeeId, body.category, body.description, body.priority ?? "medium");
@@ -154,7 +154,7 @@ hrAdminRoutes.post("/grievances", requirePermission("hr", "create"), async (c) =
 
 hrAdminRoutes.post("/grievances/:id/resolve", requirePermission("hr", "manage_confidential"), async (c) => {
   const { resolution } = (await c.req.json().catch(() => ({}))) as { resolution?: string };
-  db.prepare(`UPDATE grievances SET status = 'resolved', resolution = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE grievances SET status = 'resolved', resolution = ? WHERE id = ?`).run(
     resolution ?? "Resolved by HR",
     c.req.param("id"),
   );

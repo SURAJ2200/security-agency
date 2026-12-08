@@ -12,9 +12,9 @@ export const employeeAdminRoutes = new Hono();
 
 employeeAdminRoutes.use("*", requireAdmin);
 
-employeeAdminRoutes.get("/", requirePermission("employees", "view"), (c) => {
+employeeAdminRoutes.get("/", requirePermission("employees", "view"), async (c) => {
   const user = c.get("user");
-  const orgWide = isOrgWideUser(user);
+  const orgWide = await isOrgWideUser(user);
   const status = c.req.query("status");
   const verification = c.req.query("verification");
 
@@ -41,7 +41,7 @@ employeeAdminRoutes.get("/", requirePermission("employees", "view"), (c) => {
     params.push(verification);
   }
   sql += ` ORDER BY e.created_at DESC`;
-  return c.json({ employees: db.prepare(sql).all(...params) });
+  return c.json({ employees: await db.prepare(sql).all(...params) });
 });
 
 employeeAdminRoutes.post("/", requirePermission("employees", "create"), async (c) => {
@@ -78,15 +78,15 @@ employeeAdminRoutes.post("/", requirePermission("employees", "create"), async (c
     return c.json({ error: "full_name and designation are required" }, 400);
   }
   const branchId = body.branch_id || user.branch_id;
-  if (branchId && !assertBranchAccess(user, branchId)) {
+  if (branchId && !await assertBranchAccess(user, branchId)) {
     return c.json({ error: "Forbidden", message: "Cross-branch employee creation denied" }, 403);
   }
 
   const empId = id("emp_");
   const empCode = body.employee_code?.trim() || `SC-${id("").slice(0, 6).toUpperCase()}`;
 
-  db.transaction(() => {
-    db.prepare(
+  await db.transaction(async () => {
+    await db.prepare(
       `INSERT INTO employees (
          id, organization_id, branch_id, department_id, employee_code, full_name, designation,
          phone, email, date_of_birth, preferred_language, employment_type, status,
@@ -109,7 +109,7 @@ employeeAdminRoutes.post("/", requirePermission("employees", "create"), async (c
       body.hire_date ?? new Date().toISOString().slice(0, 10),
     );
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO employee_private_details (
          employee_id, address, city, state, pin_code,
          emergency_contact_name, emergency_contact_relation, emergency_contact_phone,
@@ -134,7 +134,7 @@ employeeAdminRoutes.post("/", requirePermission("employees", "create"), async (c
     );
   })();
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "employee_onboarded",
     entityType: "employee",
@@ -148,8 +148,8 @@ employeeAdminRoutes.post("/", requirePermission("employees", "create"), async (c
 });
 
 // Documents
-employeeAdminRoutes.get("/documents", requirePermission("employees", "view"), (c) => {
-  const docs = db
+employeeAdminRoutes.get("/documents", requirePermission("employees", "view"), async (c) => {
+  const docs = await db
     .prepare(
       `SELECT d.*, e.full_name, e.employee_code
        FROM employee_documents d
@@ -172,7 +172,7 @@ employeeAdminRoutes.post("/documents", requirePermission("employees", "create"),
     return c.json({ error: "employeeId, docType, and filePath are required" }, 400);
   }
   const docId = id("edoc_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO employee_documents (id, employee_id, doc_type, file_path, is_sensitive, issue_date, expires_at, review_status)
      VALUES (?, ?, ?, ?, 1, ?, ?, 'pending')`,
   ).run(docId, body.employeeId, body.docType, body.filePath, body.issueDate ?? null, body.expiresAt ?? null);
@@ -180,8 +180,8 @@ employeeAdminRoutes.post("/documents", requirePermission("employees", "create"),
 });
 
 // Verifications
-employeeAdminRoutes.get("/verifications", requirePermission("employees", "view"), (c) => {
-  const rows = db
+employeeAdminRoutes.get("/verifications", requirePermission("employees", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT v.*, e.full_name, e.employee_code, e.verification_status as overall_status
        FROM employee_verifications v
@@ -203,7 +203,7 @@ employeeAdminRoutes.post("/verifications", requirePermission("employees", "creat
     return c.json({ error: "employeeId and verificationType are required" }, 400);
   }
   const vId = id("ver_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO employee_verifications (id, employee_id, verification_type, status, evidence_notes, expires_at)
      VALUES (?, ?, ?, 'under_review', ?, ?)`,
   ).run(vId, body.employeeId, body.verificationType, body.evidenceNotes ?? null, body.expiresAt ?? null);
@@ -217,19 +217,19 @@ employeeAdminRoutes.post("/verifications/:id/review", requirePermission("employe
     status: "verified" | "rejected";
     rejectionReason?: string;
   };
-  const row = db.prepare(`SELECT employee_id FROM employee_verifications WHERE id = ?`).get(vId) as
+  const row = await db.prepare(`SELECT employee_id FROM employee_verifications WHERE id = ?`).get(vId) as
     | { employee_id: string }
     | undefined;
   if (!row) return c.json({ error: "Verification record not found" }, 404);
 
-  db.transaction(() => {
-    db.prepare(
+  await db.transaction(async () => {
+    await db.prepare(
       `UPDATE employee_verifications SET status = ?, reviewer_id = ?, reviewed_at = ?, rejection_reason = ? WHERE id = ?`,
     ).run(status, user.id, nowIso(), rejectionReason ?? null, vId);
-    db.prepare(`UPDATE employees SET verification_status = ? WHERE id = ?`).run(status, row.employee_id);
+    await db.prepare(`UPDATE employees SET verification_status = ? WHERE id = ?`).run(status, row.employee_id);
   })();
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: `verification_${status}`,
     entityType: "employee_verification",
@@ -241,8 +241,8 @@ employeeAdminRoutes.post("/verifications/:id/review", requirePermission("employe
 });
 
 // Training
-employeeAdminRoutes.get("/training", requirePermission("employees", "view"), (c) => {
-  const rows = db
+employeeAdminRoutes.get("/training", requirePermission("employees", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT t.*, e.full_name, e.employee_code
        FROM training_records t
@@ -257,7 +257,7 @@ employeeAdminRoutes.post("/training", requirePermission("employees", "create"), 
   const body = (await c.req.json().catch(() => ({}))) as { employeeId: string; title: string };
   if (!body.employeeId || !body.title) return c.json({ error: "employeeId and title required" }, 400);
   const trId = id("trn_");
-  db.prepare(`INSERT INTO training_records (id, employee_id, title, status) VALUES (?, ?, ?, 'scheduled')`).run(
+  await db.prepare(`INSERT INTO training_records (id, employee_id, title, status) VALUES (?, ?, ?, 'scheduled')`).run(
     trId,
     body.employeeId,
     body.title,
@@ -265,23 +265,23 @@ employeeAdminRoutes.post("/training", requirePermission("employees", "create"), 
   return c.json({ id: trId }, 201);
 });
 
-employeeAdminRoutes.post("/training/:id/complete", requirePermission("employees", "edit"), (c) => {
+employeeAdminRoutes.post("/training/:id/complete", requirePermission("employees", "edit"), async (c) => {
   const trId = c.req.param("id");
-  const row = db.prepare(`SELECT employee_id FROM training_records WHERE id = ?`).get(trId) as
+  const row = await db.prepare(`SELECT employee_id FROM training_records WHERE id = ?`).get(trId) as
     | { employee_id: string }
     | undefined;
   if (!row) return c.json({ error: "Training record not found" }, 404);
 
-  db.transaction(() => {
-    db.prepare(`UPDATE training_records SET status = 'completed', completed_at = ? WHERE id = ?`).run(nowIso(), trId);
-    db.prepare(`UPDATE employees SET training_status = 'completed' WHERE id = ?`).run(row.employee_id);
+  await db.transaction(async () => {
+    await db.prepare(`UPDATE training_records SET status = 'completed', completed_at = ? WHERE id = ?`).run(nowIso(), trId);
+    await db.prepare(`UPDATE employees SET training_status = 'completed' WHERE id = ?`).run(row.employee_id);
   })();
   return c.json({ ok: true });
 });
 
 // Digital ID Cards
-employeeAdminRoutes.get("/id-cards", requirePermission("employees", "view"), (c) => {
-  const cards = db
+employeeAdminRoutes.get("/id-cards", requirePermission("employees", "view"), async (c) => {
+  const cards = await db
     .prepare(
       `SELECT c.*, e.full_name, e.employee_code, e.designation, e.photo_url
        FROM employee_id_cards c
@@ -300,7 +300,7 @@ employeeAdminRoutes.post("/id-cards", requirePermission("employees", "create"), 
   const verificationRef = `VER-${id("").slice(0, 10).toUpperCase()}`;
   const expiresAt = body.expiresAt || new Date(Date.now() + 365 * 86400_000).toISOString().slice(0, 10);
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO employee_id_cards (id, employee_id, card_number, issued_at, expires_at, verification_ref, status)
      VALUES (?, ?, ?, ?, ?, ?, 'active')`,
   ).run(cardId, body.employeeId, cardNumber, nowIso(), expiresAt, verificationRef);
@@ -310,7 +310,7 @@ employeeAdminRoutes.post("/id-cards", requirePermission("employees", "create"), 
 
 employeeAdminRoutes.post("/id-cards/:id/revoke", requirePermission("employees", "edit"), async (c) => {
   const { reason } = (await c.req.json().catch(() => ({}))) as { reason?: string };
-  db.prepare(`UPDATE employee_id_cards SET status = 'revoked', revoked_reason = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE employee_id_cards SET status = 'revoked', revoked_reason = ? WHERE id = ?`).run(
     reason ?? "Revoked by Admin",
     c.req.param("id"),
   );
@@ -318,8 +318,8 @@ employeeAdminRoutes.post("/id-cards/:id/revoke", requirePermission("employees", 
 });
 
 // Deployment History
-employeeAdminRoutes.get("/deployment-history", requirePermission("employees", "view"), (c) => {
-  const rows = db
+employeeAdminRoutes.get("/deployment-history", requirePermission("employees", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT d.*, e.full_name, e.employee_code, s.name as site_name, cl.name as client_name
        FROM deployments d
@@ -333,8 +333,8 @@ employeeAdminRoutes.get("/deployment-history", requirePermission("employees", "v
 });
 
 // Employee Exit
-employeeAdminRoutes.get("/exits", requirePermission("employees", "view"), (c) => {
-  const rows = db
+employeeAdminRoutes.get("/exits", requirePermission("employees", "view"), async (c) => {
+  const rows = await db
     .prepare(
       `SELECT x.*, e.full_name, e.employee_code, e.designation
        FROM employee_exit_requests x
@@ -357,7 +357,7 @@ employeeAdminRoutes.post("/exits", requirePermission("employees", "create"), asy
     return c.json({ error: "employeeId, exitType, exitDate, and reason are required" }, 400);
   }
   const exitId = id("exit_");
-  db.prepare(
+  await db.prepare(
     `INSERT INTO employee_exit_requests (id, employee_id, exit_type, exit_date, reason, notice_period_days, status)
      VALUES (?, ?, ?, ?, ?, ?, 'initiated')`,
   ).run(exitId, body.employeeId, body.exitType, body.exitDate, body.reason, body.noticePeriodDays ?? 30);
@@ -368,17 +368,17 @@ employeeAdminRoutes.post("/exits/:id/complete", requirePermission("employees", "
   const user = c.get("user");
   const exitId = c.req.param("id");
   const body = (await c.req.json().catch(() => ({}))) as { settlementRef?: string };
-  const row = db.prepare(`SELECT employee_id FROM employee_exit_requests WHERE id = ?`).get(exitId) as
+  const row = await db.prepare(`SELECT employee_id FROM employee_exit_requests WHERE id = ?`).get(exitId) as
     | { employee_id: string }
     | undefined;
   if (!row) return c.json({ error: "Exit request not found" }, 404);
 
-  const emp = db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(row.employee_id) as
+  const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(row.employee_id) as
     | { user_id: string | null }
     | undefined;
 
-  db.transaction(() => {
-    db.prepare(
+  await db.transaction(async () => {
+    await db.prepare(
       `UPDATE employee_exit_requests
        SET status = 'completed', clearance_status = 'cleared', equipment_returned = 1,
            settlement_ref = ?, approved_by = ?
@@ -386,20 +386,20 @@ employeeAdminRoutes.post("/exits/:id/complete", requirePermission("employees", "
     ).run(body.settlementRef ?? `STL-${id("").slice(0, 6).toUpperCase()}`, user.id, exitId);
 
     // Deactivate employee & login access while preserving all historical payroll/attendance/audit records
-    db.prepare(`UPDATE employees SET status = 'inactive', availability_status = 'exited' WHERE id = ?`).run(
+    await db.prepare(`UPDATE employees SET status = 'inactive', availability_status = 'exited' WHERE id = ?`).run(
       row.employee_id,
     );
-    db.prepare(`UPDATE deployments SET status = 'released', end_date = ? WHERE employee_id = ? AND status = 'active'`).run(
+    await db.prepare(`UPDATE deployments SET status = 'released', end_date = ? WHERE employee_id = ? AND status = 'active'`).run(
       new Date().toISOString().slice(0, 10),
       row.employee_id,
     );
     if (emp?.user_id) {
-      db.prepare(`UPDATE users SET is_active = 0 WHERE id = ?`).run(emp.user_id);
-      db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(emp.user_id);
+      await db.prepare(`UPDATE users SET is_active = 0 WHERE id = ?`).run(emp.user_id);
+      await db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(emp.user_id);
     }
   })();
 
-  auditExtended({
+  await auditExtended({
     actorUserId: user.id,
     action: "employee_exit_completed",
     entityType: "employee",
@@ -410,35 +410,35 @@ employeeAdminRoutes.post("/exits/:id/complete", requirePermission("employees", "
 });
 
 // Employee Detail (MUST stay after static routes)
-employeeAdminRoutes.get("/detail/:id", requirePermission("employees", "view"), (c) => {
+employeeAdminRoutes.get("/detail/:id", requirePermission("employees", "view"), async (c) => {
   const user = c.get("user");
   const empId = c.req.param("id");
-  const employee = db.prepare(`SELECT * FROM employees WHERE id = ?`).get(empId) as
+  const employee = await db.prepare(`SELECT * FROM employees WHERE id = ?`).get(empId) as
     | { id: string; branch_id: string | null }
     | undefined;
   if (!employee) return c.json({ error: "Employee not found" }, 404);
-  if (!assertBranchAccess(user, employee.branch_id)) {
+  if (!await assertBranchAccess(user, employee.branch_id)) {
     return c.json({ error: "Forbidden", message: "Cross-branch employee access denied" }, 403);
   }
 
   const canSeeConfidential =
     user.role === "super_admin" || user.role === "hr_manager";
   const privateDetails = canSeeConfidential
-    ? db.prepare(`SELECT * FROM employee_private_details WHERE employee_id = ?`).get(empId)
+    ? await db.prepare(`SELECT * FROM employee_private_details WHERE employee_id = ?`).get(empId)
     : null;
   const documents = canSeeConfidential
-    ? db.prepare(`SELECT * FROM employee_documents WHERE employee_id = ?`).all(empId)
+    ? await db.prepare(`SELECT * FROM employee_documents WHERE employee_id = ?`).all(empId)
     : [];
-  const verifications = db
+  const verifications = await db
     .prepare(`SELECT * FROM employee_verifications WHERE employee_id = ? ORDER BY created_at DESC`)
     .all(empId);
-  const training = db.prepare(`SELECT * FROM training_records WHERE employee_id = ?`).all(empId);
-  const deployments = db
+  const training = await db.prepare(`SELECT * FROM training_records WHERE employee_id = ?`).all(empId);
+  const deployments = await db
     .prepare(
       `SELECT d.*, s.name as site_name FROM deployments d JOIN client_sites s ON s.id = d.site_id WHERE d.employee_id = ?`,
     )
     .all(empId);
-  const idCards = db
+  const idCards = await db
     .prepare(`SELECT * FROM employee_id_cards WHERE employee_id = ? ORDER BY created_at DESC`)
     .all(empId);
 
