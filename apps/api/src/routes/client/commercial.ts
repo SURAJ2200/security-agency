@@ -1006,6 +1006,110 @@ clientCommercialRoutes.get("/contracts/:id", requireClientPerm("client.contracts
   return c.json({ contract });
 });
 
+
+clientCommercialRoutes.post(
+  "/contracts/:id/sign",
+  requireClientPerm("client.contracts.read"),
+  async (c) => {
+    const actor = c.get("user");
+    const ctx = c.get("clientCtx");
+    const contractId = c.req.param("id");
+    const body = await c.req.json().catch(() => null);
+
+    const parsed = z.object({
+      signerName: z.string().trim().min(2).max(150),
+      consent: z.literal(true),
+      version: z.number().int().positive(),
+    }).safeParse(body);
+
+    if (!parsed.success) {
+      return c.json({ error: "Name, agreement version and consent are required" }, 400);
+    }
+
+    const result = await db.transaction(async () => {
+      const contract = await db.prepare(`
+        SELECT ct.* FROM contracts ct
+        WHERE ct.id = ?
+          AND EXISTS (
+            SELECT 1 FROM service_requests sr
+            WHERE (sr.user_id = ? OR sr.created_by = ?)
+              AND (
+                sr.deployment_request_id = ct.deployment_request_id
+                OR EXISTS (
+                  SELECT 1 FROM leads l
+                  WHERE (l.id = sr.lead_id OR l.service_request_id = sr.id)
+                    AND l.converted_request_id = ct.deployment_request_id
+                )
+              )
+          )
+        FOR UPDATE
+      `).get(contractId, actor.id, actor.id) as any;
+
+      if (!contract) return "not_found";
+
+      if (
+        contract.status !== "sent_for_signature" ||
+        contract.approval_status !== "approved" ||
+        contract.customer_signed_at ||
+        Number(contract.version_number) !== parsed.data.version
+      ) return "conflict";
+
+      if (!ctx.isProspect && contract.client_id !== ctx.clientId) {
+        return "not_found";
+      }
+
+      const now = nowIso();
+      const history = JSON.parse(
+        String(contract.approval_history || "[]")
+      );
+
+      history.push({
+        action: "customer_typed_signature",
+        by: parsed.data.signerName,
+        byId: actor.id,
+        at: now,
+        version: parsed.data.version,
+        consent: true,
+        method: "typed_name",
+        remarks: "Customer consented to the issued agreement electronically",
+      });
+
+      await db.prepare(`
+        UPDATE contracts SET
+          customer_rep_name = ?,
+          customer_signed_at = ?,
+          signing_status = 'partially_signed',
+          approval_history = ?,
+          updated_at = ?
+        WHERE id = ?
+      `).run(
+        parsed.data.signerName,
+        now,
+        JSON.stringify(history),
+        now,
+        contractId
+      );
+
+      return "signed";
+    })();
+
+    if (result === "not_found") {
+      return c.json({ error: "Contract not found" }, 404);
+    }
+
+    if (result !== "signed") {
+      return c.json({
+        error: "Agreement already signed or changed. Refresh and review again."
+      }, 409);
+    }
+
+    return c.json({
+      ok: true,
+      signingStatus: "partially_signed"
+    });
+  }
+);
+
 const renewalRequestSchema = z.object({
   proposed_amount: z.coerce.number().min(0).optional().nullable(),
   notes: z.string().max(1000).optional().nullable(),

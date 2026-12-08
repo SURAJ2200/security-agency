@@ -1048,6 +1048,31 @@ export function ClientContractsPage() {
   const qc = useQueryClient();
   const [selected, setSelected] = useState<any | null>(null);
   const [renewalNotes, setRenewalNotes] = useState("");
+  const [signerName, setSignerName] = useState("");
+  const [signatureConsent, setSignatureConsent] = useState(false);
+
+  const signMut = useMutation({
+    mutationFn: () =>
+      api(`/client/contracts/${selected.id}/sign${clientQueryParams(selectedClientId)}`, {
+        method: "POST",
+        body: JSON.stringify({
+          signerName: signerName.trim(),
+          consent: signatureConsent,
+          version: Number(selected.version_number),
+        }),
+      }),
+    onSuccess: () => {
+      toast.success("Agreement signed successfully");
+      setSelected(null);
+      setSignerName("");
+      setSignatureConsent(false);
+      qc.invalidateQueries({ queryKey: ["client", "contracts"] });
+      qc.invalidateQueries({ queryKey: ["client", "dashboard"] });
+      qc.invalidateQueries({ queryKey: ["client", "deployment-requests"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["client", "contracts", selectedClientId],
@@ -1254,12 +1279,64 @@ export function ClientContractsPage() {
             </div>
           </div>
 
-          {selected.status === "sent_for_signature" && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-              <p className="font-semibold">Awaiting Signature</p>
-              <p className="mt-1 text-sm">
-                Review the complete agreement. Online signature submission
-                is not yet available.
+          {selected.status === "sent_for_signature" && !selected.customer_signed_at && (
+            <div key={selected.id} className="space-y-4 rounded-lg border border-navy/10 p-5">
+              <CardTitle>Sign Security Services Agreement</CardTitle>
+
+              <label className="block text-sm font-semibold">
+                Type your full name
+                <input
+                  className="mt-2 w-full rounded-lg border p-3"
+                  value={signerName}
+                  onChange={(e) => setSignerName(e.target.value)}
+                  placeholder="Authorized representative name"
+                  maxLength={150}
+                />
+              </label>
+
+              <div className="rounded-lg bg-cloud p-5 text-center">
+                <p className="font-serif text-3xl italic">
+                  {signerName || "Your signature"}
+                </p>
+                <p className="mt-2 text-xs text-slate">Typed signature</p>
+              </div>
+
+              <label className="flex items-start gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={signatureConsent}
+                  onChange={(e) => setSignatureConsent(e.target.checked)}
+                />
+                I am authorized to sign this agreement. I have reviewed
+                its terms and agree to sign electronically.
+              </label>
+
+              <Button
+                disabled={
+                  signerName.trim().length < 2 ||
+                  !signatureConsent ||
+                  signMut.isPending
+                }
+                onClick={() => {
+                  if (window.confirm("Confirm signing this agreement?")) {
+                    signMut.mutate();
+                  }
+                }}
+              >
+                {signMut.isPending ? "Signing..." : "Sign Agreement"}
+              </Button>
+            </div>
+          )}
+
+          {selected.customer_signed_at && (
+            <div className="rounded-lg border border-green-200 bg-green-50 p-4">
+              <p className="font-semibold">Customer Signature Recorded</p>
+              <p>{selected.customer_rep_name}</p>
+              <p>{selected.customer_signed_at}</p>
+              <p className="text-sm">
+                {selected.company_signed_at
+                  ? "Company signature recorded"
+                  : "Awaiting company signature"}
               </p>
             </div>
           )}
