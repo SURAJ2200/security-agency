@@ -222,6 +222,40 @@ leadRoutes.post("/:id/status", requireAuth, requirePermission("crm", "edit"), as
     return c.json({ error: "Lost reason is required when marking a lead as lost" }, 400);
   }
 
+  if (nextStatus === "qualified") {
+    const assignedLead = await db.prepare(
+      `SELECT assigned_to FROM leads WHERE id = ?`
+    ).get(leadId) as { assigned_to: string | null } | undefined;
+
+    if (!assignedLead?.assigned_to) {
+      return c.json({
+        error: "Assign a sales executive before qualification."
+      }, 409);
+    }
+
+    if (!["contacted", "follow_up", "qualified"].includes(lead.status)) {
+      return c.json({
+        error: "Customer contact and follow-up are required before qualification."
+      }, 409);
+    }
+
+    const completedFollowup = await db.prepare(
+      `SELECT id FROM lead_followups
+       WHERE lead_id = ?
+         AND status = 'completed'
+         AND TRIM(COALESCE(conversation_notes, '')) <> ''
+         AND TRIM(COALESCE(outcome, '')) <> ''
+         AND TRIM(COALESCE(next_action, '')) <> ''
+       LIMIT 1`
+    ).get(leadId);
+
+    if (!completedFollowup) {
+      return c.json({
+        error: "Complete customer follow-up before qualification."
+      }, 409);
+    }
+  }
+
   await db.prepare(`UPDATE leads SET status = ?, lost_reason = ?, updated_at = ? WHERE id = ?`).run(
     nextStatus,
     body.lostReason ?? null,
@@ -264,6 +298,30 @@ leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"),
   if (!lead) return c.json({ error: "Lead not found" }, 404);
   if (lead.converted_request_id) {
     return c.json({ error: "Lead has already been converted to a deployment request" }, 409);
+  }
+
+  if (lead.status !== "qualified") {
+    return c.json({ error: "Lead must be qualified before conversion." }, 409);
+  }
+
+  if (!lead.assigned_to) {
+    return c.json({ error: "Assign a sales executive before conversion." }, 409);
+  }
+
+  const completedFollowup = await db.prepare(
+    `SELECT id FROM lead_followups
+     WHERE lead_id = ?
+       AND status = 'completed'
+       AND TRIM(COALESCE(conversation_notes, '')) <> ''
+       AND TRIM(COALESCE(outcome, '')) <> ''
+       AND TRIM(COALESCE(next_action, '')) <> ''
+     LIMIT 1`
+  ).get(leadId);
+
+  if (!completedFollowup) {
+    return c.json({
+      error: "Complete customer follow-up with conversation details before conversion."
+    }, 409);
   }
 
   let reqId = lead.deployment_request_id || id("dr_");
@@ -327,7 +385,7 @@ leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"),
         nowIso(),
       );
     }
-    await db.prepare(`UPDATE leads SET status = 'qualified', converted_request_id = ?, updated_at = ? WHERE id = ?`).run(
+    await db.prepare(`UPDATE leads SET converted_request_id = ?, updated_at = ? WHERE id = ?`).run(
       reqId,
       nowIso(),
       leadId,
@@ -566,9 +624,36 @@ leadRoutes.patch("/followups/:id", requireAuth, requirePermission("crm", "edit")
 leadRoutes.post("/followups/:id/complete", requireAuth, requirePermission("crm", "edit"), async (c) => {
   const actor = c.get("user");
   const { outcome } = (await c.req.json().catch(() => ({}))) as { outcome?: string };
+
+  const followup = await db.prepare(
+    `SELECT conversation_notes, outcome, next_action, status
+     FROM lead_followups WHERE id = ?`
+  ).get(c.req.param("id")) as {
+    conversation_notes: string | null;
+    outcome: string | null;
+    next_action: string | null;
+    status: string;
+  } | undefined;
+
+  if (!followup) {
+    return c.json({ error: "Follow-up not found" }, 404);
+  }
+
+  if (followup.status === "completed") {
+    return c.json({ error: "Follow-up already completed" }, 409);
+  }
+
+  if (!followup.conversation_notes?.trim() ||
+      !(outcome ?? followup.outcome)?.trim() ||
+      !followup.next_action?.trim()) {
+    return c.json({
+      error: "Conversation notes, outcome and next action are required."
+    }, 400);
+  }
+
   const now = nowIso();
   await db.prepare(
     `UPDATE lead_followups SET status = 'completed', outcome = ?, completed_by = ?, completed_at = ?, updated_at = ? WHERE id = ?`,
-  ).run(outcome ?? "Completed", actor.id, now, now, c.req.param("id"));
+  ).run(outcome ?? followup.outcome, actor.id, now, now, c.req.param("id"));
   return c.json({ ok: true });
 });

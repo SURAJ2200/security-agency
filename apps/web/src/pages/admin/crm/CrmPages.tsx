@@ -243,7 +243,7 @@ export function LeadsPage() {
         const l = row.original;
         return (
           <div className="flex items-center whitespace-nowrap">
-            {!l.converted_request_id && l.status !== "lost" && can("crm", "create") ? (
+            {!l.converted_request_id && l.status === "qualified" && l.assigned_to && can("crm", "create") ? (
               <Button size="sm" onClick={() => convertMutation.mutate(l.id)} className="h-8 gap-1 rounded-lg px-2.5 text-xs shadow-sm">
                 Convert <ArrowRight className="h-3 w-3" />
               </Button>
