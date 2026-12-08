@@ -2,7 +2,7 @@ import { clientServiceRequestCreateSchema, type ClientServiceRequestStage } from
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, id, nowIso } from "../../db/index.js";
-import { assertSiteAllowed, requireClientPerm, siteFilterSql } from "../../middleware/client-scope.js";
+import { assertSiteAllowed, requireClientPerm, resolveClientContext, siteFilterSql } from "../../middleware/client-scope.js";
 import { auditExtended } from "../../services/audit.js";
 import { notifyRole } from "../../services/notifications.js";
 
@@ -20,7 +20,7 @@ export function deriveSynchronizedCustomerStatus(row: Record<string, any>): Clie
     return "service_started";
   }
   if (drStatus === "workforce_assigned") return "deployment_scheduled";
-  if (drStatus === "contract_approved" || contractStatus === "active") return "service_confirmed";
+  if (drStatus === "contract_approved" || contractStatus === "active") return "contract_activated";
   if (contractStatus === "signing" || contractStatus === "pending_signature") return "contract_signing";
   if (contractStatus === "draft" || contractStatus === "pending_approval") return "contract_preparation";
   if (quoteStatus === "accepted") return "quotation_accepted";
@@ -31,13 +31,14 @@ export function deriveSynchronizedCustomerStatus(row: Record<string, any>): Clie
   if (surveyStatus === "scheduled" || surveyStatus === "in_progress" || drStatus === "site_survey" || leadStatus === "survey_scheduled") {
     return "site_survey_scheduled";
   }
-  if (leadStatus === "contacted" || leadStatus === "follow_up" || leadStatus === "qualified") {
-    return "requirement_discussion";
+  if (row.deployment_request_id || row.dr_id || drStatus === "submitted" || drStatus === "under_review") {
+    return "deployment_request_created";
   }
-  if (leadStatus === "assigned" || drStatus === "under_review" || row.approval_status === "under_review") {
-    return "under_review";
-  }
-  return "submitted";
+  if (leadStatus === "qualified") return "requirement_confirmed";
+  if (leadStatus === "contacted" || leadStatus === "follow_up") return "requirement_discussion";
+  if (leadStatus === "assigned" || row.lead_assigned_to) return "sales_executive_assigned";
+  if (row.approval_status === "under_review") return "under_review";
+  return "request_submitted";
 }
 
 export const clientAttendanceServiceRoutes = new Hono();
@@ -214,8 +215,9 @@ const legacyServiceRequestSchema = z.object({
   priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
 });
 
-clientAttendanceServiceRoutes.post("/service-requests", requireClientPerm("client.services.request"), async (c) => {
-  const ctx = c.get("clientCtx");
+clientAttendanceServiceRoutes.post("/service-requests", async (c) => {
+  const ctx = await resolveClientContext(c);
+  if ("error" in ctx) return c.json({ error: ctx.error }, ctx.status);
   const actor = c.get("user");
   const rawBody = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
 
@@ -243,7 +245,7 @@ clientAttendanceServiceRoutes.post("/service-requests", requireClientPerm("clien
       `INSERT INTO service_requests (
          id, request_code, client_id, user_id, site_id, request_type, service_type, description,
          effective_date, priority, approval_status, customer_status, created_by
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'submitted', ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'request_submitted', ?)`,
     ).run(srId, requestCode, ctx.clientId, actor.id, d.siteId || null, d.requestType.trim(), d.requestType.trim(), d.description.trim(), d.effectiveDate || null, d.priority, actor.id);
 
     await auditExtended({
@@ -254,7 +256,7 @@ clientAttendanceServiceRoutes.post("/service-requests", requireClientPerm("clien
       newValue: { requestCode, clientId: ctx.clientId, requestType: d.requestType },
     });
 
-    return c.json({ id: srId, request_code: requestCode, approval_status: "pending", customer_status: "submitted" }, 201);
+    return c.json({ id: srId, request_code: requestCode, approval_status: "pending", customer_status: "request_submitted" }, 201);
   }
 
   const parsed = clientServiceRequestCreateSchema.safeParse(rawBody);
@@ -304,7 +306,7 @@ clientAttendanceServiceRoutes.post("/service-requests", requireClientPerm("clien
          guards_required, supervisors_required, guards_not_sure, shift_requirements, expected_start_date,
          expected_duration_months, description, effective_date, supporting_attachments, priority,
          approval_status, customer_status, created_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'submitted', ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'request_submitted', ?, ?, ?)`,
     ).run(
       srId,
       requestCode,
@@ -386,7 +388,7 @@ clientAttendanceServiceRoutes.post("/service-requests", requireClientPerm("clien
       lead_id: leadId,
       lead_code: leadCode,
       approval_status: "pending",
-      customer_status: "submitted",
+      customer_status: "request_submitted",
     },
     201,
   );

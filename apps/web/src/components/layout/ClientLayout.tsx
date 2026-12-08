@@ -358,18 +358,6 @@ export function ClientLayout() {
                   </select>
                 )}
 
-                {canClient("client.services.request") && (
-                  <Button
-                    size="sm"
-                    onClick={() => navigate("/app/client/service-requests?new=1")}
-                    className="inline-flex h-8 gap-1 px-2.5 text-xs"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Request Security Services</span>
-                    <span className="sm:hidden">Request</span>
-                  </Button>
-                )}
-
                 <Button
                   variant="ghost"
                   size="sm"

@@ -69,16 +69,19 @@ export const SERVICE_SLUGS = [
 export type ServiceSlug = (typeof SERVICE_SLUGS)[number];
 
 export const CLIENT_SERVICE_REQUEST_STAGES = [
-  { key: "submitted", label: "Submitted" },
+  { key: "request_submitted", label: "Request Submitted" },
   { key: "under_review", label: "Under Review" },
+  { key: "sales_executive_assigned", label: "Sales Executive Assigned" },
   { key: "requirement_discussion", label: "Requirement Discussion" },
+  { key: "requirement_confirmed", label: "Requirement Confirmed" },
+  { key: "deployment_request_created", label: "Deployment Request Created" },
   { key: "site_survey_scheduled", label: "Site Survey Scheduled" },
   { key: "site_survey_completed", label: "Site Survey Completed" },
   { key: "quotation_received", label: "Quotation Received" },
   { key: "quotation_accepted", label: "Quotation Accepted" },
   { key: "contract_preparation", label: "Contract Preparation" },
   { key: "contract_signing", label: "Contract Signing" },
-  { key: "service_confirmed", label: "Service Confirmed" },
+  { key: "contract_activated", label: "Contract Activated" },
   { key: "deployment_scheduled", label: "Deployment Scheduled" },
   { key: "service_started", label: "Service Started" },
 ] as const;

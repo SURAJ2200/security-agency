@@ -13,19 +13,40 @@ clientDashboardReportRoutes.get("/dashboard", async (c) => {
   if ("error" in ctx) return c.json({ error: ctx.error }, ctx.status);
 
   if (ctx.isProspect || !ctx.clientId) {
-    const recentServiceRequests = await db
+    const recentServiceRequests = (await db
       .prepare(
-        `SELECT id, request_code, service_type, industry_type, company_name, city, state,
-                guards_required, supervisors_required, guards_not_sure, customer_status, approval_status, created_at
-         FROM service_requests
-         WHERE user_id = ? OR created_by = ?
-         ORDER BY created_at DESC LIMIT 10`,
+        `SELECT sr.id, sr.request_code, sr.service_type, sr.industry_type, sr.company_name, sr.city, sr.state,
+                sr.guards_required, sr.supervisors_required, sr.guards_not_sure, sr.expected_start_date,
+                sr.customer_status, sr.approval_status, sr.deployment_request_id, sr.created_at, sr.updated_at,
+                l.status as lead_status, l.assigned_to as lead_assigned_to,
+                dr.status as dr_status,
+                (SELECT ss.status FROM site_surveys ss WHERE ss.deployment_request_id = sr.deployment_request_id ORDER BY ss.created_at DESC LIMIT 1) as survey_status,
+                (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = sr.deployment_request_id ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
+                (SELECT q.status FROM quotations q WHERE q.deployment_request_id = sr.deployment_request_id AND q.status != 'draft' AND q.approval_status = 'approved' ORDER BY q.version_number DESC, q.created_at DESC LIMIT 1) as quote_status,
+                (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = sr.deployment_request_id ORDER BY ct.created_at DESC LIMIT 1) as contract_status
+         FROM service_requests sr
+         LEFT JOIN leads l ON l.id = sr.lead_id
+         LEFT JOIN deployment_requests dr ON dr.id = sr.deployment_request_id
+         WHERE sr.user_id = ? OR sr.created_by = ?
+         ORDER BY sr.created_at DESC LIMIT 10`,
       )
-      .all(user.id, user.id);
+      .all(user.id, user.id)) as Array<Record<string, any>>;
+
+    const scheduledSurveys = recentServiceRequests.filter((r) =>
+      ["scheduled", "in_progress", "completed"].includes(String(r.survey_status || "")),
+    ).length;
+    const receivedQuotations = recentServiceRequests.filter((r) => Boolean(r.quote_status)).length;
+    const pendingContracts = recentServiceRequests.filter((r) =>
+      ["draft", "pending_approval", "signing", "pending_signature"].includes(String(r.contract_status || "")),
+    ).length;
 
     return c.json({
       isProspect: true,
       metrics: {
+        submittedRequests: recentServiceRequests.length,
+        scheduledSurveys,
+        receivedQuotations,
+        pendingContracts,
         activeDeploymentLocations: 0,
         totalAssignedPersonnel: 0,
         currentlyOnDuty: 0,
@@ -33,7 +54,7 @@ clientDashboardReportRoutes.get("/dashboard", async (c) => {
         attendancePercentage: 0,
         openIncidents: 0,
         pendingReplacements: 0,
-        pendingQuotations: 0,
+        pendingQuotations: receivedQuotations,
         unpaidInvoicesCount: 0,
         outstandingAmount: 0,
         totalServiceRequests: recentServiceRequests.length,
