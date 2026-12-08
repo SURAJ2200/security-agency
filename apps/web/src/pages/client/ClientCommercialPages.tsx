@@ -1,8 +1,8 @@
 import { CLIENT_SERVICE_REQUEST_STAGES } from "@sentricore/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, CheckCircle2, FileText, MapPin, Paperclip, Plus, Printer, RefreshCw, Shield, X, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Building2, CheckCircle2, FileText, MapPin, Plus, Printer, RefreshCw, Shield, XCircle } from "lucide-react";
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useClientPortal } from "@/components/layout/ClientLayout";
@@ -459,56 +459,11 @@ export function ClientSiteDetailPage() {
   );
 }
 
-// ─── Module 04: Deployment Requests ──────────────────────────────────────────
+// ─── Module 04: Deployment Requests (Read-Only Tracking) ──────────────────────
 
 export function ClientDeploymentRequestsPage() {
-  const { selectedClientId, canClient, session } = useClientPortal();
-  const qc = useQueryClient();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [formOpen, setFormOpen] = useState(() => searchParams.get("new") === "1");
+  const { selectedClientId, session } = useClientPortal();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
-
-  const [form, setForm] = useState({
-    organization_name: "",
-    contact_name: "",
-    contact_phone: "",
-    contact_email: "",
-    service_type: "Manned Guarding",
-    industry_type: "Corporate & Commercial",
-    location_address: "",
-    city: "",
-    state: "",
-    pincode: "",
-    guards_required: 4,
-    supervisors_required: 1,
-    guards_not_sure: false,
-    shift_type: "24x7 (3 Shifts × 8 Hours)",
-    shift_duration_hours: 8,
-    start_date: new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10),
-    contract_months: 12,
-    priority: "medium" as "low" | "medium" | "high" | "urgent",
-    site_requirements: "",
-    supporting_attachments: [] as Array<{ name: string; url: string }>,
-  });
-
-  useEffect(() => {
-    if (searchParams.get("new") === "1") {
-      setFormOpen(true);
-    }
-  }, [searchParams]);
-
-  useEffect(() => {
-    if (!session) return;
-    setForm((f) => ({
-      ...f,
-      organization_name: f.organization_name || session.client?.display_name || session.client?.name || "",
-      industry_type: f.industry_type || session.client?.industry || "Corporate & Commercial",
-      contact_name: f.contact_name || session.userProfile?.fullName || "",
-      contact_email: f.contact_email || session.userProfile?.email || "",
-      contact_phone: f.contact_phone || session.userProfile?.phone || "",
-    }));
-  }, [session]);
 
   const { data, isLoading } = useQuery({
     queryKey: ["client", "deployment-requests", selectedClientId],
@@ -522,381 +477,62 @@ export function ClientDeploymentRequestsPage() {
     enabled: Boolean(selectedId && session),
   });
 
-  const handleFileUpload = async (file: File | null) => {
-    if (!file) return;
-    setUploading(true);
-    try {
-      const signed = await api<{ uploadUrl: string; publicUrl: string }>("/uploads/signed-url", {
-        method: "POST",
-        body: JSON.stringify({
-          fileName: file.name,
-          contentType: file.type || "application/octet-stream",
-          folder: "deployment-requests",
-        }),
-      });
-      await fetch(signed.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type || "application/octet-stream" },
-        body: file,
-      });
-      setForm((f) => ({
-        ...f,
-        supporting_attachments: [...f.supporting_attachments, { name: file.name, url: signed.publicUrl }],
-      }));
-      toast.success(`Attached ${file.name}`);
-    } catch (e: any) {
-      toast.error(e?.message || "Document upload failed");
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const closeForm = () => {
-    setFormOpen(false);
-    if (searchParams.has("new")) {
-      searchParams.delete("new");
-      setSearchParams(searchParams, { replace: true });
-    }
-  };
-
-  const submitRequest = useMutation({
-    mutationFn: () =>
-      api<{ request_code: string }>(`/client/deployment-requests${clientQueryParams(selectedClientId)}`, {
-        method: "POST",
-        body: JSON.stringify({
-          ...form,
-          guards_required: form.guards_not_sure ? 0 : Math.max(0, Number(form.guards_required) || 0),
-          supervisors_required: form.guards_not_sure ? 0 : Math.max(0, Number(form.supervisors_required) || 0),
-          contract_months: Math.max(1, Number(form.contract_months) || 12),
-        }),
-      }),
-    onSuccess: (res) => {
-      toast.success(`Deployment request ${res?.request_code || ""} submitted`);
-      closeForm();
-      setForm((f) => ({
-        ...f,
-        location_address: "",
-        city: "",
-        state: "",
-        pincode: "",
-        site_requirements: "",
-        supporting_attachments: [],
-      }));
-      qc.invalidateQueries({ queryKey: ["client", "deployment-requests"] });
-      qc.invalidateQueries({ queryKey: ["client", "dashboard"] });
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
   if (isLoading) return <Skeleton className="h-64 w-full" />;
   const requests = data?.requests || [];
   const stageLabelMap = Object.fromEntries(CLIENT_SERVICE_REQUEST_STAGES.map((s) => [s.key, s.label]));
-
-  const isFormValid =
-    form.organization_name.trim().length >= 2 &&
-    form.contact_name.trim().length >= 2 &&
-    form.contact_phone.trim().length >= 6 &&
-    form.contact_email.includes("@") &&
-    form.location_address.trim().length >= 4 &&
-    form.city.trim().length >= 2 &&
-    form.state.trim().length >= 2 &&
-    form.pincode.trim().length >= 4 &&
-    Boolean(form.start_date);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Deployment Requests"
-        description="Submit new security manpower requirements and track lead qualification, site survey, quotation, and deployment progress."
-        actions={
-          canClient("client.requests.create") ? (
-            <Button size="sm" onClick={() => setFormOpen((v) => !v)}>
-              <Plus className="h-4 w-4" />
-              + New Deployment Request
-            </Button>
-          ) : null
-        }
+        description="Track your security requests from consultation and site survey through quotation, contract, and live deployment."
       />
-
-      {formOpen && (
-        <Card className="space-y-4 border-royal/30 bg-royal/5">
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>New Deployment Request</CardTitle>
-              <p className="text-xs text-slate">
-                No existing contract or client site is required. Our Sales &amp; Operations team will review and schedule a consultation.
-              </p>
-            </div>
-            <Button size="sm" variant="ghost" onClick={closeForm}>
-              <X className="h-4 w-4" />
-            </Button>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-navy">Company Name *</label>
-              <Input
-                required
-                placeholder="Company / Organization Name"
-                value={form.organization_name}
-                onChange={(e) => setForm({ ...form, organization_name: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-navy">Contact Person *</label>
-              <Input
-                required
-                placeholder="Full Name"
-                value={form.contact_name}
-                onChange={(e) => setForm({ ...form, contact_name: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-navy">Phone Number *</label>
-              <Input
-                required
-                placeholder="+91 98XXXXXXXX"
-                value={form.contact_phone}
-                onChange={(e) => setForm({ ...form, contact_phone: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-navy">Email Address *</label>
-              <Input
-                required
-                type="email"
-                placeholder="name@company.com"
-                value={form.contact_email}
-                onChange={(e) => setForm({ ...form, contact_email: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-navy">Service Type *</label>
-              <select
-                className="h-10 w-full rounded-md border border-navy/15 bg-white px-3 text-sm"
-                value={form.service_type}
-                onChange={(e) => setForm({ ...form, service_type: e.target.value })}
-              >
-                <option value="Manned Guarding">Manned Guarding</option>
-                <option value="Armed Security">Armed Security</option>
-                <option value="Corporate & Executive Protection">Corporate &amp; Executive Protection</option>
-                <option value="Industrial & Warehouse Security">Industrial &amp; Warehouse Security</option>
-                <option value="Residential & Gated Community Security">Residential &amp; Gated Community Security</option>
-                <option value="Event Security Management">Event Security Management</option>
-                <option value="Electronic Surveillance & Access Control">Electronic Surveillance &amp; Access Control</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-navy">Industry Type *</label>
-              <select
-                className="h-10 w-full rounded-md border border-navy/15 bg-white px-3 text-sm"
-                value={form.industry_type}
-                onChange={(e) => setForm({ ...form, industry_type: e.target.value })}
-              >
-                <option value="Corporate & Commercial">Corporate &amp; Commercial</option>
-                <option value="Manufacturing & Industrial">Manufacturing &amp; Industrial</option>
-                <option value="Logistics & Warehousing">Logistics &amp; Warehousing</option>
-                <option value="Healthcare & Hospitals">Healthcare &amp; Hospitals</option>
-                <option value="Residential & Townships">Residential &amp; Townships</option>
-                <option value="Retail & Hospitality">Retail &amp; Hospitality</option>
-                <option value="Banking & Financial Services">Banking &amp; Financial Services</option>
-                <option value="Education & Campuses">Education &amp; Campuses</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-navy">Priority *</label>
-              <select
-                className="h-10 w-full rounded-md border border-navy/15 bg-white px-3 text-sm"
-                value={form.priority}
-                onChange={(e) => setForm({ ...form, priority: e.target.value as any })}
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-4">
-            <div className="md:col-span-4">
-              <label className="mb-1 block text-xs font-semibold text-navy">Complete Service Address *</label>
-              <Input
-                required
-                placeholder="Street address, building / plot number, landmark"
-                value={form.location_address}
-                onChange={(e) => setForm({ ...form, location_address: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-navy">City *</label>
-              <Input required placeholder="City" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-navy">State *</label>
-              <Input required placeholder="State" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-navy">PIN Code *</label>
-              <Input required placeholder="PIN Code" value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value })} />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-navy">Shift Requirements *</label>
-              <select
-                className="h-10 w-full rounded-md border border-navy/15 bg-white px-3 text-sm"
-                value={form.shift_type}
-                onChange={(e) => setForm({ ...form, shift_type: e.target.value })}
-              >
-                <option value="24x7 (3 Shifts × 8 Hours)">24x7 (3 Shifts × 8 Hours)</option>
-                <option value="24x7 (2 Shifts × 12 Hours)">24x7 (2 Shifts × 12 Hours)</option>
-                <option value="Day Shift Only">Day Shift Only</option>
-                <option value="Night Shift Only">Night Shift Only</option>
-                <option value="Custom Schedule">Custom Schedule</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="space-y-3 rounded-lg border border-navy/10 bg-white p-3">
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-navy">
-              <input
-                type="checkbox"
-                checked={form.guards_not_sure}
-                onChange={(e) => setForm({ ...form, guards_not_sure: e.target.checked })}
-              />
-              Not Sure — Need Consultation (our security advisor will recommend optimal manpower after site survey)
-            </label>
-            <div className="grid gap-3 md:grid-cols-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-navy">Required Security Guards</label>
-                <Input
-                  type="number"
-                  min={0}
-                  disabled={form.guards_not_sure}
-                  value={form.guards_not_sure ? 0 : form.guards_required}
-                  onChange={(e) => setForm({ ...form, guards_required: Number(e.target.value) })}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-navy">Required Supervisors</label>
-                <Input
-                  type="number"
-                  min={0}
-                  disabled={form.guards_not_sure}
-                  value={form.guards_not_sure ? 0 : form.supervisors_required}
-                  onChange={(e) => setForm({ ...form, supervisors_required: Number(e.target.value) })}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-navy">Expected Start Date *</label>
-                <Input
-                  required
-                  type="date"
-                  value={form.start_date}
-                  onChange={(e) => setForm({ ...form, start_date: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-navy">Expected Service Duration (Months)</label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={120}
-                  value={form.contract_months}
-                  onChange={(e) => setForm({ ...form, contract_months: Number(e.target.value) })}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-navy">Additional Requirements</label>
-            <textarea
-              rows={3}
-              className="w-full rounded-md border border-navy/15 bg-white p-2.5 text-sm focus:border-royal focus:outline-none"
-              placeholder="Gate count, patrol frequency, uniform/language preferences, CCTV or access control integration..."
-              value={form.site_requirements}
-              onChange={(e) => setForm({ ...form, site_requirements: e.target.value })}
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-navy/15 bg-white px-3 py-2 text-xs font-medium text-navy hover:bg-slate-50">
-              <Paperclip className="h-3.5 w-3.5" />
-              {uploading ? "Uploading document..." : "Supporting Documents (Optional)"}
-              <input
-                type="file"
-                className="hidden"
-                disabled={uploading}
-                onChange={(e) => handleFileUpload(e.target.files?.[0] || null)}
-              />
-            </label>
-            {form.supporting_attachments.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {form.supporting_attachments.map((att, idx) => (
-                  <span key={`${att.url}-${idx}`} className="inline-flex items-center gap-1 rounded border border-navy/10 bg-white px-2 py-1 text-xs text-navy">
-                    {att.name}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm((f) => ({
-                          ...f,
-                          supporting_attachments: f.supporting_attachments.filter((_, i) => i !== idx),
-                        }))
-                      }
-                    >
-                      <X className="h-3 w-3 text-slate" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <Button size="sm" variant="outline" onClick={closeForm}>
-              Cancel
-            </Button>
-            <Button size="sm" disabled={!isFormValid || submitRequest.isPending || uploading} onClick={() => submitRequest.mutate()}>
-              {submitRequest.isPending ? "Submitting..." : "Submit Request"}
-            </Button>
-          </div>
-        </Card>
-      )}
 
       <Card className="overflow-x-auto p-0">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-navy/10 bg-cloud text-xs uppercase text-slate">
             <tr>
               <th className="px-4 py-3">Request ID</th>
-              <th className="px-4 py-3">Location</th>
-              <th className="px-4 py-3">Manpower</th>
-              <th className="px-4 py-3">Start Date</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Quotes</th>
-              <th className="px-4 py-3">Action</th>
+              <th className="px-4 py-3">Service Location</th>
+              <th className="px-4 py-3">Requested Manpower</th>
+              <th className="px-4 py-3">Expected Start Date</th>
+              <th className="px-4 py-3">Current Status</th>
+              <th className="px-4 py-3">Quotation Status</th>
+              <th className="px-4 py-3">Last Updated</th>
+              <th className="px-4 py-3">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-navy/10">
             {requests.map((r) => {
-              const statusKey = r.customer_status || r.status || "submitted";
+              const statusKey = r.customer_status || "request_submitted";
               const statusLabel = stageLabelMap[statusKey] || String(statusKey).replace(/_/g, " ");
+              const quotationText = r.quote_status
+                ? String(r.quote_status).replace(/_/g, " ")
+                : r.quotation_count > 0
+                  ? `${r.quotation_count} Issued`
+                  : "Pending";
               return (
                 <tr key={r.id}>
-                  <td className="px-4 py-3 font-mono text-xs font-semibold text-navy">{r.request_code}</td>
+                  <td className="px-4 py-3">
+                    <span className="font-mono text-xs font-semibold text-navy">{r.request_code}</span>
+                    {r.dr_request_code && r.dr_request_code !== r.request_code && (
+                      <p className="font-mono text-[10px] text-slate">{r.dr_request_code}</p>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-slate">
-                    {r.city}, {r.state}
+                    {[r.city, r.state].filter(Boolean).join(", ") || r.location_address || "—"}
                   </td>
                   <td className="px-4 py-3">
-                    {r.guards_not_sure ? "Need Consultation" : `${r.guards_required}G / ${r.supervisors_required}S`}
+                    {r.guards_not_sure ? "Need Consultation" : `${r.guards_required ?? 0}G / ${r.supervisors_required ?? 0}S`}
                   </td>
-                  <td className="px-4 py-3 text-slate">{r.start_date}</td>
+                  <td className="px-4 py-3 text-slate">{r.start_date || "TBD"}</td>
                   <td className="px-4 py-3">
                     <StatusBadge status={statusKey} label={statusLabel} />
                   </td>
-                  <td className="px-4 py-3 text-slate">{r.quotation_count || 0}</td>
+                  <td className="px-4 py-3 text-xs capitalize text-slate">{quotationText}</td>
+                  <td className="px-4 py-3 text-xs text-slate">
+                    {r.updated_at ? new Date(r.updated_at).toLocaleDateString() : "—"}
+                  </td>
                   <td className="px-4 py-3">
                     <Button size="sm" variant="outline" onClick={() => setSelectedId(r.id)}>
                       View Details
@@ -907,19 +543,15 @@ export function ClientDeploymentRequestsPage() {
             })}
             {requests.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-10 text-center">
-                  <div className="mx-auto max-w-md space-y-3">
-                    <p className="text-sm font-medium text-navy">No deployment requests yet.</p>
-                    <p className="text-xs text-slate">
-                      Submit your security deployment requirements to initiate consultation, site survey, and quotation.
-                    </p>
-                    {canClient("client.requests.create") && (
-                      <Button size="sm" onClick={() => setFormOpen(true)}>
-                        <Plus className="h-4 w-4" />
-                        Request Security Services
-                      </Button>
-                    )}
-                  </div>
+                <td colSpan={8} className="px-4 py-10 text-center">
+                  <p className="text-sm font-medium text-navy">No security or deployment requests yet.</p>
+                  <p className="mt-1 text-xs text-slate">
+                    Use &ldquo;+ Request Security Services&rdquo; on your{" "}
+                    <Link to="/app/client/dashboard" className="font-semibold text-royal hover:underline">
+                      Client Dashboard
+                    </Link>{" "}
+                    to submit a new requirement.
+                  </p>
                 </td>
               </tr>
             )}
@@ -954,14 +586,19 @@ export function ClientDeploymentRequestsPage() {
               </p>
             </div>
             <div>
-              <p className="text-xs text-slate">Requested Manpower &amp; Shift</p>
+              <p className="text-xs text-slate">Requested &amp; Confirmed Manpower</p>
               <p className="font-medium text-navy">
                 {detailData.request.guards_not_sure
-                  ? "Not Sure — Need Consultation"
-                  : `${detailData.request.guards_required} Guards, ${detailData.request.supervisors_required} Supervisors`}
+                  ? "Requested: Need Consultation"
+                  : `Requested: ${detailData.request.guards_required} Guards, ${detailData.request.supervisors_required} Supervisors`}
               </p>
+              {detailData.request.confirmed_guards != null && (
+                <p className="text-xs font-medium text-emerald-700">
+                  Confirmed: {detailData.request.confirmed_guards} Guards, {detailData.request.confirmed_supervisors ?? 0} Supervisors
+                </p>
+              )}
               <p className="text-xs text-slate">
-                {detailData.request.shift_type} · Start {detailData.request.start_date} ({detailData.request.contract_months}m)
+                {detailData.request.shift_type} · Expected Start {detailData.request.start_date || detailData.request.expected_start_date} ({detailData.request.contract_months}m)
               </p>
             </div>
             <div>

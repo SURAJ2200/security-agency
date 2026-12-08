@@ -164,26 +164,31 @@ describe("Client Service Requests schema, permissions, and 12-stage status sync"
       });
       await next();
     });
-    testApp.get("/allowed", requireClientPerm("client.services.request"), (c) => c.json({ ok: true }));
-    testApp.get("/allowed-create", requireClientPerm("client.requests.create"), (c) => c.json({ ok: true }));
+    testApp.get("/allowed-read", requireClientPerm("client.requests.read"), (c) => c.json({ ok: true }));
+    testApp.get("/blocked-service", requireClientPerm("client.services.request"), (c) => c.json({ ok: true }));
+    testApp.get("/blocked-create", requireClientPerm("client.requests.create"), (c) => c.json({ ok: true }));
     testApp.get("/blocked", requireClientPerm("client.billing.read"), (c) => c.json({ ok: true }));
 
-    const allowedRes = await testApp.request("/allowed");
-    expect(allowedRes.status).toBe(200);
+    const allowedReadRes = await testApp.request("/allowed-read");
+    expect(allowedReadRes.status).toBe(200);
 
-    const allowedCreateRes = await testApp.request("/allowed-create");
-    expect(allowedCreateRes.status).toBe(200);
+    const blockedServiceRes = await testApp.request("/blocked-service");
+    expect(blockedServiceRes.status).toBe(403);
+
+    const blockedCreateRes = await testApp.request("/blocked-create");
+    expect(blockedCreateRes.status).toBe(403);
 
     const blockedRes = await testApp.request("/blocked");
     expect(blockedRes.status).toBe(403);
   });
 
-  it("creates linked Client Portal lead without bypassing qualification on prospect POST /api/client/deployment-requests", async () => {
+  it("blocks direct client creation of internal deployment requests (403) and creates linked lead via Request Security Services", async () => {
     mockQueryRows.mockResolvedValue([]);
     mockGetRow.mockResolvedValue(undefined);
     mockRun.mockClear();
 
     const { clientCommercialRoutes } = await import("../client/commercial.js");
+    const { clientAttendanceServiceRoutes } = await import("../client/attendance-services.js");
     const mounted = new Hono();
     mounted.use("*", async (c, next) => {
       c.set("user" as any, {
@@ -196,53 +201,62 @@ describe("Client Service Requests schema, permissions, and 12-stage status sync"
       await next();
     });
     mounted.route("/client", clientCommercialRoutes);
+    mounted.route("/client", clientAttendanceServiceRoutes);
 
-    const res = await mounted.request("/client/deployment-requests", {
+    const directDrRes = await mounted.request("/client/deployment-requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ organization_name: "Nova" }),
+    });
+    expect(directDrRes.status).toBe(403);
+
+    const srRes = await mounted.request("/client/service-requests", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        organization_name: "Nova Warehousing",
-        contact_name: "Asha Verma",
-        contact_phone: "+91 9811122233",
-        contact_email: "asha@novawarehousing.in",
-        service_type: "Industrial & Warehouse Security",
-        industry_type: "Logistics & Warehousing",
-        location_address: "Plot 42, IMT Manesar",
+        companyName: "Nova Warehousing",
+        contactPerson: "Asha Verma",
+        phoneNumber: "+91 9811122233",
+        emailAddress: "asha@novawarehousing.in",
+        serviceType: "Industrial & Warehouse Security",
+        industryType: "Logistics & Warehousing",
+        serviceLocation: "Plot 42, IMT Manesar",
         city: "Gurugram",
         state: "Haryana",
         pincode: "122052",
-        guards_required: 0,
-        supervisors_required: 0,
-        guards_not_sure: true,
-        shift_type: "24x7 (3 Shifts × 8 Hours)",
-        start_date: "2026-12-25",
-        contract_months: 12,
-        priority: "high",
+        guardsRequired: 0,
+        supervisorsRequired: 0,
+        guardsNotSure: true,
+        shiftRequirements: "24x7 (3 Shifts × 8 Hours)",
+        expectedStartDate: "2026-12-25",
+        expectedDurationMonths: 12,
       }),
     });
 
-    expect(res.status).toBe(201);
-    const body = await res.json();
-    expect(body.request_code).toMatch(/^DR-/);
+    expect(srRes.status).toBe(201);
+    const body = await srRes.json();
+    expect(body.request_code).toMatch(/^SR-/);
     expect(body.lead_code).toMatch(/^LD-/);
-    expect(body.customer_status).toBe("submitted");
-    // Verify deployment_requests insert, leads insert, and lead_id link were executed
-    expect(mockRun.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(body.customer_status).toBe("request_submitted");
+    expect(mockRun.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("synchronizes all 12 customer-facing stages from backend workflow states", () => {
-    expect(CLIENT_SERVICE_REQUEST_STAGES).toHaveLength(12);
+  it("synchronizes all 15 customer-facing stages from backend workflow states", () => {
+    expect(CLIENT_SERVICE_REQUEST_STAGES).toHaveLength(15);
     expect(deriveSynchronizedCustomerStatus({ approval_status: "cancelled" })).toBe("cancelled");
-    expect(deriveSynchronizedCustomerStatus({ approval_status: "pending" })).toBe("submitted");
-    expect(deriveSynchronizedCustomerStatus({ lead_status: "assigned" })).toBe("under_review");
+    expect(deriveSynchronizedCustomerStatus({ approval_status: "pending" })).toBe("request_submitted");
+    expect(deriveSynchronizedCustomerStatus({ approval_status: "under_review" })).toBe("under_review");
+    expect(deriveSynchronizedCustomerStatus({ lead_status: "assigned" })).toBe("sales_executive_assigned");
     expect(deriveSynchronizedCustomerStatus({ lead_status: "contacted" })).toBe("requirement_discussion");
+    expect(deriveSynchronizedCustomerStatus({ lead_status: "qualified" })).toBe("requirement_confirmed");
+    expect(deriveSynchronizedCustomerStatus({ deployment_request_id: "dr_1" })).toBe("deployment_request_created");
     expect(deriveSynchronizedCustomerStatus({ survey_status: "scheduled" })).toBe("site_survey_scheduled");
     expect(deriveSynchronizedCustomerStatus({ survey_status: "completed" })).toBe("site_survey_completed");
     expect(deriveSynchronizedCustomerStatus({ quote_status: "sent" })).toBe("quotation_received");
     expect(deriveSynchronizedCustomerStatus({ quote_status: "accepted" })).toBe("quotation_accepted");
     expect(deriveSynchronizedCustomerStatus({ contract_status: "draft" })).toBe("contract_preparation");
     expect(deriveSynchronizedCustomerStatus({ contract_status: "pending_signature" })).toBe("contract_signing");
-    expect(deriveSynchronizedCustomerStatus({ contract_status: "active" })).toBe("service_confirmed");
+    expect(deriveSynchronizedCustomerStatus({ contract_status: "active" })).toBe("contract_activated");
     expect(deriveSynchronizedCustomerStatus({ dr_status: "workforce_assigned" })).toBe("deployment_scheduled");
     expect(deriveSynchronizedCustomerStatus({ active_deployments_count: 1 })).toBe("service_started");
   });

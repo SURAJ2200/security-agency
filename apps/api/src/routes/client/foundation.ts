@@ -27,7 +27,7 @@ clientFoundationRoutes.get("/session", async (c) => {
       },
       memberships: [],
       sites: [],
-      permissions: ["client.requests.read", "client.requests.create", "client.services.request"],
+      permissions: ["client.requests.read"],
     });
   }
 

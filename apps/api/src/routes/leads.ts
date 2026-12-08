@@ -251,10 +251,12 @@ leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"),
         phone: string | null;
         organization: string | null;
         industry: string | null;
+        service_requirement: string | null;
         location: string | null;
         estimated_manpower: number | null;
         converted_request_id: string | null;
         deployment_request_id: string | null;
+        service_request_id: string | null;
         assigned_to: string | null;
         status: string;
       }
@@ -267,6 +269,11 @@ leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"),
   let reqId = lead.deployment_request_id || id("dr_");
   let requestCode = `DR-${id("").slice(0, 6).toUpperCase()}`;
   const startDate = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+  const linkedSr = lead.service_request_id
+    ? ((await db.prepare(`SELECT * FROM service_requests WHERE id = ?`).get(lead.service_request_id)) as
+        | Record<string, any>
+        | undefined)
+    : undefined;
 
   await db.transaction(async () => {
     if (lead.deployment_request_id) {
@@ -278,7 +285,7 @@ leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"),
         requestCode = existing.request_code;
         await db.prepare(
           `UPDATE deployment_requests
-           SET is_promoted = 1, status = 'under_review', customer_status = 'under_review',
+           SET is_promoted = 1, status = 'submitted', customer_status = 'deployment_request_created',
                assigned_to = COALESCE(assigned_to, ?), updated_at = ?
            WHERE id = ?`,
         ).run(lead.assigned_to || actor.id, nowIso(), reqId);
@@ -286,24 +293,36 @@ leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"),
     } else {
       await db.prepare(
         `INSERT INTO deployment_requests (
-           id, request_code, status, industry_type, organization_name, contact_name, contact_email, contact_phone,
-           location_address, city, state, pincode, guards_required, supervisors_required,
-           shift_duration_hours, shift_type, start_date, contract_months, created_by, assigned_to, created_at, updated_at
-         ) VALUES (?, ?, 'submitted', ?, ?, ?, ?, ?, ?, ?, 'Delhi NCR', '110001', ?, 1, 8, 'rotational', ?, 12, ?, ?, ?, ?)`,
+           id, request_code, client_id, status, customer_status, service_type, industry_type,
+           organization_name, contact_name, contact_email, contact_phone,
+           location_address, city, state, pincode, guards_required, supervisors_required, guards_not_sure,
+           shift_duration_hours, shift_type, start_date, contract_months, site_requirements,
+           lead_id, created_by, assigned_to, created_at, updated_at
+         ) VALUES (?, ?, ?, 'submitted', 'deployment_request_created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 8, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         reqId,
         requestCode,
-        lead.industry || "Corporate",
-        lead.organization || `${lead.name} Enterprise`,
-        lead.name,
-        lead.email,
-        lead.phone || "+91-9000000000",
-        lead.location || "To be surveyed",
-        lead.location || "New Delhi",
-        lead.estimated_manpower || 4,
-        startDate,
-        actor.id,
-        actor.id,
+        linkedSr?.client_id || null,
+        linkedSr?.service_type || lead.service_requirement || "Manned Guarding",
+        linkedSr?.industry_type || lead.industry || "Corporate",
+        linkedSr?.company_name || lead.organization || `${lead.name} Enterprise`,
+        linkedSr?.contact_name || lead.name,
+        linkedSr?.contact_email || lead.email,
+        linkedSr?.contact_phone || lead.phone || "+91-9000000000",
+        linkedSr?.service_location || lead.location || "To be surveyed",
+        linkedSr?.city || lead.location || "New Delhi",
+        linkedSr?.state || "Delhi NCR",
+        linkedSr?.pincode || "110001",
+        linkedSr?.guards_required ?? (lead.estimated_manpower || 4),
+        linkedSr?.supervisors_required ?? 1,
+        linkedSr?.guards_not_sure ? 1 : 0,
+        linkedSr?.shift_requirements || "rotational",
+        linkedSr?.expected_start_date || startDate,
+        linkedSr?.expected_duration_months || 12,
+        linkedSr?.description || null,
+        leadId,
+        linkedSr?.created_by || actor.id,
+        lead.assigned_to || actor.id,
         nowIso(),
         nowIso(),
       );
@@ -314,7 +333,7 @@ leadRoutes.post("/:id/convert", requireAuth, requirePermission("crm", "create"),
       leadId,
     );
     await db.prepare(
-      `UPDATE service_requests SET deployment_request_id = ?, customer_status = 'under_review', updated_at = ? WHERE lead_id = ? OR id = (SELECT service_request_id FROM leads WHERE id = ?)`,
+      `UPDATE service_requests SET deployment_request_id = ?, customer_status = 'deployment_request_created', updated_at = ? WHERE lead_id = ? OR id = (SELECT service_request_id FROM leads WHERE id = ?)`,
     ).run(reqId, nowIso(), leadId, leadId);
   })();
 

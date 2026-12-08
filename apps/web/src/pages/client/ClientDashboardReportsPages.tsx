@@ -1,6 +1,7 @@
+import { CLIENT_SERVICE_REQUEST_STAGES } from "@sentricore/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, AlertTriangle, BarChart3, Building2, Download, Printer, ShieldCheck, Users } from "lucide-react";
-import { useState } from "react";
+import { Activity, AlertTriangle, BarChart3, Building2, CheckCircle2, ClipboardList, Download, FileSignature, FileSpreadsheet, MapPin, Paperclip, Printer, ShieldCheck, Users, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PageHeader } from "@/components/admin/PageHeader";
@@ -8,6 +9,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useClientPortal } from "@/components/layout/ClientLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
@@ -33,6 +35,41 @@ function formatInr(val?: number | null) {
 
 export function ClientDashboardPage() {
   const { selectedClientId, selectedSiteId, canClient, session } = useClientPortal();
+  const qc = useQueryClient();
+  const [showRequestForm, setShowRequestForm] = useState(false);
+  const [submittedRef, setSubmittedRef] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [form, setForm] = useState({
+    companyName: "",
+    contactPerson: "",
+    phoneNumber: "",
+    emailAddress: "",
+    industryType: "Corporate & Commercial",
+    serviceType: "Manned Guarding",
+    serviceLocation: "",
+    city: "",
+    state: "",
+    pincode: "",
+    guardsRequired: "2",
+    supervisorsRequired: "0",
+    guardsNotSure: false,
+    shiftRequirements: "24x7 (3 Shifts × 8 Hours)",
+    expectedStartDate: new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10),
+    expectedDurationMonths: "12",
+    additionalRequirements: "",
+    supportingAttachments: [] as Array<{ name: string; url: string }>,
+  });
+
+  useEffect(() => {
+    if (!session) return;
+    setForm((f) => ({
+      ...f,
+      companyName: f.companyName || session.client?.display_name || session.client?.name || "",
+      contactPerson: f.contactPerson || session.userProfile?.fullName || "",
+      phoneNumber: f.phoneNumber || session.userProfile?.phone || "",
+      emailAddress: f.emailAddress || session.userProfile?.email || "",
+    }));
+  }, [session]);
 
   const { data, isLoading } = useQuery({
     queryKey: ["client", "dashboard", selectedClientId, selectedSiteId],
@@ -43,12 +80,91 @@ export function ClientDashboardPage() {
     enabled: Boolean(session),
   });
 
+  const handleAttachmentUpload = async (file: File | null) => {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const signed = await api<{ uploadUrl: string; publicUrl: string }>("/uploads/signed-url", {
+        method: "POST",
+        body: JSON.stringify({ fileName: file.name, contentType: file.type || "application/octet-stream", folder: "service-requests" }),
+      });
+      await fetch(signed.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+      setForm((f) => ({
+        ...f,
+        supportingAttachments: [...f.supportingAttachments, { name: file.name, url: signed.publicUrl }],
+      }));
+      toast.success(`Attached ${file.name}`);
+    } catch (e: any) {
+      toast.error(e?.message || "Attachment upload failed");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const submitSecurityRequest = useMutation({
+    mutationFn: () =>
+      api<{ id: string; request_code: string; lead_code?: string }>(
+        `/client/service-requests${buildParams(selectedClientId)}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            companyName: form.companyName.trim(),
+            contactPerson: form.contactPerson.trim(),
+            phoneNumber: form.phoneNumber.trim(),
+            emailAddress: form.emailAddress.trim(),
+            industryType: form.industryType,
+            serviceType: form.serviceType,
+            serviceLocation: form.serviceLocation.trim(),
+            city: form.city.trim(),
+            state: form.state.trim(),
+            pincode: form.pincode.trim(),
+            guardsRequired: form.guardsNotSure ? 0 : Math.max(0, Number(form.guardsRequired) || 0),
+            supervisorsRequired: form.guardsNotSure ? 0 : Math.max(0, Number(form.supervisorsRequired) || 0),
+            guardsNotSure: form.guardsNotSure,
+            shiftRequirements: form.shiftRequirements,
+            expectedStartDate: form.expectedStartDate,
+            expectedDurationMonths: Math.max(1, Number(form.expectedDurationMonths) || 12),
+            additionalRequirements: form.additionalRequirements.trim(),
+            supportingAttachments: form.supportingAttachments,
+          }),
+        },
+      ),
+    onSuccess: (res) => {
+      setSubmittedRef(res.request_code);
+      setShowRequestForm(false);
+      toast.success(`Security request ${res.request_code} submitted`);
+      setForm((f) => ({
+        ...f,
+        serviceLocation: "",
+        city: "",
+        state: "",
+        pincode: "",
+        additionalRequirements: "",
+        supportingAttachments: [],
+      }));
+      qc.invalidateQueries({ queryKey: ["client", "dashboard"] });
+      qc.invalidateQueries({ queryKey: ["client", "deployment-requests"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   if (isLoading) return <Skeleton className="h-72 w-full" />;
   const m = data?.metrics || {};
   const trend = data?.attendanceTrend || [];
   const incidents = data?.recentIncidents || [];
   const isProspect = Boolean(session?.isProspect || data?.isProspect);
   const recentRequests = data?.recentServiceRequests || [];
+  const stageLabelMap = Object.fromEntries(CLIENT_SERVICE_REQUEST_STAGES.map((s) => [s.key, s.label]));
+  const formValid =
+    form.companyName.trim().length >= 2 &&
+    form.contactPerson.trim().length >= 2 &&
+    form.phoneNumber.trim().length >= 7 &&
+    form.emailAddress.includes("@") &&
+    form.serviceLocation.trim().length >= 4 &&
+    form.city.trim().length >= 2 &&
+    form.state.trim().length >= 2 &&
+    form.pincode.trim().length >= 4 &&
+    Boolean(form.expectedStartDate);
 
   return (
     <div className="space-y-6">
@@ -56,77 +172,313 @@ export function ClientDashboardPage() {
         title={`Welcome, ${session?.client?.display_name || session?.client?.name || session?.userProfile?.fullName || "Client Portal"}`}
         description={
           isProspect
-            ? "Submit security service requirements, track consultation & site survey progress, and review proposals."
+            ? "Submit security requirements, track consultation & site survey progress, and review proposals."
             : "Real-time security coverage, attendance compliance, active incidents, and commercial overview."
         }
         actions={
-          <div className="flex flex-wrap gap-2">
-            {canClient("client.services.request") && (
-              <Link to="/app/client/service-requests?new=1">
-                <Button size="sm">+ Request Security Services</Button>
-              </Link>
-            )}
-            {!isProspect && (
+          !isProspect ? (
+            <div className="flex flex-wrap gap-2">
               <Link to="/app/client/dashboard/live">
                 <Button size="sm" variant="outline">
                   <Activity className="h-4 w-4" />
                   Live Operations
                 </Button>
               </Link>
-            )}
-            {canClient("client.incidents.create") && (
-              <Link to="/app/client/incidents">
-                <Button size="sm" variant="danger">
-                  <AlertTriangle className="h-4 w-4" />
-                  Report Incident
-                </Button>
-              </Link>
-            )}
-          </div>
+              {canClient("client.incidents.create") && (
+                <Link to="/app/client/incidents">
+                  <Button size="sm" variant="danger">
+                    <AlertTriangle className="h-4 w-4" />
+                    Report Incident
+                  </Button>
+                </Link>
+              )}
+            </div>
+          ) : undefined
         }
       />
 
-      {isProspect && (
-        <Card className="border-royal/25 bg-gradient-to-r from-navy to-slate-900 text-white">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
-              <p className="text-xs font-semibold uppercase tracking-wider text-gold">Prospect Account</p>
-              <h2 className="font-display text-lg font-bold">Ready to deploy trained security personnel at your site?</h2>
-              <p className="text-xs text-slate-300">
-                Submit your security service requirements. Our sales & operations team will review, schedule a site survey, and share a formal quotation.
-              </p>
+      <Card className="border-royal/25 bg-gradient-to-r from-navy to-slate-900 text-white">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-wider text-gold">
+              {isProspect ? "Welcome to SentriCore" : "Expand Security Coverage"}
+            </p>
+            <h2 className="font-display text-lg font-bold">
+              {isProspect
+                ? "Ready to deploy trained security personnel at your site?"
+                : "Need security personnel for a new site or additional deployment?"}
+            </h2>
+            <p className="text-xs text-slate-300">
+              Submit your security requirement. Our sales &amp; operations team will review, schedule a site survey, and share a formal quotation.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            onClick={() => {
+              setSubmittedRef(null);
+              setShowRequestForm((v) => !v);
+            }}
+            className="shrink-0 bg-gold text-navy hover:bg-gold/90"
+          >
+            + Request Security Services
+          </Button>
+        </div>
+      </Card>
+
+      {submittedRef && (
+        <Card className="border-emerald-200 bg-emerald-50">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+              <div>
+                <p className="text-sm font-semibold text-emerald-950">
+                  Security Request Submitted — Reference <span className="font-mono">{submittedRef}</span>
+                </p>
+                <p className="text-xs text-emerald-800">
+                  Our Sales team has received your requirement and will review it shortly. Track real-time progress in Deployment Requests.
+                </p>
+              </div>
             </div>
-            <Link to="/app/client/deployment-requests?new=1" className="shrink-0">
-              <Button size="sm" className="bg-gold text-navy hover:bg-gold/90">
-                Request Security Services
+            <Link to="/app/client/deployment-requests">
+              <Button size="sm" variant="outline">
+                Track Request
               </Button>
             </Link>
           </div>
-          {recentRequests.length > 0 && (
-            <div className="mt-4 border-t border-white/10 pt-3">
-              <p className="mb-2 text-xs font-semibold text-slate-300">Recent Service Requests</p>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {recentRequests.slice(0, 3).map((sr: any) => (
-                  <Link
-                    key={sr.id}
-                    to="/app/client/service-requests"
-                    className="rounded-lg border border-white/15 bg-white/5 p-2.5 text-xs transition hover:bg-white/10"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-semibold text-gold">{sr.request_code}</span>
-                      <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] capitalize">
-                        {String(sr.customer_status || sr.approval_status || "submitted").replace(/_/g, " ")}
-                      </span>
-                    </div>
-                    <p className="mt-1 truncate font-medium text-white">{sr.service_type || sr.request_type}</p>
-                    <p className="truncate text-[11px] text-slate-300">{sr.city || sr.service_location || "Location pending"}</p>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
         </Card>
       )}
+
+      {showRequestForm && (
+        <Card className="space-y-4 border-royal/30 bg-royal/5">
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle>Request Security Services</CardTitle>
+              <p className="text-xs text-slate">No existing contract or active site is required.</p>
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => setShowRequestForm(false)}>
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Company Name *</label>
+              <Input required placeholder="Company Name" value={form.companyName} onChange={(e) => setForm({ ...form, companyName: e.target.value })} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Contact Person *</label>
+              <Input required placeholder="Full Name" value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Phone Number *</label>
+              <Input required placeholder="+91 98XXXXXXXX" value={form.phoneNumber} onChange={(e) => setForm({ ...form, phoneNumber: e.target.value })} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Email Address *</label>
+              <Input required type="email" placeholder="name@company.com" value={form.emailAddress} onChange={(e) => setForm({ ...form, emailAddress: e.target.value })} />
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Industry Type *</label>
+              <select className="h-10 w-full rounded-md border border-navy/15 bg-white px-3 text-sm" value={form.industryType} onChange={(e) => setForm({ ...form, industryType: e.target.value })}>
+                <option value="Corporate & Commercial">Corporate &amp; Commercial</option>
+                <option value="Manufacturing & Industrial">Manufacturing &amp; Industrial</option>
+                <option value="Logistics & Warehousing">Logistics &amp; Warehousing</option>
+                <option value="Healthcare & Hospitals">Healthcare &amp; Hospitals</option>
+                <option value="Residential & Townships">Residential &amp; Townships</option>
+                <option value="Retail & Hospitality">Retail &amp; Hospitality</option>
+                <option value="Banking & Financial Services">Banking &amp; Financial Services</option>
+                <option value="Education & Campuses">Education &amp; Campuses</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Service Type *</label>
+              <select className="h-10 w-full rounded-md border border-navy/15 bg-white px-3 text-sm" value={form.serviceType} onChange={(e) => setForm({ ...form, serviceType: e.target.value })}>
+                <option value="Manned Guarding">Manned Guarding</option>
+                <option value="Armed Security">Armed Security</option>
+                <option value="Corporate & Executive Protection">Corporate &amp; Executive Protection</option>
+                <option value="Industrial & Warehouse Security">Industrial &amp; Warehouse Security</option>
+                <option value="Residential & Gated Community Security">Residential &amp; Gated Community Security</option>
+                <option value="Event Security Management">Event Security Management</option>
+                <option value="Electronic Surveillance & Access Control">Electronic Surveillance &amp; Access Control</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-4">
+            <div className="md:col-span-4">
+              <label className="mb-1 block text-xs font-semibold text-navy">Complete Service Address *</label>
+              <Input required placeholder="Street address, building / plot number, landmark" value={form.serviceLocation} onChange={(e) => setForm({ ...form, serviceLocation: e.target.value })} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">City *</label>
+              <Input required placeholder="City" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">State *</label>
+              <Input required placeholder="State" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">PIN Code *</label>
+              <Input required placeholder="PIN Code" value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value })} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-navy">Shift Requirements *</label>
+              <select className="h-10 w-full rounded-md border border-navy/15 bg-white px-3 text-sm" value={form.shiftRequirements} onChange={(e) => setForm({ ...form, shiftRequirements: e.target.value })}>
+                <option value="24x7 (3 Shifts × 8 Hours)">24x7 (3 Shifts × 8 Hours)</option>
+                <option value="24x7 (2 Shifts × 12 Hours)">24x7 (2 Shifts × 12 Hours)</option>
+                <option value="Day Shift Only">Day Shift Only</option>
+                <option value="Night Shift Only">Night Shift Only</option>
+                <option value="Custom Schedule">Custom Schedule</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-lg border border-navy/10 bg-white p-3">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-navy">
+              <input type="checkbox" checked={form.guardsNotSure} onChange={(e) => setForm({ ...form, guardsNotSure: e.target.checked })} />
+              Not Sure — Need Consultation
+            </label>
+            <div className="grid gap-3 md:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-navy">Required Security Guards</label>
+                <Input type="number" min={0} disabled={form.guardsNotSure} value={form.guardsNotSure ? "0" : form.guardsRequired} onChange={(e) => setForm({ ...form, guardsRequired: e.target.value })} />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-navy">Required Supervisors</label>
+                <Input type="number" min={0} disabled={form.guardsNotSure} value={form.guardsNotSure ? "0" : form.supervisorsRequired} onChange={(e) => setForm({ ...form, supervisorsRequired: e.target.value })} />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-navy">Expected Start Date *</label>
+                <Input required type="date" value={form.expectedStartDate} onChange={(e) => setForm({ ...form, expectedStartDate: e.target.value })} />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-navy">Expected Service Duration (Months)</label>
+                <Input type="number" min={1} max={120} value={form.expectedDurationMonths} onChange={(e) => setForm({ ...form, expectedDurationMonths: e.target.value })} />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-navy">Additional Requirements</label>
+            <textarea
+              rows={3}
+              className="w-full rounded-md border border-navy/15 bg-white p-2.5 text-sm focus:border-royal focus:outline-none"
+              placeholder="Gate count, patrol coverage, CCTV integration, or compliance notes..."
+              value={form.additionalRequirements}
+              onChange={(e) => setForm({ ...form, additionalRequirements: e.target.value })}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-navy/15 bg-white px-3 py-2 text-xs font-medium text-navy hover:bg-slate-50">
+              <Paperclip className="h-3.5 w-3.5" />
+              {uploading ? "Uploading document..." : "Supporting Documents (Optional)"}
+              <input type="file" className="hidden" disabled={uploading} onChange={(e) => handleAttachmentUpload(e.target.files?.[0] || null)} />
+            </label>
+            {form.supportingAttachments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {form.supportingAttachments.map((att, idx) => (
+                  <span key={`${att.url}-${idx}`} className="inline-flex items-center gap-1 rounded border border-navy/10 bg-white px-2 py-1 text-xs text-navy">
+                    {att.name}
+                    <button type="button" onClick={() => setForm((f) => ({ ...f, supportingAttachments: f.supportingAttachments.filter((_, i) => i !== idx) }))}>
+                      <X className="h-3 w-3 text-slate" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="outline" onClick={() => setShowRequestForm(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" disabled={!formValid || submitSecurityRequest.isPending || uploading} onClick={() => submitSecurityRequest.mutate()}>
+              {submitSecurityRequest.isPending ? "Submitting..." : "Submit Request"}
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {isProspect ? (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Card>
+              <p className="text-xs text-slate">Submitted Requests</p>
+              <p className="mt-1 flex items-center gap-2 text-2xl font-bold text-navy">
+                <ClipboardList className="h-5 w-5 text-royal" />
+                {m.submittedRequests ?? recentRequests.length}
+              </p>
+            </Card>
+            <Card>
+              <p className="text-xs text-slate">Scheduled Surveys</p>
+              <p className="mt-1 flex items-center gap-2 text-2xl font-bold text-navy">
+                <MapPin className="h-5 w-5 text-royal" />
+                {m.scheduledSurveys ?? 0}
+              </p>
+            </Card>
+            <Card>
+              <p className="text-xs text-slate">Received Quotations</p>
+              <p className="mt-1 flex items-center gap-2 text-2xl font-bold text-navy">
+                <FileSpreadsheet className="h-5 w-5 text-royal" />
+                {m.receivedQuotations ?? 0}
+              </p>
+            </Card>
+            <Card>
+              <p className="text-xs text-slate">Pending Contracts</p>
+              <p className="mt-1 flex items-center gap-2 text-2xl font-bold text-navy">
+                <FileSignature className="h-5 w-5 text-royal" />
+                {m.pendingContracts ?? 0}
+              </p>
+            </Card>
+          </div>
+
+          <Card className="space-y-3">
+            <div className="flex items-center justify-between">
+              <CardTitle>Recent Requests</CardTitle>
+              <Link to="/app/client/deployment-requests" className="text-xs font-medium text-royal hover:underline">
+                View All in Deployment Requests
+              </Link>
+            </div>
+            {recentRequests.length > 0 ? (
+              <div className="divide-y divide-navy/10 text-sm">
+                {recentRequests.map((sr: any) => {
+                  const statusKey = sr.customer_status || "request_submitted";
+                  const statusLabel = stageLabelMap[statusKey] || String(statusKey).replace(/_/g, " ");
+                  return (
+                    <div key={sr.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                      <div>
+                        <span className="font-mono text-xs font-semibold text-navy">{sr.request_code}</span>
+                        <span className="ml-2 font-medium text-navy">{sr.service_type || "Security Services"}</span>
+                        <p className="text-xs text-slate">
+                          {[sr.city, sr.state].filter(Boolean).join(", ") || "Location pending"} ·{" "}
+                          {sr.guards_not_sure ? "Need Consultation" : `${sr.guards_required ?? 0} Guards`}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={statusKey} label={statusLabel} />
+                        <Link to="/app/client/deployment-requests">
+                          <Button size="sm" variant="outline">
+                            Track
+                          </Button>
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="py-6 text-center text-sm text-slate">
+                No security requests submitted yet. Use &ldquo;+ Request Security Services&rdquo; above to submit your requirements.
+              </p>
+            )}
+          </Card>
+        </>
+      ) : (
+        <>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
@@ -217,6 +569,8 @@ export function ClientDashboardPage() {
           </div>
         </Card>
       </div>
+        </>
+      )}
     </div>
   );
 }

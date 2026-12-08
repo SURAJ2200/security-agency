@@ -180,35 +180,113 @@ clientCommercialRoutes.get("/sites/:siteId", requireClientPerm("client.sites.rea
 clientCommercialRoutes.get("/deployment-requests", requireClientPerm("client.requests.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
-  const scopeClause = ctx.clientId ? "dr.client_id = ?" : "dr.created_by = ?";
-  const scopeParam = ctx.clientId || actor.id;
 
-  const rows = (await db
+  // 1. Original customer security requests (shown immediately upon submission, linked to DR once qualified)
+  const srScopeClause = ctx.clientId ? "(sr.client_id = ? OR sr.user_id = ? OR sr.created_by = ?)" : "(sr.user_id = ? OR sr.created_by = ?)";
+  const srParams = ctx.clientId ? [ctx.clientId, actor.id, actor.id] : [actor.id, actor.id];
+
+  const srRows = (await db
     .prepare(
-      `SELECT dr.*,
-              l.status as lead_status,
-              (SELECT ss.status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_status,
-              (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
-              (SELECT q.status FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved' ORDER BY q.version_number DESC, q.created_at DESC LIMIT 1) as quote_status,
-              (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = dr.id ORDER BY ct.created_at DESC LIMIT 1) as contract_status,
-              (SELECT COUNT(*) FROM deployments d WHERE d.deployment_request_id = dr.id AND d.status = 'active') as active_deployments_count,
-              (SELECT COUNT(*) FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved') as quotation_count
-       FROM deployment_requests dr
-       LEFT JOIN leads l ON l.id = dr.lead_id
-       WHERE ${scopeClause}
-       ORDER BY dr.created_at DESC`,
+      `SELECT sr.id, sr.request_code, sr.service_type, sr.industry_type, sr.company_name,
+              sr.service_location, sr.city, sr.state, sr.pincode,
+              sr.guards_required, sr.supervisors_required, sr.guards_not_sure,
+              sr.expected_start_date, sr.expected_duration_months, sr.approval_status,
+              sr.customer_status as stored_customer_status, sr.deployment_request_id,
+              sr.supporting_attachments, sr.created_at, sr.updated_at,
+              l.status as lead_status, l.assigned_to as lead_assigned_to,
+              dr.status as dr_status, dr.request_code as dr_request_code,
+              dr.guards_required as dr_guards_required, dr.supervisors_required as dr_supervisors_required,
+              dr.start_date as dr_start_date,
+              (SELECT ss.status FROM site_surveys ss WHERE ss.deployment_request_id = sr.deployment_request_id ORDER BY ss.created_at DESC LIMIT 1) as survey_status,
+              (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = sr.deployment_request_id ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
+              (SELECT q.status FROM quotations q WHERE q.deployment_request_id = sr.deployment_request_id AND q.status != 'draft' AND q.approval_status = 'approved' ORDER BY q.version_number DESC, q.created_at DESC LIMIT 1) as quote_status,
+              (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = sr.deployment_request_id ORDER BY ct.created_at DESC LIMIT 1) as contract_status,
+              (SELECT COUNT(*) FROM deployments d WHERE d.deployment_request_id = sr.deployment_request_id AND d.status = 'active') as active_deployments_count,
+              (SELECT COUNT(*) FROM quotations q WHERE q.deployment_request_id = sr.deployment_request_id AND q.status != 'draft' AND q.approval_status = 'approved') as quotation_count
+       FROM service_requests sr
+       LEFT JOIN leads l ON l.id = sr.lead_id
+       LEFT JOIN deployment_requests dr ON dr.id = sr.deployment_request_id
+       WHERE ${srScopeClause}
+         AND sr.approval_status != 'cancelled'
+       ORDER BY sr.updated_at DESC, sr.created_at DESC`,
     )
-    .all(scopeParam)) as Array<Record<string, any>>;
+    .all(...srParams)) as Array<Record<string, any>>;
 
-  const requests = rows.map((r) => ({
-    ...r,
-    supporting_attachments: JSON.parse(String(r.supporting_attachments || "[]")),
-    additional_services: JSON.parse(String(r.additional_services || "[]")),
+  const linkedDrIds = new Set(srRows.map((r) => r.deployment_request_id).filter(Boolean));
+
+  // 2. Direct internal deployment requests for active clients (created by staff without a prior SR)
+  let drRows: Array<Record<string, any>> = [];
+  if (ctx.clientId) {
+    drRows = (await db
+      .prepare(
+        `SELECT dr.*,
+                l.status as lead_status, l.assigned_to as lead_assigned_to,
+                (SELECT ss.status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_status,
+                (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
+                (SELECT q.status FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved' ORDER BY q.version_number DESC, q.created_at DESC LIMIT 1) as quote_status,
+                (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = dr.id ORDER BY ct.created_at DESC LIMIT 1) as contract_status,
+                (SELECT COUNT(*) FROM deployments d WHERE d.deployment_request_id = dr.id AND d.status = 'active') as active_deployments_count,
+                (SELECT COUNT(*) FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved') as quotation_count
+         FROM deployment_requests dr
+         LEFT JOIN leads l ON l.id = dr.lead_id
+         WHERE dr.client_id = ?
+         ORDER BY dr.updated_at DESC, dr.created_at DESC`,
+      )
+      .all(ctx.clientId)) as Array<Record<string, any>>;
+  }
+
+  const mappedSr = srRows.map((r) => ({
+    id: r.id,
+    request_code: r.request_code,
+    deployment_request_id: r.deployment_request_id || null,
+    dr_request_code: r.dr_request_code || null,
+    service_type: r.service_type || "Security Services",
+    location_address: r.service_location || "",
+    city: r.city || "—",
+    state: r.state || "",
+    guards_required: r.dr_guards_required ?? r.guards_required ?? 0,
+    supervisors_required: r.dr_supervisors_required ?? r.supervisors_required ?? 0,
+    guards_not_sure: Boolean(r.guards_not_sure),
+    start_date: r.dr_start_date || r.expected_start_date || "TBD",
+    quotation_count: Number(r.quotation_count || 0),
+    quote_status: r.quote_status || null,
+    updated_at: r.updated_at || r.created_at,
+    created_at: r.created_at,
     customer_status: deriveSynchronizedCustomerStatus({
       ...r,
-      dr_status: r.status,
+      customer_status: r.stored_customer_status,
     }),
   }));
+
+  const mappedDr = drRows
+    .filter((r) => !linkedDrIds.has(r.id))
+    .map((r) => ({
+      id: r.id,
+      request_code: r.request_code,
+      deployment_request_id: r.id,
+      dr_request_code: r.request_code,
+      service_type: r.service_type || r.industry_type || "Deployment Request",
+      location_address: r.location_address || "",
+      city: r.city || "—",
+      state: r.state || "",
+      guards_required: r.guards_required ?? 0,
+      supervisors_required: r.supervisors_required ?? 0,
+      guards_not_sure: Boolean(r.guards_not_sure),
+      start_date: r.start_date || "TBD",
+      quotation_count: Number(r.quotation_count || 0),
+      quote_status: r.quote_status || null,
+      updated_at: r.updated_at || r.created_at,
+      created_at: r.created_at,
+      customer_status: deriveSynchronizedCustomerStatus({
+        ...r,
+        dr_id: r.id,
+        dr_status: r.status,
+      }),
+    }));
+
+  const requests = [...mappedSr, ...mappedDr].sort((a, b) =>
+    String(b.updated_at || "").localeCompare(String(a.updated_at || "")),
+  );
 
   return c.json({ requests });
 });
@@ -244,6 +322,15 @@ const createDeploymentReqSchema = z.object({
 clientCommercialRoutes.post("/deployment-requests", requireClientPerm("client.requests.create"), async (c) => {
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
+  if (["client_org_admin", "client_site_manager"].includes(actor.role)) {
+    return c.json(
+      {
+        error:
+          "Internal deployment requests can only be created by authorized SentriCore staff after lead qualification. Use Request Security Services on the Dashboard.",
+      },
+      403,
+    );
+  }
   const parsed = createDeploymentReqSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
@@ -413,71 +500,102 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
   const ctx = c.get("clientCtx");
   const actor = c.get("user");
   const reqId = c.req.param("id");
-  const scopeClause = ctx.clientId ? "dr.client_id = ?" : "dr.created_by = ?";
-  const scopeParam = ctx.clientId || actor.id;
 
-  const request = (await db
+  const srScopeClause = ctx.clientId ? "(sr.client_id = ? OR sr.user_id = ? OR sr.created_by = ?)" : "(sr.user_id = ? OR sr.created_by = ?)";
+  const srParams = ctx.clientId ? [reqId, ctx.clientId, actor.id, actor.id] : [reqId, actor.id, actor.id];
+  const sr = (await db
     .prepare(
-      `SELECT dr.*,
-              l.status as lead_status
-       FROM deployment_requests dr
-       LEFT JOIN leads l ON l.id = dr.lead_id
-       WHERE dr.id = ? AND ${scopeClause}`,
+      `SELECT sr.*, l.status as lead_status, l.assigned_to as lead_assigned_to
+       FROM service_requests sr
+       LEFT JOIN leads l ON l.id = sr.lead_id
+       WHERE sr.id = ? AND ${srScopeClause}`,
     )
-    .get(reqId, scopeParam)) as Record<string, any> | undefined;
-  if (!request) return c.json({ error: "Deployment request not found" }, 404);
+    .get(...srParams)) as Record<string, any> | undefined;
 
-  const surveys = (await db
-    .prepare(
-      `SELECT id, survey_code, status, review_status, scheduled_at, completed_at, recommended_guards, recommended_supervisors, recommendations
-       FROM site_surveys
-       WHERE deployment_request_id = ?
-       ORDER BY created_at DESC`,
-    )
-    .all(reqId)) as Array<Record<string, any>>;
+  const drIdToLoad = sr?.deployment_request_id || (!sr ? reqId : null);
+  const drScopeClause = ctx.clientId ? "dr.client_id = ?" : "dr.created_by = ?";
+  const drScopeParam = ctx.clientId || actor.id;
+  const dr = drIdToLoad
+    ? ((await db
+        .prepare(
+          sr
+            ? `SELECT dr.*, l.status as lead_status, l.assigned_to as lead_assigned_to FROM deployment_requests dr LEFT JOIN leads l ON l.id = dr.lead_id WHERE dr.id = ?`
+            : `SELECT dr.*, l.status as lead_status, l.assigned_to as lead_assigned_to FROM deployment_requests dr LEFT JOIN leads l ON l.id = dr.lead_id WHERE dr.id = ? AND ${drScopeClause}`,
+        )
+        .get(...(sr ? [drIdToLoad] : [drIdToLoad, drScopeParam]))) as Record<string, any> | undefined)
+    : undefined;
 
-  const quotations = (await db
-    .prepare(
-      `SELECT id, quote_code, version_number, service_title, monthly_total, contract_total, amount, currency, valid_until, status, created_at
-       FROM quotations
-       WHERE deployment_request_id = ? AND status != 'draft' AND approval_status = 'approved'
-       ORDER BY version_number DESC, created_at DESC`,
-    )
-    .all(reqId)) as Array<Record<string, any>>;
+  if (!sr && !dr) return c.json({ error: "Deployment request not found" }, 404);
 
-  const contracts = (await db
-    .prepare(
-      `SELECT id, contract_code, title, status, start_date, end_date, created_at
-       FROM contracts
-       WHERE deployment_request_id = ?
-       ORDER BY created_at DESC`,
-    )
-    .all(reqId)) as Array<Record<string, any>>;
+  const effectiveDrId = dr?.id || sr?.deployment_request_id || null;
 
-  const deployments = (await db
-    .prepare(
-      `SELECT d.id, d.deployment_code, d.status, d.start_date, cs.name as site_name
-       FROM deployments d
-       LEFT JOIN client_sites cs ON cs.id = d.site_id
-       WHERE d.deployment_request_id = ?
-       ORDER BY d.created_at DESC`,
-    )
-    .all(reqId)) as Array<Record<string, any>>;
+  const surveys = effectiveDrId
+    ? ((await db
+        .prepare(
+          `SELECT id, survey_code, status, review_status, scheduled_at, completed_at, recommended_guards, recommended_supervisors, recommendations
+           FROM site_surveys
+           WHERE deployment_request_id = ?
+           ORDER BY created_at DESC`,
+        )
+        .all(effectiveDrId)) as Array<Record<string, any>>)
+    : [];
 
-  const history = (await db
-    .prepare(
-      `SELECT id, action, created_at
-       FROM audit_logs
-       WHERE entity_type = 'deployment_request' AND entity_id = ?
-       ORDER BY created_at DESC
-       LIMIT 20`,
-    )
-    .all(reqId)) as Array<Record<string, any>>;
+  const quotations = effectiveDrId
+    ? ((await db
+        .prepare(
+          `SELECT id, quote_code, version_number, service_title, monthly_total, contract_total, amount, currency, valid_until, status, created_at
+           FROM quotations
+           WHERE deployment_request_id = ? AND status != 'draft' AND approval_status = 'approved'
+           ORDER BY version_number DESC, created_at DESC`,
+        )
+        .all(effectiveDrId)) as Array<Record<string, any>>)
+    : [];
+
+  const contracts = effectiveDrId
+    ? ((await db
+        .prepare(
+          `SELECT id, contract_code, title, status, start_date, end_date, created_at
+           FROM contracts
+           WHERE deployment_request_id = ?
+           ORDER BY created_at DESC`,
+        )
+        .all(effectiveDrId)) as Array<Record<string, any>>)
+    : [];
+
+  const deployments = effectiveDrId
+    ? ((await db
+        .prepare(
+          `SELECT d.id, d.deployment_code, d.status, d.start_date, cs.name as site_name
+           FROM deployments d
+           LEFT JOIN client_sites cs ON cs.id = d.site_id
+           WHERE d.deployment_request_id = ?
+           ORDER BY d.created_at DESC`,
+        )
+        .all(effectiveDrId)) as Array<Record<string, any>>)
+    : [];
+
+  const auditIds = [sr?.id, effectiveDrId].filter(Boolean) as string[];
+  const history = auditIds.length
+    ? ((await db
+        .prepare(
+          `SELECT id, action, created_at
+           FROM audit_logs
+           WHERE entity_id IN (${auditIds.map(() => "?").join(", ")})
+           ORDER BY created_at DESC
+           LIMIT 20`,
+        )
+        .all(...auditIds)) as Array<Record<string, any>>)
+    : [];
 
   const activeDeploymentsCount = deployments.filter((d) => d.status === "active").length;
   const customerStatus = deriveSynchronizedCustomerStatus({
-    dr_status: request.status,
-    lead_status: request.lead_status,
+    approval_status: sr?.approval_status,
+    customer_status: sr?.customer_status,
+    deployment_request_id: effectiveDrId,
+    dr_id: dr?.id,
+    dr_status: dr?.status,
+    lead_status: sr?.lead_status || dr?.lead_status,
+    lead_assigned_to: sr?.lead_assigned_to || dr?.lead_assigned_to,
     survey_status: surveys[0]?.status,
     survey_review_status: surveys[0]?.review_status,
     quote_status: quotations[0]?.status,
@@ -485,11 +603,39 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
     active_deployments_count: activeDeploymentsCount,
   });
 
+  const confirmedGuards =
+    surveys[0]?.recommended_guards ?? dr?.guards_required ?? null;
+  const confirmedSupervisors =
+    surveys[0]?.recommended_supervisors ?? dr?.supervisors_required ?? null;
+
   return c.json({
     request: {
-      ...request,
-      supporting_attachments: JSON.parse(String(request.supporting_attachments || "[]")),
-      additional_services: JSON.parse(String(request.additional_services || "[]")),
+      id: sr?.id || dr?.id,
+      request_code: sr?.request_code || dr?.request_code,
+      dr_request_code: dr?.request_code || null,
+      service_type: sr?.service_type || dr?.service_type || dr?.industry_type || "Security Services",
+      industry_type: sr?.industry_type || dr?.industry_type || "",
+      organization_name: sr?.company_name || dr?.organization_name || "",
+      contact_name: sr?.contact_name || dr?.contact_name || "",
+      contact_phone: sr?.contact_phone || dr?.contact_phone || "",
+      contact_email: sr?.contact_email || dr?.contact_email || "",
+      location_address: sr?.service_location || dr?.location_address || "",
+      city: sr?.city || dr?.city || "",
+      state: sr?.state || dr?.state || "",
+      pincode: sr?.pincode || dr?.pincode || "",
+      guards_required: sr?.guards_required ?? dr?.guards_required ?? 0,
+      supervisors_required: sr?.supervisors_required ?? dr?.supervisors_required ?? 0,
+      guards_not_sure: Boolean(sr?.guards_not_sure ?? dr?.guards_not_sure),
+      confirmed_guards: confirmedGuards,
+      confirmed_supervisors: confirmedSupervisors,
+      shift_type: sr?.shift_requirements || dr?.shift_type || "",
+      start_date: deployments[0]?.start_date || dr?.start_date || sr?.expected_start_date || "",
+      expected_start_date: sr?.expected_start_date || dr?.start_date || "",
+      contract_months: sr?.expected_duration_months || dr?.contract_months || 12,
+      site_requirements: sr?.description || dr?.site_requirements || "",
+      supporting_attachments: JSON.parse(String(sr?.supporting_attachments || dr?.supporting_attachments || "[]")),
+      created_at: sr?.created_at || dr?.created_at,
+      updated_at: dr?.updated_at || sr?.updated_at || sr?.created_at,
       customer_status: customerStatus,
     },
     surveys,
