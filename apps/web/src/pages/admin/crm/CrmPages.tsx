@@ -2560,7 +2560,7 @@ export function QuotationsPage() {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:p-6">
             <h3 className="font-display text-base font-bold text-slate-900">
               Record Customer Response — {respondingQuote.quote_code}
             </h3>
@@ -2597,7 +2597,7 @@ export function QuotationsPage() {
                   placeholder="Summary of customer feedback or approval confirmation…"
                 />
               </div>
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 <Button type="button" variant="outline" onClick={() => setRespondingQuote(null)}>Cancel</Button>
                 <Button type="submit" disabled={responseMutation.isPending}>Save Response</Button>
               </div>

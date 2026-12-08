@@ -234,7 +234,7 @@ export function SupervisorOperationsPage() {
 
       {activeTab === "patrols" && (
         <div className="space-y-4">
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Card className="p-4"><p className="text-xs text-slate">Expected Checkpoints</p><p className="mt-1 text-2xl font-bold">{patrolData?.summary?.expectedCheckpoints || 0}</p></Card>
             <Card className="p-4"><p className="text-xs text-slate">Completed Today</p><p className="mt-1 text-2xl font-bold text-emerald-700">{patrolData?.summary?.completedCheckpoints || 0}</p></Card>
             <Card className="p-4"><p className="text-xs text-slate">Missed Checkpoints</p><p className="mt-1 text-2xl font-bold text-red-600">{patrolData?.summary?.missedCheckpoints || 0}</p></Card>
@@ -459,7 +459,7 @@ export function SupervisorOperationsPage() {
             </select>
             <Input placeholder="Task title (e.g. Check Perimeter Fence Lighting)" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} />
             <Textarea placeholder="Instructions..." value={taskInstr} onChange={(e) => setTaskInstr(e.target.value)} />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <Input type="time" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} />
               <select value={taskPriority} onChange={(e) => setTaskPriority(e.target.value as any)} className="h-10 rounded border px-2 text-sm">
                 <option value="low">Priority: Low</option>
@@ -1013,14 +1013,14 @@ export function SupervisorDailyReportsPage() {
       <div className="grid gap-6 lg:grid-cols-12">
         <Card className="space-y-3 p-4 lg:col-span-6">
           <h2 className="text-sm font-bold"><FileSpreadsheet className="mr-1.5 inline h-4 w-4 text-royal" /> Prepare Daily Site Report</h2>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <select value={activeSite} onChange={(e) => setSiteId(e.target.value)} className="h-10 rounded border px-2 text-sm">
               {(session?.sites || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
             <Input type="date" value={reportDate} onChange={(e) => setReportDate(e.target.value)} />
           </div>
 
-          <div className="grid grid-cols-3 gap-2 rounded-lg bg-cloud p-3 text-xs dark:bg-slate-800">
+          <div className="grid grid-cols-2 gap-2 rounded-lg bg-cloud p-3 text-xs sm:grid-cols-3 dark:bg-slate-800">
             <span>Scheduled: <strong>{m.scheduledGuardsToday ?? 0}</strong></span>
             <span>On Duty: <strong>{m.onDutyGuards ?? 0}</strong></span>
             <span>Absent: <strong>{m.absentEmployees ?? 0}</strong></span>

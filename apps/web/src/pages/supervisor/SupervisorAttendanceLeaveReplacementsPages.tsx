@@ -564,7 +564,7 @@ export function SupervisorLeavePage() {
     <div className="space-y-5">
       <h1 className="font-display text-2xl font-bold">{lang === "hi" ? "छुट्टी अनुरोध समीक्षा" : "Leave Requests Review"}</h1>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Card className="p-4"><p className="text-xs text-slate">Pending</p><p className="mt-1 text-2xl font-bold text-amber-600">{pendingCount}</p></Card>
         <Card className="p-4"><p className="text-xs text-slate">Approved</p><p className="mt-1 text-2xl font-bold text-emerald-700">{approvedCount}</p></Card>
         <Card className="p-4"><p className="text-xs text-slate">Rejected</p><p className="mt-1 text-2xl font-bold text-red-600">{rejectedCount}</p></Card>

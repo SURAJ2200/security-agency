@@ -817,7 +817,7 @@ export function ContractsPage() {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:p-6">
             <div className="mb-4 flex items-start justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="font-display text-lg font-bold text-slate-900">
@@ -829,7 +829,7 @@ export function ContractsPage() {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <dl className="mb-4 grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+            <dl className="mb-4 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2">
               <div><dt className="text-slate-500">Approved Manpower</dt><dd className="font-semibold">{approvingContract.guards_count || 0}G / {approvingContract.supervisors_count || 0}S</dd></div>
               <div><dt className="text-slate-500">Duration</dt><dd className="font-semibold">{approvingContract.contract_months || 12} months</dd></div>
               <div><dt className="text-slate-500">Monthly Amount</dt><dd className="font-semibold text-royal">{formatINR(approvingContract.monthly_amount || approvingContract.amount)}</dd></div>
@@ -845,7 +845,7 @@ export function ContractsPage() {
                 onChange={(e) => setApprovalRemarks(e.target.value)}
                 placeholder="Enter approval remarks or reason for requesting changes…"
               />
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
                 <Button type="button" variant="outline" onClick={() => setApprovingContract(null)}>Cancel</Button>
                 <Button
                   type="button"
@@ -875,7 +875,7 @@ export function ContractsPage() {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:p-6">
             <div className="mb-4 flex items-start justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="font-display text-lg font-bold text-slate-900">
@@ -942,7 +942,7 @@ export function ContractsPage() {
                   }}
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
                 <Button type="button" variant="outline" onClick={() => setSigningContract(null)}>Cancel</Button>
                 <Button type="submit" disabled={signMutation.isPending}>
                   {signMutation.isPending ? "Saving..." : "Save Signing Details"}

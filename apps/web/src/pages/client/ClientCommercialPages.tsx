@@ -240,7 +240,7 @@ export function ClientSitesPage() {
                 <StatusBadge status={s.status || "active"} />
               </div>
               <p className="text-sm text-slate">{s.address}</p>
-              <div className="grid grid-cols-3 gap-2 rounded-lg bg-cloud p-3 text-center text-xs">
+              <div className="grid grid-cols-1 gap-2 rounded-lg bg-cloud p-3 text-center text-xs sm:grid-cols-3">
                 <div>
                   <p className="text-slate">Required</p>
                   <p className="font-semibold text-navy">
