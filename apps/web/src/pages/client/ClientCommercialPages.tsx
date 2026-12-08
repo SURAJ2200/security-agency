@@ -1,8 +1,8 @@
 import { CLIENT_SERVICE_REQUEST_STAGES } from "@sentricore/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, CheckCircle2, FileText, MapPin, Plus, Printer, RefreshCw, Shield, XCircle } from "lucide-react";
-import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useClientPortal } from "@/components/layout/ClientLayout";
@@ -463,7 +463,23 @@ export function ClientSiteDetailPage() {
 
 export function ClientDeploymentRequestsPage() {
   const { selectedClientId, session } = useClientPortal();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("id"));
+
+  useEffect(() => {
+    const paramId = searchParams.get("id");
+    if (paramId && paramId !== selectedId) {
+      setSelectedId(paramId);
+    }
+  }, [searchParams, selectedId]);
+
+  const closeDetails = () => {
+    setSelectedId(null);
+    if (searchParams.has("id")) {
+      searchParams.delete("id");
+      setSearchParams(searchParams, { replace: true });
+    }
+  };
 
   const { data, isLoading } = useQuery({
     queryKey: ["client", "deployment-requests", selectedClientId],
@@ -563,16 +579,28 @@ export function ClientDeploymentRequestsPage() {
         <Card className="space-y-5 border-navy/15">
           <div className="flex items-start justify-between border-b border-navy/10 pb-3">
             <div>
-              <p className="font-mono text-xs font-semibold text-royal">{detailData.request.request_code}</p>
-              <CardTitle>{detailData.request.service_type || detailData.request.industry_type || "Deployment Request"}</CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-xs font-semibold text-royal">
+                  Security Request: {detailData.request.request_code}
+                </span>
+                {detailData.request.dr_request_code && (
+                  <span className="rounded bg-navy/5 px-2 py-0.5 font-mono text-xs font-semibold text-navy">
+                    Deployment Request: {detailData.request.dr_request_code}
+                  </span>
+                )}
+              </div>
+              <CardTitle className="mt-1">
+                {detailData.request.organization_name || "Security Requirement"} —{" "}
+                {detailData.request.service_type || detailData.request.industry_type || "Deployment Request"}
+              </CardTitle>
               <p className="text-xs text-slate">
                 Submitted {detailData.request.created_at ? new Date(detailData.request.created_at).toLocaleDateString() : "—"} · Status:{" "}
                 <span className="font-semibold text-navy">
-                  {stageLabelMap[detailData.request.customer_status || "submitted"] || detailData.request.customer_status}
+                  {stageLabelMap[detailData.request.customer_status || "request_submitted"] || detailData.request.customer_status}
                 </span>
               </p>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => setSelectedId(null)}>
+            <Button size="sm" variant="ghost" onClick={closeDetails}>
               Close
             </Button>
           </div>

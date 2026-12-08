@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { db, id } from "../../db/index.js";
 import { assertSiteAllowed, requireClientPerm, resolveClientContext, siteFilterSql } from "../../middleware/client-scope.js";
+import { deriveSynchronizedCustomerStatus } from "./attendance-services.js";
 
 export const clientDashboardReportRoutes = new Hono();
 
@@ -23,27 +24,34 @@ clientDashboardReportRoutes.get("/dashboard", async (c) => {
                 (SELECT ss.status FROM site_surveys ss WHERE ss.deployment_request_id = sr.deployment_request_id ORDER BY ss.created_at DESC LIMIT 1) as survey_status,
                 (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = sr.deployment_request_id ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
                 (SELECT q.status FROM quotations q WHERE q.deployment_request_id = sr.deployment_request_id AND q.status != 'draft' AND q.approval_status = 'approved' ORDER BY q.version_number DESC, q.created_at DESC LIMIT 1) as quote_status,
-                (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = sr.deployment_request_id ORDER BY ct.created_at DESC LIMIT 1) as contract_status
+                (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = sr.deployment_request_id ORDER BY ct.created_at DESC LIMIT 1) as contract_status,
+                (SELECT COUNT(*) FROM deployments d WHERE d.deployment_request_id = sr.deployment_request_id AND d.status = 'active') as active_deployments_count
          FROM service_requests sr
          LEFT JOIN leads l ON l.id = sr.lead_id
          LEFT JOIN deployment_requests dr ON dr.id = sr.deployment_request_id
-         WHERE sr.user_id = ? OR sr.created_by = ?
+         WHERE (sr.user_id = ? OR sr.created_by = ?)
+           AND COALESCE(sr.approval_status, 'pending') != 'cancelled'
          ORDER BY sr.created_at DESC LIMIT 10`,
       )
       .all(user.id, user.id)) as Array<Record<string, any>>;
 
-    const scheduledSurveys = recentServiceRequests.filter((r) =>
+    const syncedRecentRequests: Array<Record<string, any>> = recentServiceRequests.map((r) => ({
+      ...r,
+      customer_status: deriveSynchronizedCustomerStatus(r),
+    }));
+
+    const scheduledSurveys = syncedRecentRequests.filter((r) =>
       ["scheduled", "in_progress", "completed"].includes(String(r.survey_status || "")),
     ).length;
-    const receivedQuotations = recentServiceRequests.filter((r) => Boolean(r.quote_status)).length;
-    const pendingContracts = recentServiceRequests.filter((r) =>
+    const receivedQuotations = syncedRecentRequests.filter((r) => Boolean(r.quote_status)).length;
+    const pendingContracts = syncedRecentRequests.filter((r) =>
       ["draft", "pending_approval", "signing", "pending_signature"].includes(String(r.contract_status || "")),
     ).length;
 
     return c.json({
       isProspect: true,
       metrics: {
-        submittedRequests: recentServiceRequests.length,
+        submittedRequests: syncedRecentRequests.length,
         scheduledSurveys,
         receivedQuotations,
         pendingContracts,
@@ -57,11 +65,11 @@ clientDashboardReportRoutes.get("/dashboard", async (c) => {
         pendingQuotations: receivedQuotations,
         unpaidInvoicesCount: 0,
         outstandingAmount: 0,
-        totalServiceRequests: recentServiceRequests.length,
+        totalServiceRequests: syncedRecentRequests.length,
       },
       attendanceTrend: [],
       recentIncidents: [],
-      recentServiceRequests,
+      recentServiceRequests: syncedRecentRequests,
     });
   }
 

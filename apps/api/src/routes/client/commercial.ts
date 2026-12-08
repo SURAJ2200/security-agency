@@ -207,7 +207,7 @@ clientCommercialRoutes.get("/deployment-requests", requireClientPerm("client.req
        LEFT JOIN leads l ON l.id = sr.lead_id
        LEFT JOIN deployment_requests dr ON dr.id = sr.deployment_request_id
        WHERE ${srScopeClause}
-         AND sr.approval_status != 'cancelled'
+         AND COALESCE(sr.approval_status, 'pending') != 'cancelled'
        ORDER BY sr.updated_at DESC, sr.created_at DESC`,
     )
     .all(...srParams)) as Array<Record<string, any>>;
@@ -503,7 +503,7 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
 
   const srScopeClause = ctx.clientId ? "(sr.client_id = ? OR sr.user_id = ? OR sr.created_by = ?)" : "(sr.user_id = ? OR sr.created_by = ?)";
   const srParams = ctx.clientId ? [reqId, ctx.clientId, actor.id, actor.id] : [reqId, actor.id, actor.id];
-  const sr = (await db
+  let sr = (await db
     .prepare(
       `SELECT sr.*, l.status as lead_status, l.assigned_to as lead_assigned_to
        FROM service_requests sr
@@ -512,9 +512,22 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
     )
     .get(...srParams)) as Record<string, any> | undefined;
 
+  if (!sr) {
+    sr = (await db
+      .prepare(
+        `SELECT sr.*, l.status as lead_status, l.assigned_to as lead_assigned_to
+         FROM service_requests sr
+         LEFT JOIN leads l ON l.id = sr.lead_id
+         WHERE sr.deployment_request_id = ? AND ${srScopeClause}`,
+      )
+      .get(...srParams)) as Record<string, any> | undefined;
+  }
+
   const drIdToLoad = sr?.deployment_request_id || (!sr ? reqId : null);
-  const drScopeClause = ctx.clientId ? "dr.client_id = ?" : "dr.created_by = ?";
-  const drScopeParam = ctx.clientId || actor.id;
+  const drScopeClause = ctx.clientId
+    ? "(dr.client_id = ? OR dr.created_by = ?)"
+    : "(dr.created_by = ? OR dr.id IN (SELECT deployment_request_id FROM service_requests WHERE user_id = ? OR created_by = ?))";
+  const drParams = ctx.clientId ? [drIdToLoad, ctx.clientId, actor.id] : [drIdToLoad, actor.id, actor.id, actor.id];
   const dr = drIdToLoad
     ? ((await db
         .prepare(
@@ -522,7 +535,7 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
             ? `SELECT dr.*, l.status as lead_status, l.assigned_to as lead_assigned_to FROM deployment_requests dr LEFT JOIN leads l ON l.id = dr.lead_id WHERE dr.id = ?`
             : `SELECT dr.*, l.status as lead_status, l.assigned_to as lead_assigned_to FROM deployment_requests dr LEFT JOIN leads l ON l.id = dr.lead_id WHERE dr.id = ? AND ${drScopeClause}`,
         )
-        .get(...(sr ? [drIdToLoad] : [drIdToLoad, drScopeParam]))) as Record<string, any> | undefined)
+        .get(...(sr ? [drIdToLoad] : drParams))) as Record<string, any> | undefined)
     : undefined;
 
   if (!sr && !dr) return c.json({ error: "Deployment request not found" }, 404);

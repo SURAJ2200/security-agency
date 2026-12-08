@@ -460,7 +460,7 @@ export function ClientDashboardPage() {
                       </div>
                       <div className="flex items-center gap-2">
                         <StatusBadge status={statusKey} label={statusLabel} />
-                        <Link to="/app/client/deployment-requests">
+                        <Link to={`/app/client/deployment-requests?id=${encodeURIComponent(sr.id)}`}>
                           <Button size="sm" variant="outline">
                             Track
                           </Button>
