@@ -1,22 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, ArrowRight, Building2, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, Shield } from "lucide-react";
+import { AlertCircle, ArrowRight, Building2, Eye, EyeOff, Loader2, Shield } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
-import { useAuth, type AuthUser } from "@/lib/auth";
 import { AuthShell } from "./AuthShell";
 
 type SetupStatus = {
   setupRequired: boolean;
-  bootstrapConfigured: boolean;
+  setupEnabled: boolean;
 };
 
 export function SetupAdminPage() {
-  const { setSession } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -24,9 +22,10 @@ export function SetupAdminPage() {
     queryKey: ["auth", "setup-status"],
     queryFn: () => api<SetupStatus>("/auth/setup-status"),
     retry: false,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
-  const [bootstrapSecret, setBootstrapSecret] = useState("");
   const [organizationName, setOrganizationName] = useState("");
   const [legalName, setLegalName] = useState("");
   const [branchName, setBranchName] = useState("Headquarters");
@@ -37,7 +36,6 @@ export function SetupAdminPage() {
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showSecret, setShowSecret] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -46,10 +44,6 @@ export function SetupAdminPage() {
     e.preventDefault();
     setError("");
 
-    if (!bootstrapSecret.trim()) {
-      setError("Bootstrap secret is required.");
-      return;
-    }
     if (password.length < 8) {
       setError("Password must be at least 8 characters.");
       return;
@@ -61,10 +55,9 @@ export function SetupAdminPage() {
 
     setSubmitting(true);
     try {
-      const res = await api<{ token: string; user: AuthUser }>("/auth/setup-admin", {
+      await api<{ ok: boolean; setupCompleted: boolean }>("/auth/setup-admin", {
         method: "POST",
         json: {
-          bootstrapSecret,
           organizationName: organizationName.trim(),
           legalName: legalName.trim() || undefined,
           branchName: branchName.trim(),
@@ -77,9 +70,8 @@ export function SetupAdminPage() {
           confirmPassword,
         },
       });
-      setSession(res.token, res.user);
       toast({ title: "Organization and Super Admin initialized", type: "success" });
-      navigate("/app/admin/dashboard", { replace: true });
+      navigate("/login/admin", { replace: true });
     } catch (err) {
       const msg =
         err instanceof Error && err.message && err.message !== "Request failed"
@@ -115,36 +107,13 @@ export function SetupAdminPage() {
             </Button>
           </div>
         ) : !status?.setupRequired ? (
-          <div className="space-y-5 py-4 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-              <CheckCircle2 className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="font-display text-xl font-bold text-navy">Initial Setup Already Completed</h1>
-              <p className="mt-1.5 text-sm text-slategray">
-                A Super Admin account already exists. One-time bootstrap setup is permanently disabled.
-              </p>
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Button asChild className="flex-1">
-                <Link to="/login/admin">Admin Sign In</Link>
-              </Button>
-              <Button asChild variant="outline" className="flex-1">
-                <Link to="/">Back to Website</Link>
-              </Button>
-            </div>
-          </div>
-        ) : !status.bootstrapConfigured ? (
-          <div className="space-y-4 py-2">
-            <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-              <div>
-                <p className="font-semibold">Server Secret Required</p>
-                <p className="mt-1 text-xs">
-                  Set <code>BOOTSTRAP_SECRET</code> (minimum 8 characters) in your server or Vercel environment variables, redeploy or restart, then reload this page.
-                </p>
-              </div>
-            </div>
+          <Navigate to="/login/admin" replace />
+        ) : !status.setupEnabled ? (
+          <div className="space-y-4 text-center">
+            <p>Initial workspace setup is disabled.</p>
+            <Button asChild variant="outline">
+              <Link to="/login/admin">Go to Sign In</Link>
+            </Button>
           </div>
         ) : (
           <>
@@ -161,31 +130,6 @@ export function SetupAdminPage() {
             </div>
 
             <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold uppercase tracking-wide text-navy">
-                  Bootstrap Secret (`BOOTSTRAP_SECRET`)
-                </label>
-                <div className="relative">
-                  <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slategray" />
-                  <Input
-                    type={showSecret ? "text" : "password"}
-                    value={bootstrapSecret}
-                    onChange={(e) => setBootstrapSecret(e.target.value)}
-                    placeholder="Enter server BOOTSTRAP_SECRET"
-                    className="pl-9 pr-10"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowSecret((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slategray hover:text-navy"
-                    aria-label={showSecret ? "Hide secret" : "Show secret"}
-                  >
-                    {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
               <div className="grid gap-3 rounded-xl border border-navy/10 bg-cloud/60 p-4 sm:grid-cols-2">
                 <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-navy sm:col-span-2">
                   <Building2 className="h-3.5 w-3.5 text-royal" /> Organization & Headquarters Branch

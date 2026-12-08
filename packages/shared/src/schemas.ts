@@ -25,7 +25,6 @@ export const signupSchema = z
 
 export const bootstrapAdminSchema = z
   .object({
-    bootstrapSecret: z.string().min(1, "Bootstrap secret is required"),
     organizationName: z.string().trim().min(2, "Organization name is required").max(180),
     legalName: z.string().trim().max(200).optional(),
     branchName: z.string().trim().min(2, "Branch name is required").max(150).default("Headquarters"),

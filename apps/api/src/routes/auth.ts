@@ -8,7 +8,7 @@ import {
   profileUpdateSchema,
   signupSchema,
 } from "@sentricore/shared";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { db, hashPassword, hashToken, id, nowIso, verifyPassword, type DbUser } from "../db/index.js";
 import { getBearer, getRoleRecord, loadUserByToken, requireAuth } from "../middleware/auth.js";
 import { audit, auditExtended, recordSecurityEvent } from "../services/audit.js";
@@ -28,18 +28,22 @@ function isVerificationBypassEnabled(): boolean {
   return process.env.AUTH_SKIP_EMAIL_VERIFICATION === "true";
 }
 
-function getConfiguredBootstrapSecret(): string | null {
-  const secret = process.env.BOOTSTRAP_SECRET?.trim();
-  if (!secret || secret.length < 8) return null;
-  return secret;
+function isSetupEnabled(): boolean {
+  return process.env.INITIAL_SETUP_ENABLED === "true";
 }
 
-function verifyBootstrapSecret(provided: string): boolean {
-  const configured = getConfiguredBootstrapSecret();
-  if (!configured) return false;
-  const left = Buffer.from(provided);
-  const right = Buffer.from(configured);
-  return left.length === right.length && timingSafeEqual(left, right);
+async function isSetupCompleted(): Promise<boolean> {
+  const marker = await db.prepare(
+    "SELECT key FROM system_settings WHERE key = ?"
+  ).get("installation.completed");
+
+  if (marker) return true;
+
+  const row = (await db.prepare(
+    "SELECT COUNT(*) as c FROM users WHERE role = 'super_admin'"
+  ).get()) as { c: number };
+
+  return Number(row.c) > 0;
 }
 
 class HttpFlowError extends Error {
@@ -65,41 +69,35 @@ async function attachPermissions(user: Omit<DbUser, "password_hash">) {
 }
 
 authRoutes.get("/setup-status", async (c) => {
-  const row = (await db
-    .prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'super_admin'`)
-    .get()) as { c: number };
-  const bootstrapConfigured = Boolean(getConfiguredBootstrapSecret());
+  c.header("Cache-Control", "no-store");
+
   return c.json({
-    setupRequired: row.c === 0,
-    bootstrapConfigured,
+    setupRequired: !(await isSetupCompleted()),
+    setupEnabled: isSetupEnabled(),
   });
 });
 
 authRoutes.post("/setup-admin", async (c) => {
-  if (!getConfiguredBootstrapSecret()) {
-    return c.json(
-      { error: "Initial setup is unavailable: BOOTSTRAP_SECRET is not configured on the server." },
-      503,
-    );
+  if (await isSetupCompleted()) {
+    return c.json({ error: "Initial setup already completed." }, 409);
   }
 
-  const parsed = bootstrapAdminSchema.safeParse(await c.req.json().catch(() => ({})));
-  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+  if (!isSetupEnabled()) {
+    return c.json({ error: "Initial setup is disabled." }, 403);
+  }
+
+  const parsed = bootstrapAdminSchema.safeParse(
+    await c.req.json().catch(() => ({}))
+  );
+
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.flatten() }, 400);
+  }
+
   const d = parsed.data;
-
-  if (!verifyBootstrapSecret(d.bootstrapSecret)) {
-    await recordSecurityEvent({
-      eventType: "bootstrap_failed_secret",
-      severity: "critical",
-      details: { email: d.email.toLowerCase() },
-    });
-    return c.json({ error: "Invalid bootstrap setup secret." }, 403);
-  }
 
   const email = d.email.trim().toLowerCase();
   const userId = id("usr_");
-  const sessionToken = randomBytes(32).toString("hex");
-  const expires = new Date(Date.now() + 1000 * 60 * 60 * 12).toISOString();
   const now = nowIso();
 
   try {
@@ -107,11 +105,11 @@ authRoutes.post("/setup-admin", async (c) => {
       // Transaction-scoped advisory lock prevents concurrent requests creating multiple initial Super Admins
       await db.prepare(`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_KEY})`).get();
 
-      const adminCount = (await db
-        .prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'super_admin'`)
-        .get()) as { c: number };
-      if (adminCount.c > 0) {
-        throw new HttpFlowError(409, "Initial Super Admin setup has already been completed.");
+      if (await isSetupCompleted()) {
+        throw new HttpFlowError(
+          409,
+          "Initial Super Admin setup has already been completed."
+        );
       }
 
       const existingEmail = await db.prepare(`SELECT id FROM users WHERE email = ?`).get(email);
@@ -255,9 +253,12 @@ authRoutes.post("/setup-admin", async (c) => {
          VALUES (?, ?, 'super_admin', 1, ?) ON CONFLICT (user_id, role_code) DO NOTHING`,
       ).run(id("ur_"), userId, userId);
 
+
+
       await db.prepare(
-        `INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`,
-      ).run(id("ses_"), userId, hashToken(sessionToken), expires);
+        `INSERT INTO system_settings (key, value, updated_at)
+         VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING`
+      ).run("installation.completed", "true", now);
 
       await auditExtended({
         actorUserId: userId,
@@ -284,9 +285,7 @@ authRoutes.post("/setup-admin", async (c) => {
     throw err;
   }
 
-  const user = (await db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId)) as DbUser;
-  const { password_hash: _, ...safe } = user;
-  return c.json({ token: sessionToken, expiresAt: expires, user: await attachPermissions(safe) }, 201);
+  return c.json({ ok: true, setupCompleted: true }, 201);
 });
 
 authRoutes.post("/signup", async (c) => {
