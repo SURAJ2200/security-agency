@@ -706,6 +706,24 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
 
 clientCommercialRoutes.get("/quotations", requireClientPerm("client.quotations.read"), async (c) => {
   const ctx = c.get("clientCtx");
+  const quotationScope = ctx.isProspect
+    ? `EXISTS (
+        SELECT 1 FROM service_requests sr
+        WHERE (sr.user_id = ? OR sr.created_by = ?)
+          AND (
+            sr.deployment_request_id = dr.id
+            OR EXISTS (
+              SELECT 1 FROM leads l
+              WHERE (l.id = sr.lead_id OR l.service_request_id = sr.id)
+                AND l.converted_request_id = dr.id
+            )
+          )
+      )`
+    : "dr.client_id = ?";
+  const quotationParams = ctx.isProspect
+    ? [c.get("user").id, c.get("user").id]
+    : [ctx.clientId];
+
   const quotations = await db
     .prepare(
       `SELECT q.id, q.quote_code, q.version_number, q.deployment_request_id, q.quotation_date,
@@ -720,18 +738,36 @@ clientCommercialRoutes.get("/quotations", requireClientPerm("client.quotations.r
        FROM quotations q
        JOIN deployment_requests dr ON dr.id = q.deployment_request_id
        LEFT JOIN users se ON se.id = q.sales_executive_id
-       WHERE dr.client_id = ?
+       WHERE ${quotationScope}
          AND q.status != 'draft'
          AND q.approval_status = 'approved'
        ORDER BY q.created_at DESC`,
     )
-    .all(ctx.clientId);
+    .all(...quotationParams);
 
   return c.json({ quotations });
 });
 
 clientCommercialRoutes.get("/quotations/:id", requireClientPerm("client.quotations.read"), async (c) => {
   const ctx = c.get("clientCtx");
+  const quotationScope = ctx.isProspect
+    ? `EXISTS (
+        SELECT 1 FROM service_requests sr
+        WHERE (sr.user_id = ? OR sr.created_by = ?)
+          AND (
+            sr.deployment_request_id = dr.id
+            OR EXISTS (
+              SELECT 1 FROM leads l
+              WHERE (l.id = sr.lead_id OR l.service_request_id = sr.id)
+                AND l.converted_request_id = dr.id
+            )
+          )
+      )`
+    : "dr.client_id = ?";
+  const quotationParams = ctx.isProspect
+    ? [c.get("user").id, c.get("user").id]
+    : [ctx.clientId];
+
   const quoteId = c.req.param("id");
   const quotation = await db
     .prepare(
@@ -748,9 +784,9 @@ clientCommercialRoutes.get("/quotations/:id", requireClientPerm("client.quotatio
        FROM quotations q
        JOIN deployment_requests dr ON dr.id = q.deployment_request_id
        LEFT JOIN users se ON se.id = q.sales_executive_id
-       WHERE q.id = ? AND dr.client_id = ? AND q.status != 'draft' AND q.approval_status = 'approved'`,
+       WHERE q.id = ? AND ${quotationScope} AND q.status != 'draft' AND q.approval_status = 'approved'`,
     )
-    .get(quoteId, ctx.clientId);
+    .get(quoteId, ...quotationParams);
 
   if (!quotation) return c.json({ error: "Quotation not found" }, 404);
   return c.json({ quotation });
@@ -763,6 +799,24 @@ const quoteResponseSchema = z.object({
 
 clientCommercialRoutes.post("/quotations/:id/respond", requireClientPerm("client.quotations.respond"), async (c) => {
   const ctx = c.get("clientCtx");
+  const quotationScope = ctx.isProspect
+    ? `EXISTS (
+        SELECT 1 FROM service_requests sr
+        WHERE (sr.user_id = ? OR sr.created_by = ?)
+          AND (
+            sr.deployment_request_id = dr.id
+            OR EXISTS (
+              SELECT 1 FROM leads l
+              WHERE (l.id = sr.lead_id OR l.service_request_id = sr.id)
+                AND l.converted_request_id = dr.id
+            )
+          )
+      )`
+    : "dr.client_id = ?";
+  const quotationParams = ctx.isProspect
+    ? [c.get("user").id, c.get("user").id]
+    : [ctx.clientId];
+
   const actor = c.get("user");
   const quoteId = c.req.param("id");
   const parsed = quoteResponseSchema.safeParse(await c.req.json().catch(() => ({})));
@@ -774,9 +828,9 @@ clientCommercialRoutes.post("/quotations/:id/respond", requireClientPerm("client
       `SELECT q.id, q.status, q.approval_status, q.quote_code
        FROM quotations q
        JOIN deployment_requests dr ON dr.id = q.deployment_request_id
-       WHERE q.id = ? AND dr.client_id = ?`,
+       WHERE q.id = ? AND ${quotationScope}`,
     )
-    .get(quoteId, ctx.clientId) as { id: string; status: string; approval_status: string; quote_code: string } | undefined;
+    .get(quoteId, ...quotationParams) as { id: string; status: string; approval_status: string; quote_code: string } | undefined;
 
   if (!quote || quote.status === "draft" || quote.approval_status !== "approved") {
     return c.json({ error: "Issued quotation not found" }, 404);

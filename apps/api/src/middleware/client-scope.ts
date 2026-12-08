@@ -112,6 +112,8 @@ export async function resolveClientContext(c: Context): Promise<ClientContext | 
 
 const PROSPECT_ALLOWED_PERMISSIONS: ClientPermission[] = [
   "client.requests.read",
+  "client.quotations.read",
+  "client.quotations.respond",
 ];
 
 export function requireClientPerm(permission: ClientPermission) {

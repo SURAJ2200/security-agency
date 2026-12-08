@@ -725,15 +725,15 @@ export function ClientDeploymentRequestsPage() {
 // ─── Module 05: Quotations ───────────────────────────────────────────────────
 
 export function ClientQuotationsPage() {
-  const { selectedClientId, canClient } = useClientPortal();
+  const { session, selectedClientId, canClient } = useClientPortal();
   const qc = useQueryClient();
   const [selected, setSelected] = useState<any | null>(null);
   const [responseNotes, setResponseNotes] = useState("");
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["client", "quotations", selectedClientId],
     queryFn: () => api<{ quotations: any[] }>(`/client/quotations${clientQueryParams(selectedClientId)}`),
-    enabled: Boolean(selectedClientId),
+    enabled: Boolean(session) && canClient("client.quotations.read"),
   });
 
   const respondMut = useMutation({
@@ -747,11 +747,20 @@ export function ClientQuotationsPage() {
       setSelected(null);
       setResponseNotes("");
       qc.invalidateQueries({ queryKey: ["client", "quotations"] });
+      qc.invalidateQueries({ queryKey: ["client", "dashboard"] });
+      qc.invalidateQueries({ queryKey: ["client", "deployment-requests"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
   if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isError) return (
+    <Card className="space-y-3 p-4">
+      <CardTitle>Unable to load quotations</CardTitle>
+      <p>{error instanceof Error ? error.message : "Request failed"}</p>
+      <Button onClick={() => refetch()}>Retry</Button>
+    </Card>
+  );
   const quotations = data?.quotations || [];
 
   return (
