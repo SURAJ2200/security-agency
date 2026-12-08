@@ -1171,7 +1171,100 @@ export function ClientContractsPage() {
             </div>
           </div>
 
-          {canClient("client.contracts.respond") && (
+          <div className="space-y-4 border-t border-navy/10 pt-4">
+            <CardTitle>Full Security Services Agreement</CardTitle>
+
+            <div className="grid gap-4 rounded-lg bg-cloud p-4 text-sm md:grid-cols-2">
+              <div>
+                <p className="text-xs text-slate">Customer Organization</p>
+                <p>{selected.company_name || "Not specified"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate">Contract Version</p>
+                <p>V{selected.version_number}</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate">Service Location</p>
+                <p>{selected.service_location || "Not specified"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate">Service Type</p>
+                <p>{selected.service_type || "Not specified"}</p>
+              </div>
+            </div>
+
+            <CardTitle>Commercial Details</CardTitle>
+
+            <div className="grid gap-4 rounded-lg bg-cloud p-4 text-sm md:grid-cols-3">
+              {[
+                ["Subtotal", selected.subtotal],
+                ["Discount", selected.discount_amount],
+                ["Taxable Amount", selected.taxable_amount],
+                ["GST Amount", selected.tax_amount],
+                ["Monthly Amount", selected.monthly_amount],
+                ["Total Contract Value", selected.contract_value],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <p className="text-xs text-slate">{label}</p>
+                  <p className="font-semibold">
+                    {value == null ? "Not specified" : formatInr(Number(value))}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <CardTitle>Terms and Conditions</CardTitle>
+
+            {[
+              ["Scope of Services", selected.scope_of_services],
+              ["Duty Hours", selected.duty_hours],
+              ["Service Obligations", selected.service_obligations],
+              ["Attendance Requirements", selected.attendance_requirements],
+              ["Replacement Policy", selected.replacement_policy],
+              ["Customer Responsibilities", selected.client_responsibilities],
+              ["Agency Responsibilities", selected.agency_responsibilities],
+              ["Service Level Agreement", selected.sla_requirements],
+              ["Payment Terms", selected.payment_terms],
+              ["Termination Conditions", selected.termination_conditions],
+              ["Renewal Conditions", selected.renewal_conditions],
+              ["Additional Terms", selected.additional_terms],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-lg border border-navy/10 p-4">
+                <p className="font-semibold text-navy">{label}</p>
+                <p className="mt-2 whitespace-pre-wrap text-sm text-slate">
+                  {value || "Not specified in agreement"}
+                </p>
+              </div>
+            ))}
+
+            <CardTitle>Authorized Signatories</CardTitle>
+            <div className="grid gap-4 text-sm md:grid-cols-2">
+              <div className="rounded-lg border border-navy/10 p-4">
+                <p className="font-semibold">Customer Representative</p>
+                <p>{selected.customer_rep_name || "Not specified"}</p>
+                <p>{selected.customer_rep_designation || ""}</p>
+                <p>Signature date: {selected.customer_signed_at || "Pending"}</p>
+              </div>
+              <div className="rounded-lg border border-navy/10 p-4">
+                <p className="font-semibold">Company Representative</p>
+                <p>{selected.company_rep_name || "Not specified"}</p>
+                <p>{selected.company_rep_designation || ""}</p>
+                <p>Signature date: {selected.company_signed_at || "Pending"}</p>
+              </div>
+            </div>
+          </div>
+
+          {selected.status === "sent_for_signature" && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+              <p className="font-semibold">Awaiting Signature</p>
+              <p className="mt-1 text-sm">
+                Review the complete agreement. Online signature submission
+                is not yet available.
+              </p>
+            </div>
+          )}
+
+          {selected.status === "active" && canClient("client.contracts.respond") && (
             <div className="flex flex-wrap items-center gap-2 border-t border-navy/10 pt-3">
               <Input
                 className="flex-1"
