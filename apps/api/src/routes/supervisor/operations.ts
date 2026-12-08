@@ -171,7 +171,7 @@ supervisorOperationRoutes.post("/tasks", requireSupervisorPerm("supervisor.tasks
     title: string;
     instructions?: string;
     dueTime?: string;
-    priority?: "low" | "medium" | "high";
+    priority?: "low" | "medium" | "high" | "urgent";
     requiredEvidence?: boolean;
   };
   if (!body.siteId || !body.employeeId || !body.title?.trim()) {

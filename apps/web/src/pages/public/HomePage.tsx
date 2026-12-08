@@ -59,7 +59,7 @@ export function HomePage() {
             <p className="mb-4 text-sm font-semibold uppercase tracking-[0.2em] text-gold">
               {BRAND.shortName} · {BRAND.tagline}
             </p>
-            <h1 className="max-w-xl text-4xl font-extrabold leading-tight md:text-5xl lg:text-6xl">
+            <h1 className="max-w-xl text-3xl font-extrabold leading-tight sm:text-4xl md:text-5xl lg:text-6xl">
               {cms["home.hero"]?.headline || BRAND.heroHeadline}
             </h1>
             <p className="mt-5 max-w-xl text-base text-cloud/80 md:text-lg">
@@ -129,7 +129,7 @@ export function HomePage() {
       </section>
 
       <section className="mx-auto max-w-7xl px-4 py-16">
-        <div className="mb-8 flex items-end justify-between gap-4">
+        <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="text-3xl font-bold">Security services</h2>
             <p className="mt-2 text-slategray">Industry-ready deployments with transparent operations.</p>

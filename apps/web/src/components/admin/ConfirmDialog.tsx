@@ -28,7 +28,7 @@ export function ConfirmDialog({
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
     >
-      <div className="w-full max-w-md rounded-xl border border-navy/15 bg-white p-6 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-navy/15 bg-white p-4 shadow-xl sm:p-6">
         <div className="flex items-start gap-3">
           {destructive && (
             <div className="rounded-full bg-rose-100 p-2 text-rose-600">
@@ -42,7 +42,7 @@ export function ConfirmDialog({
             <p className="mt-1 text-sm text-slategray">{description}</p>
           </div>
         </div>
-        <div className="mt-6 flex justify-end gap-2">
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={onCancel} disabled={loading}>
             Cancel
           </Button>

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertOctagon, Camera, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet, Phone, Plus, Printer, ShieldAlert, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { AlertOctagon, Camera, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet, Phone, Plus, Printer, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useSupervisorPortal } from "@/components/layout/SupervisorLayout";
 import { Badge } from "@/components/ui/badge";
@@ -19,7 +19,11 @@ async function uploadEvidencePhoto(file: File): Promise<{ objectKey: string; pre
     method: "POST",
     json: { filename: file.name, contentType: file.type || "image/jpeg" },
   });
-  await fetch(signed.uploadUrl, { method: "PUT", body: file });
+  await fetch(signed.uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": file.type || "image/jpeg" },
+    body: file,
+  });
   const preview = URL.createObjectURL(file);
   return { objectKey: signed.objectKey, preview };
 }
@@ -43,16 +47,38 @@ export function SupervisorOperationsPage() {
   const [inspFindings, setInspFindings] = useState("");
   const [responses, setResponses] = useState<Record<string, { status: "satisfactory" | "unsatisfactory" | "na"; remarks: string }>>({});
   const [photos, setPhotos] = useState<Array<{ key: string; preview: string }>>([]);
+  const [hasLocalInspDraft, setHasLocalInspDraft] = useState(false);
 
   // Assign Task state
   const [taskSiteId, setTaskSiteId] = useState("");
   const [taskEmpId, setTaskEmpId] = useState("");
+  const [taskShiftId, setTaskShiftId] = useState("");
   const [taskTitle, setTaskTitle] = useState("");
   const [taskInstr, setTaskInstr] = useState("");
   const [taskDue, setTaskDue] = useState("18:00");
+  const [taskPriority, setTaskPriority] = useState<"low" | "medium" | "high" | "urgent">("medium");
+  const [taskRequiredEvidence, setTaskRequiredEvidence] = useState(false);
 
   // Corrective action state
   const [caNotes, setCaNotes] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("sc_sup_insp_drafts");
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (d.inspSiteId) setInspSiteId(d.inspSiteId);
+      if (d.inspType) setInspType(d.inspType);
+      if (d.inspFindings) setInspFindings(d.inspFindings);
+      if (d.responses && typeof d.responses === "object") setResponses(d.responses);
+      if (Array.isArray(d.photoKeys)) {
+        setPhotos(d.photoKeys.map((key: string) => ({ key, preview: "" })));
+      }
+      setHasLocalInspDraft(true);
+    } catch {
+      // ignore corrupted draft
+    }
+  }, []);
 
   const { data: patrolData, isLoading } = useQuery({
     queryKey: ["supervisor", "patrols", selectedSiteId],
@@ -82,6 +108,12 @@ export function SupervisorOperationsPage() {
   const { data: caData } = useQuery({
     queryKey: ["supervisor", "corrective-actions", selectedSiteId],
     queryFn: () => api<{ actions: any[] }>(`/supervisor/corrective-actions?siteId=${encodeURIComponent(selectedSiteId)}`),
+  });
+
+  const { data: taskShiftsData } = useQuery({
+    queryKey: ["supervisor", "shifts-for-tasks", taskSiteId || selectedSiteId],
+    queryFn: () => api<{ shifts: any[] }>(`/supervisor/shifts?siteId=${encodeURIComponent(taskSiteId || selectedSiteId)}`),
+    enabled: activeTab === "tasks",
   });
 
   const flagMut = useMutation({
@@ -124,6 +156,7 @@ export function SupervisorOperationsPage() {
     onSuccess: (_res, submitNow) => {
       toast.success(submitNow ? "Inspection submitted" : "Inspection draft saved");
       localStorage.removeItem("sc_sup_insp_drafts");
+      setHasLocalInspDraft(false);
       setInspFindings("");
       setPhotos([]);
       setResponses({});
@@ -140,15 +173,20 @@ export function SupervisorOperationsPage() {
         json: {
           siteId: taskSiteId || session?.sites?.[0]?.id,
           employeeId: taskEmpId,
+          shiftId: taskShiftId || null,
           title: taskTitle,
           instructions: taskInstr,
           dueTime: taskDue,
+          priority: taskPriority,
+          requiredEvidence: taskRequiredEvidence,
         },
       }),
     onSuccess: () => {
       toast.success("Task assigned — now visible in Employee Duty Shifts");
       setTaskTitle("");
       setTaskInstr("");
+      setTaskShiftId("");
+      setTaskRequiredEvidence(false);
       void qc.invalidateQueries({ queryKey: ["supervisor", "tasks"] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -248,19 +286,52 @@ export function SupervisorOperationsPage() {
       {activeTab === "inspections" && (
         <div className="grid gap-6 lg:grid-cols-12">
           <Card className="space-y-3 p-4 lg:col-span-7">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-bold"><ClipboardCheck className="mr-1.5 inline h-4 w-4 text-royal" /> Conduct 12-Point Site Inspection</h2>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  localStorage.setItem("sc_sup_insp_drafts", JSON.stringify({ inspSiteId, inspFindings, responses }));
+                  localStorage.setItem(
+                    "sc_sup_insp_drafts",
+                    JSON.stringify({
+                      inspSiteId: inspSiteId || session?.sites?.[0]?.id || "",
+                      inspType,
+                      inspFindings,
+                      responses,
+                      photoKeys: photos.map((p) => p.key),
+                    }),
+                  );
+                  setHasLocalInspDraft(true);
                   toast.info("Inspection saved as local offline draft");
                 }}
               >
                 Save Local Draft
               </Button>
             </div>
+            {hasLocalInspDraft && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                <span>Local offline inspection draft restored ({online ? "Online — ready to sync" : "Offline — pending network"}).</span>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" disabled={!online || inspMut.isPending} onClick={() => inspMut.mutate(false)}>
+                    <RefreshCw className="h-3 w-3" /> Retry Sync Draft
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      localStorage.removeItem("sc_sup_insp_drafts");
+                      setHasLocalInspDraft(false);
+                      setInspFindings("");
+                      setResponses({});
+                      setPhotos([]);
+                    }}
+                  >
+                    Discard
+                  </Button>
+                </div>
+              </div>
+            )}
             <div className="grid gap-2 md:grid-cols-2">
               <select value={inspSiteId || session?.sites?.[0]?.id || ""} onChange={(e) => setInspSiteId(e.target.value)} className="h-10 rounded border px-2 text-sm">
                 {(session?.sites || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -328,8 +399,8 @@ export function SupervisorOperationsPage() {
               {photos.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {photos.map((p, i) => (
-                    <div key={p.key} className="relative h-16 w-16 overflow-hidden rounded border">
-                      <img src={p.preview} alt="Evidence" className="h-full w-full object-cover" />
+                    <div key={p.key} className="relative flex h-16 w-16 items-center justify-center overflow-hidden rounded border bg-cloud text-[10px] text-slate">
+                      {p.preview ? <img src={p.preview} alt="Evidence" className="h-full w-full object-cover" /> : <span>Photo #{i + 1}</span>}
                       <button
                         type="button"
                         onClick={() => setPhotos((prev) => prev.filter((_, idx) => idx !== i))}
@@ -380,9 +451,27 @@ export function SupervisorOperationsPage() {
               <option value="">Select Guard...</option>
               {(wfData?.workforce || []).map((w) => <option key={w.id} value={w.id}>{w.full_name} ({w.employee_code})</option>)}
             </select>
+            <select value={taskShiftId} onChange={(e) => setTaskShiftId(e.target.value)} className="h-10 w-full rounded border px-2 text-sm">
+              <option value="">Optional: Link Shift...</option>
+              {(taskShiftsData?.shifts || []).map((sh) => (
+                <option key={sh.id} value={sh.id}>{sh.shift_date} {sh.start_time}–{sh.end_time} ({sh.employee_name || "Unassigned"})</option>
+              ))}
+            </select>
             <Input placeholder="Task title (e.g. Check Perimeter Fence Lighting)" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} />
             <Textarea placeholder="Instructions..." value={taskInstr} onChange={(e) => setTaskInstr(e.target.value)} />
-            <Input type="time" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} />
+            <div className="grid grid-cols-2 gap-2">
+              <Input type="time" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} />
+              <select value={taskPriority} onChange={(e) => setTaskPriority(e.target.value as any)} className="h-10 rounded border px-2 text-sm">
+                <option value="low">Priority: Low</option>
+                <option value="medium">Priority: Medium</option>
+                <option value="high">Priority: High</option>
+                <option value="urgent">Priority: Urgent</option>
+              </select>
+            </div>
+            <label className="flex items-center gap-2 text-xs font-medium">
+              <input type="checkbox" checked={taskRequiredEvidence} onChange={(e) => setTaskRequiredEvidence(e.target.checked)} />
+              Require guard completion evidence / photo
+            </label>
             <Button disabled={!taskEmpId || taskTitle.trim().length < 3 || taskMut.isPending} onClick={() => taskMut.mutate()}>
               <Plus className="h-4 w-4" /> Assign Task
             </Button>
@@ -440,22 +529,27 @@ export function SupervisorOperationsPage() {
 // ─── MODULE 09: INCIDENTS & EMERGENCY ACKNOWLEDGEMENTS ────────────────────────
 
 export function SupervisorIncidentsPage() {
-  const { session, selectedSiteId, lang, canSup } = useSupervisorPortal();
+  const { session, selectedSiteId, lang, canSup, online } = useSupervisorPortal();
   const qc = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
   const [siteId, setSiteId] = useState("");
   const [category, setCategory] = useState("Security concern");
   const [severity, setSeverity] = useState<"low" | "medium" | "high" | "critical">("medium");
+  const [occurrenceAt, setOccurrenceAt] = useState(() => new Date().toISOString().slice(0, 16));
   const [description, setDescription] = useState("");
   const [immediateAction, setImmediateAction] = useState("");
   const [isEmergency, setIsEmergency] = useState(false);
+  const [incPhotos, setIncPhotos] = useState<Array<{ key: string; preview: string }>>([]);
   const [selectedIncId, setSelectedIncId] = useState<string | null>(null);
   const [updateNotes, setUpdateNotes] = useState("");
+  const [updateEvidenceKey, setUpdateEvidenceKey] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "new" | "open" | "critical" | "investigating" | "resolved">("all");
+  const [incSearch, setIncSearch] = useState("");
 
   const { data, isLoading } = useQuery({
     queryKey: ["supervisor", "incidents", selectedSiteId],
     queryFn: () => api<{ incidents: any[]; emergencies: any[] }>(`/supervisor/incidents?siteId=${encodeURIComponent(selectedSiteId)}`),
-    refetchInterval: 15_000,
+    refetchInterval: online ? 15_000 : false,
   });
 
   const { data: detailData } = useQuery({
@@ -468,13 +562,23 @@ export function SupervisorIncidentsPage() {
     mutationFn: () =>
       api<any>("/supervisor/incidents", {
         method: "POST",
-        json: { siteId: siteId || session?.sites?.[0]?.id, category, severity, description, immediateAction, isEmergency },
+        json: {
+          siteId: siteId || session?.sites?.[0]?.id,
+          category,
+          severity,
+          occurrenceAt: occurrenceAt ? new Date(occurrenceAt).toISOString() : undefined,
+          description,
+          immediateAction,
+          evidencePaths: incPhotos.map((p) => p.key),
+          isEmergency,
+        },
       }),
     onSuccess: (res) => {
       toast.success(`Incident ${res.incident_code} reported`);
       setShowCreate(false);
       setDescription("");
       setImmediateAction("");
+      setIncPhotos([]);
       void qc.invalidateQueries({ queryKey: ["supervisor", "incidents"] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -501,11 +605,17 @@ export function SupervisorIncidentsPage() {
     mutationFn: (status?: string) =>
       api(`/supervisor/incidents/${selectedIncId}/updates`, {
         method: "POST",
-        json: { notes: updateNotes, status, isClientVisible: true },
+        json: {
+          notes: updateNotes,
+          status,
+          evidencePath: updateEvidenceKey || undefined,
+          isClientVisible: true,
+        },
       }),
     onSuccess: () => {
       toast.success("Incident timeline updated");
       setUpdateNotes("");
+      setUpdateEvidenceKey("");
       void qc.invalidateQueries({ queryKey: ["supervisor", "incident-detail", selectedIncId] });
       void qc.invalidateQueries({ queryKey: ["supervisor", "incidents"] });
     },
@@ -513,15 +623,35 @@ export function SupervisorIncidentsPage() {
   });
 
   const escalateMut = useMutation({
-    mutationFn: (id: string) =>
-      api(`/supervisor/incidents/${id}/escalate`, { method: "POST", json: { reason: updateNotes || "Escalated by supervisor" } }),
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      api(`/supervisor/incidents/${id}/escalate`, { method: "POST", json: { reason } }),
     onSuccess: () => {
-      toast.success("Escalated to Operations Manager");
+      toast.success("Operations Manager notified and escalation logged");
       void qc.invalidateQueries({ queryKey: ["supervisor", "incidents"] });
+      void qc.invalidateQueries({ queryKey: ["supervisor", "incident-detail", selectedIncId] });
     },
   });
 
   if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+
+  const filteredIncidents = (data?.incidents || []).filter((inc) => {
+    const q = incSearch.trim().toLowerCase();
+    if (
+      q &&
+      !String(inc.incident_code || "").toLowerCase().includes(q) &&
+      !String(inc.category || "").toLowerCase().includes(q) &&
+      !String(inc.description || "").toLowerCase().includes(q) &&
+      !String(inc.site_name || "").toLowerCase().includes(q)
+    ) {
+      return false;
+    }
+    if (statusFilter === "new") return inc.status === "reported" && !inc.acknowledged_at;
+    if (statusFilter === "open") return !["resolved", "closed"].includes(inc.status);
+    if (statusFilter === "critical") return inc.severity === "critical";
+    if (statusFilter === "investigating") return inc.status === "investigating";
+    if (statusFilter === "resolved") return ["resolved", "closed"].includes(inc.status);
+    return true;
+  });
 
   return (
     <div className="space-y-5">
@@ -568,12 +698,12 @@ export function SupervisorIncidentsPage() {
       {showCreate && (
         <Card className="space-y-3 border-royal/40 p-4">
           <h2 className="text-sm font-bold">Report Operational Incident</h2>
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-4">
             <select value={siteId || session?.sites?.[0]?.id || ""} onChange={(e) => setSiteId(e.target.value)} className="h-10 rounded border px-2 text-sm">
               {(session?.sites || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
             <select value={category} onChange={(e) => setCategory(e.target.value)} className="h-10 rounded border px-2 text-sm">
-              {["Security concern", "Unauthorized access", "Theft or loss", "Fire", "Medical emergency", "Workplace safety issue", "Equipment failure", "Employee conduct", "Other"].map((c) => (
+              {["Security concern", "Theft or loss", "Unauthorized access", "Fire", "Medical emergency", "Equipment problem", "Safety issue", "Other"].map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
@@ -583,16 +713,65 @@ export function SupervisorIncidentsPage() {
               <option value="high">High</option>
               <option value="critical">Critical</option>
             </select>
+            <Input type="datetime-local" value={occurrenceAt} onChange={(e) => setOccurrenceAt(e.target.value)} />
           </div>
           <Textarea placeholder="Describe what happened..." value={description} onChange={(e) => setDescription(e.target.value)} />
           <Input placeholder="Immediate action taken..." value={immediateAction} onChange={(e) => setImmediateAction(e.target.value)} />
-          <label className="flex items-center gap-2 text-xs font-semibold text-red-700">
-            <input type="checkbox" checked={isEmergency} onChange={(e) => setIsEmergency(e.target.checked)} />
-            Flag as Emergency Alert
-          </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded border px-3 py-2 text-xs font-semibold hover:bg-cloud">
+              <Camera className="h-4 w-4 text-royal" />
+              Attach / Capture Photo Evidence ({incPhotos.length})
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  try {
+                    const up = await uploadEvidencePhoto(f);
+                    setIncPhotos((prev) => [...prev, { key: up.objectKey, preview: up.preview }]);
+                    toast.success("Incident photo uploaded");
+                  } catch (err: any) {
+                    toast.error(err.message || "Upload failed");
+                  }
+                }}
+              />
+            </label>
+            <label className="flex items-center gap-2 text-xs font-semibold text-red-700">
+              <input type="checkbox" checked={isEmergency} onChange={(e) => setIsEmergency(e.target.checked)} />
+              Flag as Emergency Alert
+            </label>
+          </div>
           <Button disabled={description.trim().length < 10 || createMut.isPending} onClick={() => createMut.mutate()}>Submit Incident</Button>
         </Card>
       )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: "all", label: `All (${(data?.incidents || []).length})` },
+            { id: "new", label: "New" },
+            { id: "open", label: "Open" },
+            { id: "critical", label: "Critical" },
+            { id: "investigating", label: "Under Investigation" },
+            { id: "resolved", label: "Resolved" },
+          ].map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setStatusFilter(f.id as any)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                statusFilter === f.id ? "bg-royal text-white" : "bg-white text-navy hover:bg-cloud dark:bg-slate-900 dark:text-slate-200"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <Input className="max-w-xs" placeholder="Search code, site, category..." value={incSearch} onChange={(e) => setIncSearch(e.target.value)} />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
         <div className={selectedIncId ? "lg:col-span-7" : "lg:col-span-12"}>
@@ -608,7 +787,7 @@ export function SupervisorIncidentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {(data?.incidents || []).map((inc) => (
+                {filteredIncidents.map((inc) => (
                   <tr key={inc.id}>
                     <td className="px-4 py-3 font-mono text-xs font-bold">{inc.incident_code}</td>
                     <td className="px-4 py-3 text-xs">
@@ -627,6 +806,11 @@ export function SupervisorIncidentsPage() {
                     </td>
                   </tr>
                 ))}
+                {filteredIncidents.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-6 text-center text-xs text-slate">No incidents match the selected filter.</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </Card>
@@ -648,15 +832,45 @@ export function SupervisorIncidentsPage() {
               ))}
             </div>
             <Textarea placeholder="Add investigation update or resolution recommendation..." value={updateNotes} onChange={(e) => setUpdateNotes(e.target.value)} />
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded border px-3 py-1.5 text-xs font-semibold hover:bg-cloud">
+              <Camera className="h-3.5 w-3.5 text-royal" />
+              {updateEvidenceKey ? "Evidence Photo Ready" : "Upload Update Evidence"}
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  try {
+                    const up = await uploadEvidencePhoto(f);
+                    setUpdateEvidenceKey(up.objectKey);
+                    toast.success("Evidence attached to update");
+                  } catch (err: any) {
+                    toast.error(err.message || "Evidence upload failed");
+                  }
+                }}
+              />
+            </label>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" disabled={!updateNotes.trim()} onClick={() => updateMut.mutate(undefined)}>Add Update</Button>
               <Button size="sm" variant="outline" disabled={!updateNotes.trim()} onClick={() => updateMut.mutate("resolution_recommended")}>
                 Recommend Resolution
               </Button>
               {canSup("supervisor.incidents.escalate") && (
-                <Button size="sm" variant="danger" onClick={() => escalateMut.mutate(selectedIncId)}>
-                  <ShieldAlert className="h-3.5 w-3.5" /> Escalate to Ops
-                </Button>
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => escalateMut.mutate({ id: selectedIncId, reason: updateNotes.trim() || "Operations assistance requested by supervisor" })}
+                  >
+                    Request Assistance / Contact Ops
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => escalateMut.mutate({ id: selectedIncId, reason: updateNotes.trim() || "Escalated by supervisor" })}>
+                    <ShieldAlert className="h-3.5 w-3.5" /> Escalate to Ops
+                  </Button>
+                </>
               )}
             </div>
           </Card>
@@ -680,6 +894,32 @@ export function SupervisorDailyReportsPage() {
   const [equipmentIssues, setEquipmentIssues] = useState("");
   const [manpowerReq, setManpowerReq] = useState("");
   const [recommendations, setRecommendations] = useState("");
+  const [pendingFollowup, setPendingFollowup] = useState("");
+  const [reportPhotos, setReportPhotos] = useState<Array<{ key: string; preview: string }>>([]);
+  const [hasLocalDailyDraft, setHasLocalDailyDraft] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("sc_sup_daily_drafts");
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (d.activeSite) setSiteId(d.activeSite);
+      if (d.reportDate) setReportDate(d.reportDate);
+      if (d.observations) setObservations(d.observations);
+      if (d.problems) setProblems(d.problems);
+      if (d.actionsTaken) setActionsTaken(d.actionsTaken);
+      if (d.equipmentIssues) setEquipmentIssues(d.equipmentIssues);
+      if (d.manpowerReq) setManpowerReq(d.manpowerReq);
+      if (d.recommendations) setRecommendations(d.recommendations);
+      if (d.pendingFollowup) setPendingFollowup(d.pendingFollowup);
+      if (Array.isArray(d.photoKeys)) {
+        setReportPhotos(d.photoKeys.map((key: string) => ({ key, preview: "" })));
+      }
+      setHasLocalDailyDraft(true);
+    } catch {
+      // ignore corrupted draft
+    }
+  }, []);
 
   const activeSite = siteId || (selectedSiteId !== "all" ? selectedSiteId : session?.sites?.[0]?.id) || "";
 
@@ -698,11 +938,25 @@ export function SupervisorDailyReportsPage() {
     mutationFn: () =>
       api("/supervisor/daily-reports", {
         method: "POST",
-        json: { siteId: activeSite, reportDate, observations, problems, actionsTaken, equipmentIssues, manpowerRequirements: manpowerReq, recommendations },
+        json: {
+          siteId: activeSite,
+          reportDate,
+          observations,
+          problems,
+          actionsTaken,
+          equipmentIssues,
+          manpowerRequirements: manpowerReq,
+          recommendations,
+          pendingFollowup,
+          photoPaths: reportPhotos.map((p) => p.key),
+        },
       }),
     onSuccess: () => {
       toast.success("Daily report draft saved");
       localStorage.removeItem("sc_sup_daily_drafts");
+      setHasLocalDailyDraft(false);
+      setPendingFollowup("");
+      setReportPhotos([]);
       void qc.invalidateQueries({ queryKey: ["supervisor", "daily-reports"] });
       void qc.invalidateQueries({ queryKey: ["supervisor", "daily-preview"] });
     },
@@ -775,6 +1029,27 @@ export function SupervisorDailyReportsPage() {
             <span>Open Incidents: <strong>{m.openIncidents ?? 0}</strong></span>
           </div>
 
+          {hasLocalDailyDraft && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+              <span>Local offline daily report draft restored ({online ? "Online — ready to sync" : "Offline — pending network"}).</span>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" disabled={!online || !activeSite || saveDraftMut.isPending} onClick={() => saveDraftMut.mutate()}>
+                  <RefreshCw className="h-3 w-3" /> Retry Sync Draft
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    localStorage.removeItem("sc_sup_daily_drafts");
+                    setHasLocalDailyDraft(false);
+                  }}
+                >
+                  Discard
+                </Button>
+              </div>
+            </div>
+          )}
+
           {existing ? (
             <div className="space-y-2 rounded border border-royal/30 bg-royal/5 p-3 text-xs">
               <p className="font-bold">Existing Report: {existing.report_code} ({translateSupStatus(existing.status, lang)})</p>
@@ -791,12 +1066,49 @@ export function SupervisorDailyReportsPage() {
               <Input placeholder="Manpower requirements / handover instructions" value={manpowerReq} onChange={(e) => setManpowerReq(e.target.value)} />
               <Input placeholder="Actions taken" value={actionsTaken} onChange={(e) => setActionsTaken(e.target.value)} />
               <Input placeholder="Recommendations for Operations Manager" value={recommendations} onChange={(e) => setRecommendations(e.target.value)} />
+              <Input placeholder="Pending follow-up items" value={pendingFollowup} onChange={(e) => setPendingFollowup(e.target.value)} />
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded border px-3 py-2 text-xs font-semibold hover:bg-cloud">
+                <Camera className="h-4 w-4 text-royal" />
+                Attach / Capture Supporting Photo ({reportPhotos.length})
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    try {
+                      const up = await uploadEvidencePhoto(f);
+                      setReportPhotos((prev) => [...prev, { key: up.objectKey, preview: up.preview }]);
+                      toast.success("Report photo staged");
+                    } catch (err: any) {
+                      toast.error(err.message || "Photo upload failed");
+                    }
+                  }}
+                />
+              </label>
               <div className="flex gap-2">
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    localStorage.setItem("sc_sup_daily_drafts", JSON.stringify({ activeSite, reportDate, observations, problems }));
+                    localStorage.setItem(
+                      "sc_sup_daily_drafts",
+                      JSON.stringify({
+                        activeSite,
+                        reportDate,
+                        observations,
+                        problems,
+                        actionsTaken,
+                        equipmentIssues,
+                        manpowerReq,
+                        recommendations,
+                        pendingFollowup,
+                        photoKeys: reportPhotos.map((p) => p.key),
+                      }),
+                    );
+                    setHasLocalDailyDraft(true);
                     toast.info("Saved offline draft");
                   }}
                 >

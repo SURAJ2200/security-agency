@@ -1,176 +1,189 @@
 import { PORTAL_BY_ROLE } from "@sentricore/shared";
+import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
-import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
-import { EMP_STRINGS, type EmpLang } from "@/lib/employee-i18n";
-import { cn } from "@/lib/utils";
+import { useAuth, type AuthUser } from "@/lib/auth";
+import { AuthShell } from "./AuthShell";
 
-export function LoginPage({
-  audience,
-}: {
-  audience: "client" | "employee" | "admin" | "supervisor";
-}) {
+export function resolvePortalDestination(user: AuthUser): string {
+  const portal = user.portalAccess || PORTAL_BY_ROLE[user.role] || "employee";
+  if (portal === "admin") return "/app/admin/dashboard";
+  if (portal === "client") return "/app/client";
+  if (portal === "supervisor") return "/app/supervisor/dashboard";
+  return "/app/employee";
+}
+
+export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = (location.state as { from?: string } | null)?.from;
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [empLang, setEmpLangState] = useState<EmpLang>(() =>
-    localStorage.getItem("sentricore_emp_lang") === "en" ? "en" : "hi",
-  );
   const { toast } = useToast();
-  const isEmployee = audience === "employee";
-  const isSupervisor = audience === "supervisor";
-  const isHindiSupported = isEmployee || isSupervisor;
-  const empT = EMP_STRINGS[empLang];
 
-  function selectEmpLang(next: EmpLang) {
-    setEmpLangState(next);
-    localStorage.setItem("sentricore_emp_lang", next);
-    localStorage.setItem("sc_sup_lang", next);
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+      setError("Please enter a valid work email address.");
+      return;
+    }
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const user = await login(trimmedEmail, password);
+      toast({ title: "Signed in successfully", type: "success" });
+
+      const destination = resolvePortalDestination(user);
+      const portalPrefix = destination.startsWith("/app/admin")
+        ? "/app/admin"
+        : destination.startsWith("/app/client")
+          ? "/app/client"
+          : destination.startsWith("/app/supervisor")
+            ? "/app/supervisor"
+            : "/app/employee";
+
+      if (
+        redirectTo &&
+        ((redirectTo === "/request-deployment" && portalPrefix === "/app/client") ||
+          redirectTo.startsWith(portalPrefix))
+      ) {
+        navigate(redirectTo, { replace: true });
+        return;
+      }
+      navigate(destination, { replace: true });
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      const msg =
+        status && status >= 500
+          ? "Unable to reach the authentication server. Please verify the API and database connection."
+          : err instanceof Error && err.message && err.message !== "Request failed"
+            ? err.message
+            : "Invalid email or password.";
+      setError(msg);
+      toast({ title: msg, type: "error" });
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
-    <div className="flex min-h-[70vh] items-center justify-center bg-cloud px-4 py-16">
-      <Card className="w-full max-w-md">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h1 className="font-display text-2xl font-bold capitalize">
-              {isEmployee
-                ? empT.employeeLoginTitle
-                : isSupervisor
-                  ? empLang === "hi"
-                    ? "सुपरवाइज़र पोर्टल लॉगिन"
-                    : "Supervisor Portal Login"
-                  : `${audience} login`}
-            </h1>
-            {isEmployee && <p className="mt-1 text-xs text-slategray">{empT.employeeLoginSubtitle}</p>}
-            {isSupervisor && (
-              <p className="mt-1 text-xs text-slategray">
-                {empLang === "hi"
-                  ? "आवंटित साइट संचालन, हाजिरी और रिपोर्ट के लिए लॉगिन करें।"
-                  : "Sign in to manage assigned sites, workforce attendance and field reports."}
-              </p>
-            )}
+    <AuthShell
+      badge="Account Sign In"
+      headline="Enterprise Security Command & Workforce Operations"
+      subtitle="Sign in with your SentriCore account to open your assigned workspace automatically."
+    >
+      <Card className="border-navy/10 bg-white p-6 shadow-xl sm:p-8">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-navy">Sign in to SentriCore</h1>
+          <p className="mt-1 text-sm text-slategray">
+            Enter your email and password to continue to your portal.
+          </p>
+        </div>
+
+        {redirectTo === "/request-deployment" && (
+          <div className="mt-4 rounded-lg border border-royal/20 bg-royal/5 px-3.5 py-2.5 text-xs font-medium text-royal">
+            Sign in to submit a security deployment request.
           </div>
-          {isHindiSupported && (
-            <div
-              role="group"
-              aria-label="Language"
-              className="inline-flex shrink-0 overflow-hidden rounded-lg border border-navy/15"
-            >
+        )}
+
+        <form className="mt-6 space-y-4" onSubmit={handleSubmit} noValidate>
+          <div className="space-y-1.5">
+            <label htmlFor="login-email" className="block text-xs font-semibold uppercase tracking-wide text-navy">
+              Email Address
+            </label>
+            <div className="relative">
+              <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slategray" />
+              <Input
+                id="login-email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@company.com"
+                className="pl-9"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label htmlFor="login-password" className="block text-xs font-semibold uppercase tracking-wide text-navy">
+                Password
+              </label>
+              <Link to="/reset-password" className="text-xs font-medium text-royal hover:underline">
+                Reset password?
+              </Link>
+            </div>
+            <div className="relative">
+              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slategray" />
+              <Input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+                className="pl-9 pr-10"
+                required
+              />
               <button
                 type="button"
-                aria-pressed={empLang === "hi"}
-                onClick={() => selectEmpLang("hi")}
-                className={cn(
-                  "px-2.5 py-1 text-xs font-semibold transition-colors",
-                  empLang === "hi" ? "bg-royal text-white" : "hover:bg-cloud",
-                )}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slategray hover:text-navy"
               >
-                हिंदी
-              </button>
-              <button
-                type="button"
-                aria-pressed={empLang === "en"}
-                onClick={() => selectEmpLang("en")}
-                className={cn(
-                  "px-2.5 py-1 text-xs font-semibold transition-colors",
-                  empLang === "en" ? "bg-royal text-white" : "hover:bg-cloud",
-                )}
-              >
-                EN
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
-          )}
-        </div>
-        {redirectTo === "/request-deployment" && (
-          <p className="mt-2 text-sm text-royal">Sign in to submit a security deployment request.</p>
-        )}
-        <form
-          className="mt-6 space-y-3"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setError("");
-            try {
-              const user = await login(email, password);
-              if (isEmployee) {
-                await api("/employee/preferences", {
-                  method: "PATCH",
-                  json: { locale: empLang },
-                }).catch(() => {});
-              } else if (isSupervisor) {
-                await api("/supervisor/preferences", {
-                  method: "PATCH",
-                  json: { locale: empLang },
-                }).catch(() => {});
-              }
-              toast({ title: "Logged in successfully", type: "success" });
-              const portal = PORTAL_BY_ROLE[user.role];
-              const targetPortalPrefix =
-                portal === "admin"
-                  ? "/app/admin"
-                  : portal === "client"
-                    ? "/app/client"
-                    : portal === "supervisor"
-                      ? "/app/supervisor"
-                      : "/app/employee";
+          </div>
 
-              if (
-                redirectTo &&
-                (redirectTo === "/request-deployment" || redirectTo.startsWith(targetPortalPrefix))
-              ) {
-                navigate(redirectTo, { replace: true });
-                return;
-              }
-              if (portal === "admin") navigate("/app/admin/dashboard", { replace: true });
-              else if (portal === "client") navigate("/app/client", { replace: true });
-              else if (portal === "supervisor") navigate("/app/supervisor/dashboard", { replace: true });
-              else navigate("/app/employee", { replace: true });
-            } catch (err) {
-              const status = (err as { status?: number })?.status;
-              const msg =
-                status && status >= 500
-                  ? "Server unavailable (check that the API server is running on port 8787)."
-                  : err instanceof Error && err.message && err.message !== "Request failed"
-                    ? err.message
-                    : "Invalid credentials";
-              toast({ title: msg, type: "error" });
-              setError(msg);
-            }
-          }}
-        >
-          <Input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder={isEmployee ? empT.workEmailOrPhone : "Email"}
-            required
-          />
-          <Input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder={isEmployee ? empT.passwordLabel : "Password"}
-            required
-          />
-          {error && <p className="text-sm text-red-600">{error}</p>}
-          <Button className="w-full" type="submit">
-            {isEmployee ? empT.signInBtn : "Sign in"}
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <Button className="w-full" type="submit" disabled={submitting}>
+            {submitting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Signing in...
+              </>
+            ) : (
+              <>
+                Sign In <ArrowRight className="h-4 w-4" />
+              </>
+            )}
           </Button>
         </form>
-        <p className="mt-4 text-xs text-slategray">
-          <Link to="/login/client">Client</Link> · <Link to="/login/employee">Employee</Link> ·{" "}
-          <Link to="/login/supervisor">Supervisor</Link> · <Link to="/login/admin">Admin</Link>
-        </p>
+
+        <div className="mt-5 border-t border-navy/10 pt-5 text-center text-sm text-slategray">
+          Don&apos;t have an account?{" "}
+          <Link to="/signup" className="font-semibold text-royal hover:underline">
+            Sign up
+          </Link>
+        </div>
       </Card>
-    </div>
+    </AuthShell>
   );
 }

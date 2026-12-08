@@ -2,13 +2,14 @@ import { DEFAULT_ROLE_PERMISSIONS, ROLE_LABELS, type Role } from "@sentricore/sh
 import { db, hashPassword, id, nowIso } from "./index.js";
 
 export async function seedFoundationData() {
+  const allowDemoSeed = process.env.SENTRICORE_ALLOW_DEMO_SEED === "1";
   const org = (await db.prepare(`SELECT id, name, legal_name FROM organizations LIMIT 1`).get()) as
     | { id: string; name: string; legal_name: string | null }
     | undefined;
   if (!org) return;
 
-  // 1. Ensure organization profile fields are populated
-  if (!org.legal_name) {
+  // 1. Populate demo organization metadata only when demo seeding is explicitly enabled
+  if (allowDemoSeed && !org.legal_name) {
     await db.prepare(
       `UPDATE organizations SET
          legal_name = ?,
@@ -32,42 +33,44 @@ export async function seedFoundationData() {
     ).run(org.name, org.name, nowIso(), org.id);
   }
 
-  // 2. Ensure branches have codes & statuses, plus a second branch for cross-branch isolation
+  // 2. Ensure branches reference existing organization records; only seed demo second branch/user in demo mode
   const branches = (await db.prepare(`SELECT id, code, name FROM branches WHERE organization_id = ?`).all(org.id)) as Array<{
     id: string;
     code: string | null;
     name: string;
   }>;
-  if (branches[0] && !branches[0].code) {
+  if (allowDemoSeed && branches[0] && !branches[0].code) {
     await db.prepare(
       `UPDATE branches SET code = 'DEL-HQ', operating_region = 'North India', status = 'active' WHERE id = ?`,
     ).run(branches[0].id);
   }
 
-  let secondBranch = branches.find((b) => b.code === "MUM-01");
-  if (!secondBranch && branches.length < 2) {
-    const mumId = id("br_");
-    await db.prepare(
-      `INSERT INTO branches (id, organization_id, code, name, address, city, state, pin_code, phone, email, operating_region, status)
-       VALUES (?, ?, 'MUM-01', 'Demo Branch — Mumbai West', 'Andheri East, MIDC (Demo)', 'Mumbai', 'Maharashtra', '400093', '+91-22-4000-0002', 'mumbai@demo.sentricore.local', 'West India', 'active')`,
-    ).run(mumId, org.id);
-    secondBranch = { id: mumId, code: "MUM-01", name: "Demo Branch — Mumbai West" };
-  }
-
   const primaryBranchId = branches[0]?.id ?? null;
 
-  // 3. Ensure branch@demo.sentricore.local exists
-  const branchUser = (await db
-    .prepare(`SELECT id FROM users WHERE email = 'branch@demo.sentricore.local'`)
-    .get()) as { id: string } | undefined;
-  if (!branchUser && primaryBranchId) {
-    await db.prepare(
-      `INSERT INTO users (id, email, password_hash, full_name, phone, role, organization_id, branch_id, locale, is_active, is_demo)
-       VALUES (?, 'branch@demo.sentricore.local', ?, 'Vikramaditya Rao', '+91-9000000009', 'branch_admin', ?, ?, 'en', 1, 1)
-       ON CONFLICT (email) DO NOTHING`,
-    ).run(id("usr_"), hashPassword("Demo@12345"), org.id, primaryBranchId);
+  if (allowDemoSeed) {
+    let secondBranch = branches.find((b) => b.code === "MUM-01");
+    if (!secondBranch && branches.length < 2) {
+      const mumId = id("br_");
+      await db.prepare(
+        `INSERT INTO branches (id, organization_id, code, name, address, city, state, pin_code, phone, email, operating_region, status)
+         VALUES (?, ?, 'MUM-01', 'Demo Branch — Mumbai West', 'Andheri East, MIDC (Demo)', 'Mumbai', 'Maharashtra', '400093', '+91-22-4000-0002', 'mumbai@demo.sentricore.local', 'West India', 'active')`,
+      ).run(mumId, org.id);
+      secondBranch = { id: mumId, code: "MUM-01", name: "Demo Branch — Mumbai West" };
+    }
+
+    // 3. Ensure branch@demo.sentricore.local exists only in demo mode
+    const branchUser = (await db
+      .prepare(`SELECT id FROM users WHERE email = 'branch@demo.sentricore.local'`)
+      .get()) as { id: string } | undefined;
+    if (!branchUser && primaryBranchId) {
+      await db.prepare(
+        `INSERT INTO users (id, email, password_hash, full_name, phone, role, organization_id, branch_id, locale, is_active, is_demo)
+         VALUES (?, 'branch@demo.sentricore.local', ?, 'Vikramaditya Rao', '+91-9000000009', 'branch_admin', ?, ?, 'en', 1, 1)
+         ON CONFLICT (email) DO NOTHING`,
+      ).run(id("usr_"), hashPassword("Demo@12345"), org.id, primaryBranchId);
+    }
+    await db.prepare(`UPDATE users SET is_demo = 1 WHERE email LIKE '%@demo.sentricore.local'`).run();
   }
-  await db.prepare(`UPDATE users SET is_demo = 1 WHERE email LIKE '%@demo.sentricore.local'`).run();
 
   // 4. Seed system roles & permissions
   const systemRoles: Array<{ code: Role; scope: string; desc: string }> = [

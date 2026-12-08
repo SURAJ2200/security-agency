@@ -299,7 +299,7 @@ export function SimpleEmployeeLayout() {
           {/* Tablet Responsive Drawer (768px to 1023px) */}
           {drawerOpen && (
             <div className="fixed inset-0 z-50 flex lg:hidden">
-              <div className="w-64 bg-navy text-white shadow-2xl">{renderSidebarContent(true)}</div>
+              <div className="w-64 max-w-[85vw] bg-navy text-white shadow-2xl">{renderSidebarContent(true)}</div>
               <div className="flex-1 bg-black/50" onClick={() => setDrawerOpen(false)} />
             </div>
           )}
@@ -428,16 +428,16 @@ export function SimpleEmployeeLayout() {
             {/* MobileHeader (below 768px only) */}
             <header
               data-testid="employee-mobile-header"
-              className="sticky top-0 z-30 flex items-center justify-between border-b border-navy/10 bg-white px-4 py-3 md:hidden"
+              className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-navy/10 bg-white px-3 py-3 sm:px-4 md:hidden"
             >
-              <Link to="/app/employee" className="flex items-center gap-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-navy text-white">
+              <Link to="/app/employee" className="flex min-w-0 items-center gap-2">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-navy text-white">
                   <Shield className="h-5 w-5" />
                 </div>
-                <span className="text-base font-bold text-navy">{t.appTitle}</span>
+                <span className="truncate text-base font-bold text-navy">{t.appTitle}</span>
               </Link>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
                 <div
                   role="group"
                   aria-label="Language"
@@ -498,7 +498,7 @@ export function SimpleEmployeeLayout() {
             {/* EmployeePageContent — Full available width on tablet/desktop, safe bottom padding on mobile */}
             <main
               data-testid="employee-page-content"
-              className="w-full flex-1 p-4 pb-24 md:p-6 md:pb-8"
+              className="w-full flex-1 p-3 pb-24 sm:p-4 sm:pb-24 md:p-6 md:pb-8"
             >
               <Outlet />
             </main>

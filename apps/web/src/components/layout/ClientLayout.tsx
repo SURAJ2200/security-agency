@@ -135,13 +135,14 @@ export function ClientLayout() {
     if (selectedClientId) localStorage.setItem("sc_client_org", selectedClientId);
   }, [selectedClientId]);
 
-  const { data: sessionData } = useQuery({
+  const { data: sessionData, error: sessionError } = useQuery({
     queryKey: ["client-session", selectedClientId],
     queryFn: () =>
       api<ClientSessionData>(
         selectedClientId ? `/client/session?clientId=${encodeURIComponent(selectedClientId)}` : "/client/session",
       ),
     enabled: Boolean(user),
+    retry: false,
   });
 
   const { data: notifData } = useQuery({
@@ -283,7 +284,7 @@ export function ClientLayout() {
 
           {mobileOpen && (
             <div className="fixed inset-0 z-50 flex lg:hidden">
-              <div className="w-64 bg-navy text-white shadow-2xl">{renderSidebar(true)}</div>
+              <div className="w-64 max-w-[85vw] bg-navy text-white shadow-2xl">{renderSidebar(true)}</div>
               <div className="flex-1 bg-black/50" onClick={() => setMobileOpen(false)} />
             </div>
           )}
@@ -291,7 +292,7 @@ export function ClientLayout() {
           <div className="flex min-w-0 flex-1 flex-col">
             <header
               className={cn(
-                "sticky top-0 z-30 flex flex-nowrap items-center justify-between gap-3 border-b px-4 py-2.5 backdrop-blur",
+                "sticky top-0 z-30 flex flex-nowrap items-center justify-between gap-2 border-b px-3 py-2.5 backdrop-blur sm:gap-3 sm:px-4",
                 dark ? "border-white/10 bg-slate-900/90" : "border-navy/10 bg-white/90",
               )}
             >
@@ -312,7 +313,7 @@ export function ClientLayout() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1 sm:gap-2">
                 {(sessionData?.memberships?.length ?? 0) > 1 && (
                   <select
                     aria-label="Switch client organization"
@@ -321,7 +322,7 @@ export function ClientLayout() {
                       setSelectedClientId(e.target.value);
                       setSelectedSiteId("all");
                     }}
-                    className="h-8 max-w-[160px] rounded-lg border border-navy/15 bg-white px-2 text-xs text-slate-900"
+                    className="h-8 max-w-[105px] truncate rounded-lg border border-navy/15 bg-white px-2 text-xs text-slate-900 sm:max-w-[160px]"
                   >
                     {sessionData?.memberships.map((m) => (
                       <option key={m.client_id} value={m.client_id}>
@@ -360,7 +361,7 @@ export function ClientLayout() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-8 px-2"
+                  className="hidden h-8 px-2 sm:inline-flex"
                   title="Help & Support"
                   onClick={() => navigate("/app/client/support")}
                 >
@@ -405,8 +406,21 @@ export function ClientLayout() {
               </div>
             </header>
 
-            <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">
-              <Outlet />
+            <main className="mx-auto w-full max-w-[1440px] flex-1 p-3 sm:p-6">
+              {sessionError && !sessionData ? (
+                <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-navy/15 bg-white p-6 text-center shadow-sm dark:border-white/10 dark:bg-slate-900">
+                  <ShieldCheck className="mx-auto h-10 w-10 text-royal" />
+                  <h2 className="mt-3 font-display text-lg font-bold">Client Account Active — Pending Organization Link</h2>
+                  <p className="mt-1.5 text-sm text-slategray">
+                    {(sessionError as Error).message || "Your account is active and awaiting assignment to a Client organization by SentriCore Admin."}
+                  </p>
+                  <p className="mt-2 text-xs text-slategray">
+                    An administrator can link your Client Organization under Access Control → Users.
+                  </p>
+                </div>
+              ) : (
+                <Outlet />
+              )}
             </main>
           </div>
         </div>

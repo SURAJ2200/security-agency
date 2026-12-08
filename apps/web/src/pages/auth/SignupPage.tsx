@@ -1,0 +1,344 @@
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  Phone,
+  User,
+} from "lucide-react";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { useToast } from "@/components/ui/toast";
+import { api } from "@/lib/api";
+import { useAuth, type AuthUser } from "@/lib/auth";
+import { cn } from "@/lib/utils";
+import { AuthShell } from "./AuthShell";
+import { resolvePortalDestination } from "./LoginPage";
+
+type AccountType = "employee" | "supervisor" | "client";
+
+const ACCOUNT_OPTIONS: Array<{
+  type: AccountType;
+  title: string;
+  subtitle: string;
+}> = [
+  {
+    type: "employee",
+    title: "Employee",
+    subtitle: "Shifts, GPS/QR attendance, leave & payslips",
+  },
+  {
+    type: "supervisor",
+    title: "Supervisor",
+    subtitle: "Site monitoring, verification & daily reports",
+  },
+  {
+    type: "client",
+    title: "Client",
+    subtitle: "Site coverage, attendance, incidents & billing",
+  },
+];
+
+type SignupResponse = {
+  requiresVerification: boolean;
+  message?: string;
+  token?: string;
+  user: AuthUser;
+};
+
+export function SignupPage() {
+  const { setSession } = useAuth();
+  const navigate = useNavigate();
+  const { toast } = useToast();
+
+  const [accountType, setAccountType] = useState<AccountType | "">("");
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [verificationNotice, setVerificationNotice] = useState("");
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setVerificationNotice("");
+
+    if (!accountType) {
+      setError("Please select an account type.");
+      return;
+    }
+    if (fullName.trim().length < 2) {
+      setError("Full name must be at least 2 characters.");
+      return;
+    }
+    if (!email.trim().includes("@")) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+    if (phone.trim().length < 8) {
+      setError("Please enter a valid phone number (at least 8 digits).");
+      return;
+    }
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Password and confirmation do not match.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await api<SignupResponse>("/auth/signup", {
+        method: "POST",
+        json: {
+          fullName: fullName.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          password,
+          confirmPassword,
+          accountType,
+        },
+      });
+
+      if (res.token && !res.requiresVerification) {
+        const loggedUser = setSession(res.token, res.user);
+        toast({ title: "Account created successfully", type: "success" });
+        navigate(resolvePortalDestination(loggedUser), { replace: true });
+        return;
+      }
+
+      setVerificationNotice(
+        res.message || "Account registered. Please verify your email address before signing in.",
+      );
+      toast({ title: "Registration complete", type: "success" });
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message && err.message !== "Request failed"
+          ? err.message
+          : "Unable to create account. Please check your details.";
+      setError(msg);
+      toast({ title: msg, type: "error" });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <AuthShell
+      badge="Create SentriCore Account"
+      headline="Join Your Security Operations Workspace"
+      subtitle="Register as an Employee, Field Supervisor, or Client organization user backed by live PostgreSQL RBAC."
+    >
+      <Card className="border-navy/10 bg-white p-6 shadow-xl sm:p-8">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-navy">Create your account</h1>
+          <p className="mt-1 text-sm text-slategray">
+            Select your account type below and complete your registration details.
+          </p>
+        </div>
+
+        {verificationNotice ? (
+          <div className="mt-6 space-y-4 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950">
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+              <div className="space-y-1">
+                <p className="font-semibold">Registration Recorded</p>
+                <p className="text-sm">{verificationNotice}</p>
+              </div>
+            </div>
+            <Button asChild className="w-full">
+              <Link to="/login">Go to Sign In</Link>
+            </Button>
+          </div>
+        ) : (
+          <form className="mt-5 space-y-4" onSubmit={handleSubmit} noValidate>
+            <div className="space-y-1.5">
+              <label htmlFor="signup-account-type" className="block text-xs font-semibold uppercase tracking-wide text-navy">
+                Account Type <span className="text-red-500" aria-hidden="true">*</span>
+              </label>
+              <select
+                id="signup-account-type"
+                required
+                aria-required="true"
+                value={accountType}
+                onChange={(e) => setAccountType(e.target.value as AccountType | "")}
+                className={cn(
+                  "flex h-11 w-full rounded-md border border-navy/15 bg-white px-3 text-sm outline-none ring-royal/40 focus:ring-2",
+                  !accountType ? "text-slategray" : "font-medium text-navy",
+                )}
+              >
+                <option value="" disabled>
+                  Select account type
+                </option>
+                {ACCOUNT_OPTIONS.map((opt) => (
+                  <option key={opt.type} value={opt.type} className="text-navy">
+                    {opt.title} — {opt.subtitle}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <div className="space-y-1.5 sm:col-span-2">
+                <label htmlFor="signup-name" className="block text-xs font-semibold uppercase tracking-wide text-navy">
+                  Full Name
+                </label>
+                <div className="relative">
+                  <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slategray" />
+                  <Input
+                    id="signup-name"
+                    autoComplete="name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Enter your full legal name"
+                    className="pl-9"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="signup-email" className="block text-xs font-semibold uppercase tracking-wide text-navy">
+                  Email Address
+                </label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slategray" />
+                  <Input
+                    id="signup-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@company.com"
+                    className="pl-9"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="signup-phone" className="block text-xs font-semibold uppercase tracking-wide text-navy">
+                  Phone Number
+                </label>
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slategray" />
+                  <Input
+                    id="signup-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="pl-9"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="signup-password" className="block text-xs font-semibold uppercase tracking-wide text-navy">
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slategray" />
+                  <Input
+                    id="signup-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Minimum 8 characters"
+                    className="pl-9 pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slategray hover:text-navy"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="signup-confirm" className="block text-xs font-semibold uppercase tracking-wide text-navy">
+                  Confirm Password
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slategray" />
+                  <Input
+                    id="signup-confirm"
+                    type={showConfirm ? "text" : "password"}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter password"
+                    className="pl-9 pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    aria-label={showConfirm ? "Hide confirmation password" : "Show confirmation password"}
+                    onClick={() => setShowConfirm((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slategray hover:text-navy"
+                  >
+                    {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-slategray">
+              Role assignment and branch/site/organization access are governed by your administrator. Admin accounts cannot be created via public signup.
+            </p>
+
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <Button className="w-full" type="submit" disabled={submitting}>
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Creating account...
+                </>
+              ) : (
+                <>
+                  Create Account <ArrowRight className="h-4 w-4" />
+                </>
+              )}
+            </Button>
+          </form>
+        )}
+
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-navy/10 pt-5 text-sm">
+          <span className="text-slategray">Already have an account?</span>
+          <Link to="/login" className="font-semibold text-royal hover:underline">
+            Sign in →
+          </Link>
+        </div>
+      </Card>
+    </AuthShell>
+  );
+}

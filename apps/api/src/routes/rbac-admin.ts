@@ -23,6 +23,9 @@ rbacAdminRoutes.get("/metadata", requirePermission("administration", "view"), as
   const managers = await db
     .prepare(`SELECT id, full_name, email, role FROM users WHERE is_active = 1 ORDER BY full_name ASC`)
     .all();
+  const clients = await db
+    .prepare(`SELECT id, client_code, name, status FROM clients ORDER BY name ASC`)
+    .all();
 
   return c.json({
     modules: EMPLOYEE_PORTAL_MODULES,
@@ -35,6 +38,7 @@ rbacAdminRoutes.get("/metadata", requirePermission("administration", "view"), as
     branches,
     employees,
     managers,
+    clients,
   });
 });
 
@@ -188,16 +192,17 @@ rbacAdminRoutes.get("/users", requirePermission("administration", "view"), async
   const users = await db
     .prepare(
       `SELECT u.id, u.email, u.full_name, u.phone, u.role, u.branch_id, u.department_id,
-              u.designation_id, u.reporting_manager_id, u.employee_id, u.portal_access,
+              u.designation_id, u.reporting_manager_id, u.employee_id, u.client_id, u.portal_access,
               u.is_active, u.last_login_at, u.created_at,
               b.name as branch_name, dep.name as department_name, des.name as designation_name,
-              emp.employee_code, mgr.full_name as reporting_manager_name
+              emp.employee_code, mgr.full_name as reporting_manager_name, cli.name as client_name
        FROM users u
        LEFT JOIN branches b ON b.id = u.branch_id
        LEFT JOIN departments dep ON dep.id = u.department_id
        LEFT JOIN designations des ON des.id = u.designation_id
        LEFT JOIN employees emp ON emp.id = u.employee_id
        LEFT JOIN users mgr ON mgr.id = u.reporting_manager_id
+       LEFT JOIN clients cli ON cli.id = u.client_id
        ORDER BY u.created_at DESC`,
     )
     .all() as any[];
@@ -224,8 +229,9 @@ const createUserRbacSchema = z.object({
   email: z.string().email(),
   fullName: z.string().min(2).max(160),
   phone: z.string().max(30).optional().nullable(),
-  password: z.string().min(6).default("Demo@12345"),
+  password: z.string().min(8, "Password must be at least 8 characters"),
   employeeId: z.string().optional().nullable(),
+  clientId: z.string().optional().nullable(),
   departmentId: z.string().optional().nullable(),
   designationId: z.string().optional().nullable(),
   branchId: z.string().optional().nullable(),
@@ -248,12 +254,14 @@ rbacAdminRoutes.post("/users", requirePermission("administration", "create"), as
   const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string } | undefined;
   const userId = id("usr_");
   const primaryRole = d.roles[0];
+  const now = nowIso();
 
   await db.prepare(
     `INSERT INTO users (
        id, email, password_hash, full_name, phone, role, organization_id, branch_id,
-       department_id, designation_id, reporting_manager_id, employee_id, portal_access, is_active
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       department_id, designation_id, reporting_manager_id, employee_id, client_id, portal_access, is_active,
+       email_verified, email_verified_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
   ).run(
     userId,
     email,
@@ -267,9 +275,20 @@ rbacAdminRoutes.post("/users", requirePermission("administration", "create"), as
     d.designationId || null,
     d.reportingManagerId || null,
     d.employeeId || null,
+    d.clientId || null,
     d.portalAccess,
     d.isActive ? 1 : 0,
+    now,
   );
+
+  if (d.clientId) {
+    const clientRole = primaryRole === "client_site_manager" ? "client_site_manager" : "client_org_admin";
+    await db.prepare(
+      `INSERT INTO client_account_memberships (id, user_id, client_id, role, status)
+       VALUES (?, ?, ?, ?, 'active')
+       ON CONFLICT (user_id, client_id) DO UPDATE SET role = excluded.role, status = 'active'`,
+    ).run(id("cam_"), userId, d.clientId, clientRole);
+  }
 
   for (let i = 0; i < d.roles.length; i++) {
     await db.prepare(
@@ -296,6 +315,7 @@ rbacAdminRoutes.post("/users", requirePermission("administration", "create"), as
 
 const patchUserAccessSchema = z.object({
   employeeId: z.string().optional().nullable(),
+  clientId: z.string().optional().nullable(),
   departmentId: z.string().optional().nullable(),
   designationId: z.string().optional().nullable(),
   branchId: z.string().optional().nullable(),
@@ -327,10 +347,13 @@ rbacAdminRoutes.patch("/users/:id/access", requirePermission("administration", "
   const d = parsed.data;
 
   const nextPrimaryRole = d.roles && d.roles.length > 0 ? d.roles[0] : prev.role;
+  const nextClientId = d.clientId !== undefined ? d.clientId : prev.client_id;
+  const nextEmpId = d.employeeId !== undefined ? d.employeeId : prev.employee_id;
 
   await db.prepare(
     `UPDATE users SET
        employee_id = ?,
+       client_id = ?,
        department_id = ?,
        designation_id = ?,
        branch_id = ?,
@@ -340,7 +363,8 @@ rbacAdminRoutes.patch("/users/:id/access", requirePermission("administration", "
        is_active = COALESCE(?, is_active)
      WHERE id = ?`,
   ).run(
-    d.employeeId !== undefined ? d.employeeId : prev.employee_id,
+    nextEmpId,
+    nextClientId,
     d.departmentId !== undefined ? d.departmentId : prev.department_id,
     d.designationId !== undefined ? d.designationId : prev.designation_id,
     d.branchId !== undefined ? d.branchId : prev.branch_id,
@@ -350,6 +374,26 @@ rbacAdminRoutes.patch("/users/:id/access", requirePermission("administration", "
     typeof d.isActive === "boolean" ? (d.isActive ? 1 : 0) : null,
     targetId,
   );
+
+  if (nextEmpId) {
+    await db.prepare(
+      `UPDATE employees SET user_id = ?, department_id = COALESCE(?, department_id), reporting_manager_id = COALESCE(?, reporting_manager_id) WHERE id = ?`,
+    ).run(
+      targetId,
+      d.departmentId !== undefined ? d.departmentId : prev.department_id,
+      d.reportingManagerId !== undefined ? d.reportingManagerId : prev.reporting_manager_id,
+      nextEmpId,
+    );
+  }
+
+  if (nextClientId) {
+    const clientRole = nextPrimaryRole === "client_site_manager" ? "client_site_manager" : "client_org_admin";
+    await db.prepare(
+      `INSERT INTO client_account_memberships (id, user_id, client_id, role, status)
+       VALUES (?, ?, ?, ?, 'active')
+       ON CONFLICT (user_id, client_id) DO UPDATE SET role = excluded.role, status = 'active'`,
+    ).run(id("cam_"), targetId, nextClientId, clientRole);
+  }
 
   if (d.roles) {
     await db.prepare(`DELETE FROM user_roles WHERE user_id = ?`).run(targetId);

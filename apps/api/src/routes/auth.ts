@@ -1,18 +1,54 @@
 import { Hono } from "hono";
 import {
   acceptInvitationSchema,
+  bootstrapAdminSchema,
   changePasswordSchema,
   loginSchema,
   passwordResetConfirmSchema,
   profileUpdateSchema,
+  signupSchema,
 } from "@sentricore/shared";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { db, hashPassword, hashToken, id, nowIso, verifyPassword, type DbUser } from "../db/index.js";
 import { getBearer, getRoleRecord, loadUserByToken, requireAuth } from "../middleware/auth.js";
 import { audit, auditExtended, recordSecurityEvent } from "../services/audit.js";
-import { computeEffectiveAccess } from "../services/rbac.js";
+import { computeEffectiveAccess, ensureDefaultRbacRoles } from "../services/rbac.js";
 
 export const authRoutes = new Hono();
+
+const BOOTSTRAP_LOCK_KEY = 94827101;
+
+const SIGNUP_ROLE_MAP = {
+  employee: { role: "security_guard", portalAccess: "employee" },
+  supervisor: { role: "field_supervisor", portalAccess: "supervisor" },
+  client: { role: "client_org_admin", portalAccess: "client" },
+} as const;
+
+function isVerificationBypassEnabled(): boolean {
+  return process.env.AUTH_SKIP_EMAIL_VERIFICATION === "true";
+}
+
+function getConfiguredBootstrapSecret(): string | null {
+  const secret = process.env.BOOTSTRAP_SECRET?.trim();
+  if (!secret || secret.length < 8) return null;
+  return secret;
+}
+
+function verifyBootstrapSecret(provided: string): boolean {
+  const configured = getConfiguredBootstrapSecret();
+  if (!configured) return false;
+  const left = Buffer.from(provided);
+  const right = Buffer.from(configured);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+class HttpFlowError extends Error {
+  status: 400 | 403 | 409 | 503;
+  constructor(status: 400 | 403 | 409 | 503, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
 
 async function attachPermissions(user: Omit<DbUser, "password_hash">) {
   const roleRec = await getRoleRecord(user.role);
@@ -27,6 +63,329 @@ async function attachPermissions(user: Omit<DbUser, "password_hash">) {
     dashboardWidgets: access?.dashboardWidgets ?? [],
   };
 }
+
+authRoutes.get("/setup-status", async (c) => {
+  const row = (await db
+    .prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'super_admin'`)
+    .get()) as { c: number };
+  const bootstrapConfigured = Boolean(getConfiguredBootstrapSecret());
+  return c.json({
+    setupRequired: row.c === 0,
+    bootstrapConfigured,
+  });
+});
+
+authRoutes.post("/setup-admin", async (c) => {
+  if (!getConfiguredBootstrapSecret()) {
+    return c.json(
+      { error: "Initial setup is unavailable: BOOTSTRAP_SECRET is not configured on the server." },
+      503,
+    );
+  }
+
+  const parsed = bootstrapAdminSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+  const d = parsed.data;
+
+  if (!verifyBootstrapSecret(d.bootstrapSecret)) {
+    await recordSecurityEvent({
+      eventType: "bootstrap_failed_secret",
+      severity: "critical",
+      details: { email: d.email.toLowerCase() },
+    });
+    return c.json({ error: "Invalid bootstrap setup secret." }, 403);
+  }
+
+  const email = d.email.trim().toLowerCase();
+  const userId = id("usr_");
+  const sessionToken = randomBytes(32).toString("hex");
+  const expires = new Date(Date.now() + 1000 * 60 * 60 * 12).toISOString();
+  const now = nowIso();
+
+  try {
+    await db.transaction(async () => {
+      // Transaction-scoped advisory lock prevents concurrent requests creating multiple initial Super Admins
+      await db.prepare(`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_KEY})`).get();
+
+      const adminCount = (await db
+        .prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'super_admin'`)
+        .get()) as { c: number };
+      if (adminCount.c > 0) {
+        throw new HttpFlowError(409, "Initial Super Admin setup has already been completed.");
+      }
+
+      const existingEmail = await db.prepare(`SELECT id FROM users WHERE email = ?`).get(email);
+      if (existingEmail) {
+        throw new HttpFlowError(409, "A user with this email already exists.");
+      }
+
+      await ensureDefaultRbacRoles();
+
+      let org = (await db.prepare(`SELECT id FROM organizations LIMIT 1`).get()) as { id: string } | undefined;
+      let orgId = org?.id;
+      if (!orgId) {
+        orgId = id("org_");
+        await db.prepare(
+          `INSERT INTO organizations (
+             id, name, legal_name, display_name, tagline, email, phone,
+             city, state, financial_year, currency, timezone, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '2026-27', 'INR', 'Asia/Kolkata', ?)`,
+        ).run(
+          orgId,
+          d.organizationName,
+          d.legalName?.trim() || d.organizationName,
+          d.organizationName,
+          "Smarter Security. Stronger Protection.",
+          email,
+          d.phone,
+          d.branchCity,
+          d.branchState,
+          now,
+        );
+      }
+
+      let branch = (await db
+        .prepare(`SELECT id FROM branches WHERE organization_id = ? LIMIT 1`)
+        .get(orgId)) as { id: string } | undefined;
+      let branchId = branch?.id;
+      if (!branchId) {
+        branchId = id("br_");
+        await db.prepare(
+          `INSERT INTO branches (id, organization_id, code, name, city, state, phone, email, status)
+           VALUES (?, ?, 'HQ-01', ?, ?, ?, ?, ?, 'active')`,
+        ).run(branchId, orgId, d.branchName, d.branchCity, d.branchState, d.phone, email);
+      }
+
+      const baseSettings: Record<string, unknown> = {
+        "system.config": {
+          company_timezone: "Asia/Kolkata",
+          currency: "INR",
+          default_language: "en",
+          date_format: "DD/MM/YYYY",
+          financial_year_start_month: 4,
+          invoice_prefix: "SC-INV-",
+          quotation_prefix: "SC-QT-",
+          employee_prefix: "SC-EMP-",
+          max_upload_mb: 10,
+          attendance_geofence_default_m: 150,
+          attendance_grace_minutes: 15,
+          require_maker_checker_payroll: true,
+          require_maker_checker_finance: true,
+        },
+        "security.policy": {
+          enforce_mfa_admins: false,
+          session_timeout_minutes: 720,
+          password_min_length: 8,
+          max_failed_logins: 5,
+          lockout_minutes: 30,
+        },
+        branding: {
+          name: d.organizationName,
+          legalName: d.legalName?.trim() || d.organizationName,
+          tagline: "Smarter Security. Stronger Protection.",
+          email,
+          phone: d.phone,
+          demoMode: false,
+        },
+      };
+
+      for (const [k, v] of Object.entries(baseSettings)) {
+        await db.prepare(
+          `INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING`,
+        ).run(k, JSON.stringify(v), now);
+      }
+
+      const ltCount = (await db
+        .prepare(`SELECT COUNT(*) as c FROM leave_types WHERE organization_id = ?`)
+        .get(orgId)) as { c: number };
+      if (ltCount.c === 0) {
+        await db.prepare(
+          `INSERT INTO leave_types (id, organization_id, name, code, paid, annual_allowance) VALUES (?, ?, 'Casual Leave', 'CL', 1, 12)`,
+        ).run(id("lt_"), orgId);
+        await db.prepare(
+          `INSERT INTO leave_types (id, organization_id, name, code, paid, annual_allowance) VALUES (?, ?, 'Sick Leave', 'SL', 1, 8)`,
+        ).run(id("lt_"), orgId);
+        await db.prepare(
+          `INSERT INTO leave_types (id, organization_id, name, code, paid, annual_allowance) VALUES (?, ?, 'Earned Leave', 'EL', 1, 15)`,
+        ).run(id("lt_"), orgId);
+      }
+
+      const deptCount = (await db
+        .prepare(`SELECT COUNT(*) as c FROM departments WHERE organization_id = ?`)
+        .get(orgId)) as { c: number };
+      if (deptCount.c === 0) {
+        const opsDeptId = id("dept_");
+        const hrDeptId = id("dept_");
+        const finDeptId = id("dept_");
+        const salesDeptId = id("dept_");
+        for (const dept of [
+          [opsDeptId, "OPS", "Field Operations", "Guarding, patrol and site supervision"],
+          [hrDeptId, "HR", "Human Resources", "Recruitment, onboarding, verification and leave"],
+          [finDeptId, "FIN", "Finance & Payroll", "Billing, collections, payroll and compliance"],
+          [salesDeptId, "SLS", "Sales & Client Relations", "Lead acquisition, surveys and contracts"],
+        ]) {
+          await db.prepare(
+            `INSERT INTO departments (id, organization_id, branch_id, code, name, description, status)
+             VALUES (?, ?, ?, ?, ?, ?, 'active')`,
+          ).run(dept[0], orgId, branchId, dept[1], dept[2], dept[3]);
+        }
+        for (const des of [
+          ["SG", "Security Guard", "L1"],
+          ["HG", "Head Guard", "L2"],
+          ["FS", "Field Supervisor", "L3"],
+          ["SO", "Security Officer", "L4"],
+          ["OM", "Operations Manager", "L5"],
+        ]) {
+          await db.prepare(
+            `INSERT INTO designations (id, organization_id, department_id, code, name, grade, status)
+             VALUES (?, ?, ?, ?, ?, ?, 'active')`,
+          ).run(id("des_"), orgId, opsDeptId, des[0], des[1], des[2]);
+        }
+      }
+
+      await db.prepare(
+        `INSERT INTO users (
+           id, email, password_hash, full_name, phone, role, organization_id, branch_id,
+           portal_access, locale, is_active, is_demo, email_verified, email_verified_at
+         ) VALUES (?, ?, ?, ?, ?, 'super_admin', ?, ?, 'admin', 'en', 1, 0, 1, ?)`,
+      ).run(userId, email, hashPassword(d.password), d.fullName, d.phone, orgId, branchId, now);
+
+      await db.prepare(
+        `INSERT INTO user_roles (id, user_id, role_code, is_primary, assigned_by)
+         VALUES (?, ?, 'super_admin', 1, ?) ON CONFLICT (user_id, role_code) DO NOTHING`,
+      ).run(id("ur_"), userId, userId);
+
+      await db.prepare(
+        `INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`,
+      ).run(id("ses_"), userId, hashToken(sessionToken), expires);
+
+      await auditExtended({
+        actorUserId: userId,
+        action: "setup_admin_completed",
+        entityType: "organization",
+        entityId: orgId,
+        organizationId: orgId,
+        branchId,
+        newValue: { email, organizationName: d.organizationName, branchName: d.branchName },
+      });
+
+      await recordSecurityEvent({
+        organizationId: orgId,
+        userId,
+        eventType: "setup_admin_completed",
+        severity: "info",
+        details: { email },
+      });
+    })();
+  } catch (err) {
+    if (err instanceof HttpFlowError) {
+      return c.json({ error: err.message }, err.status);
+    }
+    throw err;
+  }
+
+  const user = (await db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId)) as DbUser;
+  const { password_hash: _, ...safe } = user;
+  return c.json({ token: sessionToken, expiresAt: expires, user: await attachPermissions(safe) }, 201);
+});
+
+authRoutes.post("/signup", async (c) => {
+  const parsed = signupSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+  const d = parsed.data;
+
+  const email = d.email.trim().toLowerCase();
+  const existing = await db.prepare(`SELECT id FROM users WHERE email = ?`).get(email);
+  if (existing) {
+    return c.json({ error: "An account with this email address already exists." }, 409);
+  }
+
+  const mapped = SIGNUP_ROLE_MAP[d.accountType];
+  const skipVerification = isVerificationBypassEnabled();
+  const userId = id("usr_");
+  const now = nowIso();
+  const sessionToken = skipVerification ? randomBytes(32).toString("hex") : null;
+  const expires = new Date(Date.now() + 1000 * 60 * 60 * 12).toISOString();
+
+  await db.transaction(async () => {
+    const org = (await db.prepare(`SELECT id FROM organizations LIMIT 1`).get()) as { id: string } | undefined;
+
+    await db.prepare(
+      `INSERT INTO users (
+         id, email, password_hash, full_name, phone, role, organization_id,
+         portal_access, locale, is_active, is_demo, email_verified, email_verified_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'en', 1, 0, ?, ?)`,
+    ).run(
+      userId,
+      email,
+      hashPassword(d.password),
+      d.fullName,
+      d.phone,
+      mapped.role,
+      org?.id ?? null,
+      mapped.portalAccess,
+      skipVerification ? 1 : 0,
+      skipVerification ? now : null,
+    );
+
+    await db.prepare(
+      `INSERT INTO user_roles (id, user_id, role_code, is_primary, assigned_by)
+       VALUES (?, ?, ?, 1, ?) ON CONFLICT (user_id, role_code) DO NOTHING`,
+    ).run(id("ur_"), userId, mapped.role, userId);
+
+    if (sessionToken) {
+      await db.prepare(
+        `INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`,
+      ).run(id("ses_"), userId, hashToken(sessionToken), expires);
+    }
+
+    await auditExtended({
+      actorUserId: userId,
+      action: "public_signup",
+      entityType: "user",
+      entityId: userId,
+      organizationId: org?.id ?? null,
+      newValue: { email, accountType: d.accountType, role: mapped.role, emailVerified: skipVerification },
+    });
+
+    await recordSecurityEvent({
+      organizationId: org?.id ?? null,
+      userId,
+      eventType: "user_registered",
+      severity: "info",
+      details: { accountType: d.accountType, role: mapped.role, verificationBypassed: skipVerification },
+    });
+  })();
+
+  if (!sessionToken) {
+    return c.json(
+      {
+        requiresVerification: true,
+        message: "Account registered. Email verification is required before signing in.",
+        user: {
+          id: userId,
+          email,
+          full_name: d.fullName,
+          role: mapped.role,
+          portalAccess: mapped.portalAccess,
+        },
+      },
+      201,
+    );
+  }
+
+  const created = (await db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId)) as DbUser;
+  const { password_hash: _, ...safe } = created;
+  return c.json(
+    {
+      requiresVerification: false,
+      token: sessionToken,
+      expiresAt: expires,
+      user: await attachPermissions(safe),
+    },
+    201,
+  );
+});
 
 authRoutes.post("/login", async (c) => {
   const body = loginSchema.safeParse(await c.req.json().catch(() => ({})));
@@ -43,7 +402,7 @@ authRoutes.post("/login", async (c) => {
       severity: "warning",
       details: { email, reason: "unknown_user" },
     });
-    return c.json({ error: "Invalid credentials" }, 401);
+    return c.json({ error: "Invalid email or password" }, 401);
   }
 
   if (user.is_active !== 1) {
@@ -76,7 +435,18 @@ authRoutes.post("/login", async (c) => {
       severity: lockedUntil ? "critical" : "warning",
       details: { email, attempts },
     });
-    return c.json({ error: "Invalid credentials" }, 401);
+    return c.json({ error: "Invalid email or password" }, 401);
+  }
+
+  if (!isVerificationBypassEnabled() && user.email_verified === 0) {
+    await recordSecurityEvent({
+      organizationId: user.organization_id,
+      userId: user.id,
+      eventType: "login_blocked_unverified",
+      severity: "warning",
+      details: { email },
+    });
+    return c.json({ error: "Email verification is required before signing in." }, 403);
   }
 
   await db.prepare(
@@ -173,7 +543,6 @@ authRoutes.post("/change-password", requireAuth, async (c) => {
     nowIso(),
     user.id,
   );
-  // Revoke other sessions
   const currentToken = getBearer(c);
   if (currentToken) {
     await db.prepare(`DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`).run(
@@ -204,9 +573,9 @@ authRoutes.post("/password-reset-request", async (c) => {
   const payload = (await c.req.json().catch(() => ({}))) as { email?: string };
   const email = typeof payload.email === "string" ? payload.email.toLowerCase().trim() : "";
   if (email) {
-    const user = (await db.prepare(`SELECT id, organization_id FROM users WHERE email = ? AND is_active = 1`).get(email)) as
-      | { id: string; organization_id: string | null }
-      | undefined;
+    const user = (await db
+      .prepare(`SELECT id, organization_id FROM users WHERE email = ? AND is_active = 1`)
+      .get(email)) as { id: string; organization_id: string | null } | undefined;
     if (user) {
       const rawToken = randomBytes(24).toString("hex");
       const expiresAt = new Date(Date.now() + 1000 * 60 * 60).toISOString();
@@ -293,11 +662,12 @@ authRoutes.post("/accept-invitation", async (c) => {
   const fullName = body.data.full_name?.trim() || inv.full_name;
   const sessionToken = randomBytes(32).toString("hex");
   const expires = new Date(Date.now() + 1000 * 60 * 60 * 12).toISOString();
+  const now = nowIso();
 
   await db.transaction(async () => {
     await db.prepare(
-      `INSERT INTO users (id, email, password_hash, full_name, phone, role, organization_id, branch_id, locale, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'en', 1)`,
+      `INSERT INTO users (id, email, password_hash, full_name, phone, role, organization_id, branch_id, locale, is_active, email_verified, email_verified_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'en', 1, 1, ?)`,
     ).run(
       userId,
       inv.email.toLowerCase(),
@@ -307,9 +677,10 @@ authRoutes.post("/accept-invitation", async (c) => {
       inv.role,
       inv.organization_id,
       inv.branch_id,
+      now,
     );
     await db.prepare(`UPDATE user_invitations SET status = 'accepted', accepted_at = ? WHERE id = ?`).run(
-      nowIso(),
+      now,
       inv.id,
     );
     await db.prepare(`INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`).run(

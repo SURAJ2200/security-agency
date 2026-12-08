@@ -166,9 +166,10 @@ supervisorReplacementRoutes.get(
          LEFT JOIN branches b ON b.id = e.branch_id
          WHERE e.status = 'active'
            AND e.verification_status = 'verified'
-           AND e.id NOT IN (SELECT employee_id FROM leave_requests WHERE status = 'approved' AND start_date <= ? AND end_date >= ?)
+           AND e.training_status = 'completed'
+           AND e.id NOT IN (SELECT employee_id FROM leave_requests WHERE status = 'approved' AND start_date <= ? AND end_date >= ? AND employee_id IS NOT NULL)
            AND e.id NOT IN (SELECT employee_id FROM shifts WHERE shift_date = ? AND status != 'cancelled' AND employee_id IS NOT NULL)
-           AND e.id NOT IN (SELECT employee_id FROM deployments WHERE site_id = ? AND status = 'active')
+           AND e.id NOT IN (SELECT employee_id FROM deployments WHERE site_id = ? AND status = 'active' AND employee_id IS NOT NULL)
          ORDER BY active_deployments ASC, e.full_name ASC LIMIT 30`,
       )
       .all(targetDate, targetDate, targetDate, siteId);

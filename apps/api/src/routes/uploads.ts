@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import { Hono } from "hono";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { requireAuth } from "../middleware/auth.js";
@@ -5,11 +6,21 @@ import { audit } from "../services/audit.js";
 
 export const uploadRoutes = new Hono();
 
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "application/pdf"];
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+
+function getSigningSecret(): string {
+  return process.env.UPLOAD_SIGNING_SECRET || process.env.JWT_SECRET || "demo-upload-secret";
+}
+
+function getSupabaseStorageClient() {
+  const url = process.env.SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) return null;
+  return createClient(url, serviceKey, { auth: { persistSession: false } });
+}
 
 function sign(objectKey: string, expiresAt: number) {
-  const secret = process.env.UPLOAD_SIGNING_SECRET || process.env.JWT_SECRET || "demo-upload-secret";
-  return createHmac("sha256", secret).update(`${objectKey}:${expiresAt}`).digest("hex");
+  return createHmac("sha256", getSigningSecret()).update(`${objectKey}:${expiresAt}`).digest("hex");
 }
 
 function safeEqual(a: string, b: string) {
@@ -23,7 +34,7 @@ uploadRoutes.post("/signed-url", requireAuth, async (c) => {
   const user = c.get("user");
   const body = await c.req.json();
   const contentType = String(body.contentType || "");
-  const filename = String(body.filename || "upload.bin");
+  const filename = String(body.filename || "upload.bin").replace(/[^a-zA-Z0-9._-]/g, "_");
 
   if (!ALLOWED_TYPES.includes(contentType)) {
     return c.json({ error: "Unsupported file type" }, 400);
@@ -34,15 +45,59 @@ uploadRoutes.post("/signed-url", requireAuth, async (c) => {
 
   const objectKey = `private/${user.organization_id || "org"}/${user.id}/${Date.now()}-${randomBytes(4).toString("hex")}-${filename}`;
   const expiresAt = Date.now() + 10 * 60 * 1000;
-  const signature = sign(objectKey, expiresAt);
 
-  await audit(user.id, "signed_url", "upload", objectKey, { contentType, expiresAt });
+  const supabase = getSupabaseStorageClient();
+  const bucket = process.env.SUPABASE_STORAGE_BUCKET || "sentricore-evidence";
+  if (supabase) {
+    const { data, error } = await supabase.storage.from(bucket).createSignedUploadUrl(objectKey);
+    if (!error && data?.signedUrl) {
+      await audit(user.id, "signed_url", "upload", objectKey, { contentType, expiresAt, provider: "supabase" });
+      return c.json({
+        uploadUrl: data.signedUrl,
+        objectKey,
+        expiresAt,
+        provider: "supabase",
+        note: "Private Supabase Storage signed upload URL issued.",
+      });
+    }
+  }
+
+  const signature = sign(objectKey, expiresAt);
+  await audit(user.id, "signed_url", "upload", objectKey, { contentType, expiresAt, provider: "local_hmac" });
 
   return c.json({
     uploadUrl: `/api/uploads/demo-put?key=${encodeURIComponent(objectKey)}&exp=${expiresAt}&sig=${signature}`,
     objectKey,
     expiresAt,
-    note: "Signed URL required. Demo sink does not persist binary bodies.",
+    provider: "local_hmac",
+    note: "Signed URL required. Demo sink does not persist binary bodies unless Supabase Storage credentials are configured.",
+  });
+});
+
+uploadRoutes.get("/download-url", requireAuth, async (c) => {
+  const user = c.get("user");
+  const key = c.req.query("key") || "";
+  if (!key || key.includes("..") || !key.startsWith(`private/${user.organization_id || "org"}/`)) {
+    return c.json({ error: "Forbidden or invalid object key" }, 403);
+  }
+
+  const supabase = getSupabaseStorageClient();
+  const bucket = process.env.SUPABASE_STORAGE_BUCKET || "sentricore-evidence";
+  if (supabase) {
+    const { data, error } = await supabase.storage.from(bucket).createSignedUrl(key, 600);
+    if (!error && data?.signedUrl) {
+      await audit(user.id, "signed_download_url", "upload", key, { provider: "supabase" });
+      return c.json({ downloadUrl: data.signedUrl, objectKey: key, expiresInSeconds: 600, provider: "supabase" });
+    }
+  }
+
+  const expiresAt = Date.now() + 10 * 60 * 1000;
+  const sig = sign(key, expiresAt);
+  return c.json({
+    downloadUrl: `/api/uploads/demo-put?key=${encodeURIComponent(key)}&exp=${expiresAt}&sig=${sig}`,
+    objectKey: key,
+    expiresInSeconds: 600,
+    provider: "local_hmac",
   });
 });
 

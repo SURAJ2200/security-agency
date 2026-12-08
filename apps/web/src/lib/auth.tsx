@@ -43,6 +43,7 @@ type AuthContextValue = {
   user: AuthUser | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<AuthUser>;
+  setSession: (token: string, user: AuthUser) => AuthUser;
   logout: () => Promise<void>;
   portalPath: string;
   refresh: () => Promise<void>;
@@ -86,6 +87,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data.user;
   }, []);
 
+  const setSession = useCallback((token: string, nextUser: AuthUser) => {
+    setToken(token);
+    setUser(nextUser);
+    return nextUser;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api("/auth/logout", { method: "POST" });
@@ -115,8 +122,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ user, loading, login, logout, portalPath, refresh, can }),
-    [user, loading, login, logout, portalPath, refresh, can],
+    () => ({ user, loading, login, setSession, logout, portalPath, refresh, can }),
+    [user, loading, login, setSession, logout, portalPath, refresh, can],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

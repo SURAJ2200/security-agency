@@ -80,7 +80,7 @@ export function DataTable<T extends object>({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="relative w-full max-w-xs">
+        <div className="relative w-full sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slategray" />
           <Input
             value={globalFilter}
@@ -96,7 +96,7 @@ export function DataTable<T extends object>({
               <Columns3 className="h-4 w-4" /> Columns
             </Button>
             {showCols && (
-              <div className="absolute right-0 z-30 mt-1 w-48 rounded-lg border border-navy/15 bg-white p-2 shadow-lg">
+              <div className="absolute left-0 z-30 mt-1 w-48 max-w-[calc(100vw-2rem)] rounded-lg border border-navy/15 bg-white p-2 shadow-lg sm:left-auto sm:right-0">
                 {table
                   .getAllLeafColumns()
                   .filter((col) => col.getCanHide())
@@ -181,7 +181,7 @@ export function DataTable<T extends object>({
         </table>
       </div>
 
-      <div className="flex items-center justify-between text-xs text-slategray">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slategray">
         <span>
           Page {table.getState().pagination.pageIndex + 1} of {Math.max(1, table.getPageCount())} ·{" "}
           {table.getFilteredRowModel().rows.length} records

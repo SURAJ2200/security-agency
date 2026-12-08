@@ -373,4 +373,6 @@ export type DbUser = {
   designation_id?: string | null;
   reporting_manager_id?: string | null;
   portal_access?: string | null;
+  email_verified?: number;
+  email_verified_at?: string | null;
 };

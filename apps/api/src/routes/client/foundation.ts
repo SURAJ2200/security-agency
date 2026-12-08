@@ -1,5 +1,6 @@
 import { CLIENT_PERMISSIONS, CLIENT_ROLE_PERMISSIONS } from "@sentricore/shared";
 import { Hono } from "hono";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { db, hashPassword, id, nowIso } from "../../db/index.js";
 import { requireClientPerm, resolveClientContext, siteFilterSql } from "../../middleware/client-scope.js";
@@ -248,6 +249,7 @@ const inviteClientUserSchema = z.object({
   email: z.string().email(),
   fullName: z.string().min(2).max(160),
   phone: z.string().max(30).optional().nullable(),
+  password: z.string().min(8).optional(),
   role: z.enum(["client_site_manager", "client_org_admin"]).default("client_site_manager"),
   siteIds: z.array(z.string()).default([]),
 });
@@ -273,22 +275,27 @@ clientFoundationRoutes.post("/users/invite", requireClientPerm("client.users.man
     return c.json({ error: "Cannot invite internal SentriCore staff as client portal user" }, 400);
   }
 
-  const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
+  const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string } | undefined;
   let userId = existingUser?.id;
+  let generatedPassword: string | undefined;
   if (!userId) {
     userId = id("usr_");
+    const rawPassword = d.password || randomBytes(12).toString("base64url");
+    if (!d.password) generatedPassword = rawPassword;
+    const now = nowIso();
     await db.prepare(
-      `INSERT INTO users (id, email, password_hash, full_name, phone, role, organization_id, client_id, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      `INSERT INTO users (id, email, password_hash, full_name, phone, role, organization_id, client_id, is_active, email_verified, email_verified_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`,
     ).run(
       userId,
       email,
-      hashPassword("Demo@12345"),
+      hashPassword(rawPassword),
       d.fullName.trim(),
       d.phone?.trim() || null,
       d.role,
-      org.id,
+      org?.id || null,
       ctx.clientId,
+      now,
     );
   }
 
@@ -316,7 +323,7 @@ clientFoundationRoutes.post("/users/invite", requireClientPerm("client.users.man
     newValue: { email, role: d.role, clientId: ctx.clientId, siteIds: d.siteIds },
   });
 
-  return c.json({ id: userId, email, role: d.role, status: "active" }, 201);
+  return c.json({ id: userId, email, role: d.role, status: "active", temporaryPassword: generatedPassword }, 201);
 });
 
 clientFoundationRoutes.patch("/users/:id", requireClientPerm("client.users.manage"), async (c) => {

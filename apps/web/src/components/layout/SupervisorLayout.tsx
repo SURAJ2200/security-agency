@@ -382,7 +382,7 @@ export function SupervisorLayout() {
           {/* Tablet / Mobile Full Navigation Drawer */}
           {drawerOpen && (
             <div className="fixed inset-0 z-50 flex lg:hidden">
-              <div className="w-64 bg-navy text-white shadow-2xl">{renderSidebarContent(true)}</div>
+              <div className="w-64 max-w-[85vw] bg-navy text-white shadow-2xl">{renderSidebarContent(true)}</div>
               <div className="flex-1 bg-black/50" onClick={() => setDrawerOpen(false)} />
             </div>
           )}
@@ -393,7 +393,7 @@ export function SupervisorLayout() {
             <header
               data-testid="supervisor-header"
               className={cn(
-                "sticky top-0 z-30 flex items-center justify-between gap-3 border-b px-4 py-2.5 backdrop-blur lg:px-6",
+                "sticky top-0 z-30 flex items-center justify-between gap-2 border-b px-3 py-2.5 backdrop-blur sm:gap-3 sm:px-4 lg:px-6",
                 dark ? "border-white/10 bg-slate-900/95 text-slate-100" : "border-navy/10 bg-white/95 text-navy",
               )}
             >
@@ -421,7 +421,7 @@ export function SupervisorLayout() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 {(sessionData?.sites?.length ?? 0) > 0 && (
                   <select
                     aria-label={t.filterSite}
@@ -563,7 +563,7 @@ export function SupervisorLayout() {
               </div>
             )}
 
-            <main className="w-full flex-1 p-4 pb-24 md:p-6 md:pb-8">
+            <main className="w-full flex-1 p-3 pb-24 sm:p-4 sm:pb-24 md:p-6 md:pb-8">
               <Outlet />
             </main>
           </div>
@@ -575,13 +575,13 @@ export function SupervisorLayout() {
             <div className="flex-1 bg-black/40" onClick={() => setNotifOpen(false)} />
             <div className="flex h-full w-full max-w-md flex-col bg-white p-4 text-navy shadow-2xl dark:bg-slate-900 dark:text-slate-100">
               <div className="flex items-center justify-between border-b border-navy/10 pb-3 dark:border-white/10">
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                   <Bell className="h-4 w-4 text-royal" />
                   <h2 className="text-base font-bold">
                     {t.notifications} ({unreadCount})
                   </h2>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                   {unreadCount > 0 && (
                     <Button size="sm" variant="outline" onClick={() => readAllMut.mutate()}>
                       {t.markAllRead}

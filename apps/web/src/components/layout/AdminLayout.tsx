@@ -320,7 +320,7 @@ export function AdminLayout() {
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div className="fixed inset-0 bg-black/50" onClick={() => setMobileOpen(false)} />
-          <aside className="relative z-10 h-full w-72 bg-navy text-white shadow-xl">
+          <aside className="relative z-10 h-full w-72 max-w-[85vw] bg-navy text-white shadow-xl">
             {renderSidebarContent(true)}
           </aside>
         </div>
@@ -330,7 +330,7 @@ export function AdminLayout() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header
           className={cn(
-            "sticky top-0 z-30 flex w-full items-center justify-between gap-4 border-b px-4 py-2.5 backdrop-blur md:px-6",
+            "sticky top-0 z-30 flex w-full items-center justify-between gap-2 border-b px-3 py-2.5 backdrop-blur sm:gap-4 sm:px-4 md:px-6",
             dark ? "border-white/10 bg-slate-900/90" : "border-navy/10 bg-white/90",
           )}
         >
@@ -383,14 +383,14 @@ export function AdminLayout() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5 lg:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5 lg:gap-3">
             {/* Branch Selector */}
             <select
               aria-label="Branch scope selector"
               value={selectedBranch}
               onChange={(e) => setSelectedBranch(e.target.value)}
               className={cn(
-                "h-9 max-w-[210px] truncate rounded-lg border px-3 text-xs font-medium",
+                "h-8 max-w-[115px] truncate rounded-lg border px-2 text-xs font-medium sm:h-9 sm:max-w-[190px] sm:px-3 lg:max-w-[210px]",
                 dark ? "border-white/15 bg-slate-800 text-white" : "border-navy/15 bg-white text-navy",
               )}
             >
@@ -409,9 +409,11 @@ export function AdminLayout() {
                 <Button
                   size="sm"
                   onClick={() => setQuickCreateOpen((v) => !v)}
-                  className="h-9 gap-1 text-xs"
+                  aria-label="Quick Create"
+                  className="h-8 gap-1 px-2 text-xs sm:h-9 sm:px-3"
                 >
-                  <Plus className="h-3.5 w-3.5" /> Quick Create
+                  <Plus className="h-3.5 w-3.5" />
+                  <span className="hidden md:inline">Quick Create</span>
                 </Button>
                 {quickCreateOpen && (
                   <div className="absolute right-0 z-40 mt-1 w-48 rounded-lg border border-navy/15 bg-white p-1 text-navy shadow-xl">
@@ -437,7 +439,7 @@ export function AdminLayout() {
             <Button
               variant="outline"
               size="sm"
-              className="h-9 gap-1.5 text-xs"
+              className="h-8 gap-1 px-2 text-xs sm:h-9 sm:gap-1.5 sm:px-3"
               onClick={() => navigate("/app/admin/communications")}
               aria-label="Notifications"
             >
@@ -449,7 +451,7 @@ export function AdminLayout() {
             <Button
               variant="ghost"
               size="icon"
-              className="h-9 w-9"
+              className="h-8 w-8 sm:h-9 sm:w-9"
               onClick={() => setDark((v) => !v)}
               aria-label="Toggle theme"
             >
@@ -483,7 +485,7 @@ export function AdminLayout() {
           </div>
         </header>
 
-        <main className="w-full flex-1 p-4 md:p-6">
+        <main className="w-full flex-1 p-3 sm:p-4 md:p-6">
           <Outlet />
         </main>
       </div>

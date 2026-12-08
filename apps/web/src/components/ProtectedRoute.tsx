@@ -23,16 +23,9 @@ export function ProtectedRoute({
   }
 
   if (!user) {
-    const loginPath = location.pathname.startsWith("/app/admin")
-      ? "/login/admin"
-      : location.pathname.startsWith("/app/supervisor")
-        ? "/login/supervisor"
-        : location.pathname.startsWith("/app/employee")
-          ? "/login/employee"
-          : "/login/client";
     return (
       <Navigate
-        to={loginPath}
+        to="/login"
         replace
         state={{ from: `${location.pathname}${location.search}` }}
       />

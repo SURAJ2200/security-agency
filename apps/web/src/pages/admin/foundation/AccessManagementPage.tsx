@@ -39,7 +39,9 @@ export function AccessManagementPage() {
     email: "",
     fullName: "",
     phone: "",
+    password: "",
     employeeId: "",
+    clientId: "",
     departmentId: "",
     designationId: "",
     branchId: "",
@@ -119,6 +121,7 @@ export function AccessManagementPage() {
         body: JSON.stringify({
           ...newUserForm,
           employeeId: newUserForm.employeeId || null,
+          clientId: newUserForm.clientId || null,
           departmentId: newUserForm.departmentId || null,
           designationId: newUserForm.designationId || null,
           branchId: newUserForm.branchId || null,
@@ -126,8 +129,9 @@ export function AccessManagementPage() {
         }),
       }),
     onSuccess: () => {
-      toast.success("Employee user account created (default password: Demo@12345)");
+      toast.success("User account created");
       setCreatingUser(false);
+      setNewUserForm((prev) => ({ ...prev, email: "", fullName: "", phone: "", password: "" }));
       qc.invalidateQueries({ queryKey: ["admin", "rbac", "users"] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -139,6 +143,7 @@ export function AccessManagementPage() {
         method: "PATCH",
         body: JSON.stringify({
           employeeId: editingUser.employee_id || null,
+          clientId: editingUser.client_id || null,
           departmentId: editingUser.department_id || null,
           designationId: editingUser.designation_id || null,
           branchId: editingUser.branch_id || null,
@@ -271,15 +276,22 @@ export function AccessManagementPage() {
 
       {creatingUser && (
         <Card className="space-y-3 border-royal/30 bg-royal/5">
-          <CardTitle>Create & Assign Employee Portal User</CardTitle>
+          <CardTitle>Create & Assign Portal User</CardTitle>
           <div className="grid gap-3 md:grid-cols-3">
             <Input placeholder="Full Name *" value={newUserForm.fullName} onChange={(e) => setNewUserForm({ ...newUserForm, fullName: e.target.value })} />
             <Input placeholder="Email *" value={newUserForm.email} onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })} />
             <Input placeholder="Phone" value={newUserForm.phone} onChange={(e) => setNewUserForm({ ...newUserForm, phone: e.target.value })} />
+            <Input type="password" placeholder="Initial Password (min 8 chars) *" value={newUserForm.password} onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })} />
             <select className="h-11 rounded-md border border-navy/15 bg-white px-3 text-sm" value={newUserForm.employeeId} onChange={(e) => setNewUserForm({ ...newUserForm, employeeId: e.target.value })}>
               <option value="">Link Employee Record (Optional)</option>
               {(meta?.employees || []).map((emp: any) => (
                 <option key={emp.id} value={emp.id}>{emp.full_name} ({emp.employee_code})</option>
+              ))}
+            </select>
+            <select className="h-11 rounded-md border border-navy/15 bg-white px-3 text-sm" value={newUserForm.clientId} onChange={(e) => setNewUserForm({ ...newUserForm, clientId: e.target.value })}>
+              <option value="">Link Client Org (Optional)</option>
+              {(meta?.clients || []).map((cli: any) => (
+                <option key={cli.id} value={cli.id}>{cli.name}</option>
               ))}
             </select>
             <select className="h-11 rounded-md border border-navy/15 bg-white px-3 text-sm" value={newUserForm.branchId} onChange={(e) => setNewUserForm({ ...newUserForm, branchId: e.target.value })}>
@@ -310,6 +322,7 @@ export function AccessManagementPage() {
               <option value="employee">Employee Portal</option>
               <option value="admin">Admin Center</option>
               <option value="supervisor">Supervisor Portal</option>
+              <option value="client">Client Portal</option>
             </select>
           </div>
           <div>
@@ -337,7 +350,7 @@ export function AccessManagementPage() {
           </div>
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="outline" onClick={() => setCreatingUser(false)}>Cancel</Button>
-            <Button size="sm" disabled={!newUserForm.email || !newUserForm.fullName || newUserForm.roles.length === 0 || createUserMut.isPending} onClick={() => createUserMut.mutate()}>
+            <Button size="sm" disabled={!newUserForm.email || !newUserForm.fullName || newUserForm.password.length < 8 || newUserForm.roles.length === 0 || createUserMut.isPending} onClick={() => createUserMut.mutate()}>
               Create User Account
             </Button>
           </div>
@@ -530,6 +543,14 @@ export function AccessManagementPage() {
                 <Button size="sm" variant="ghost" onClick={() => setEditingUser(null)}>Close</Button>
               </div>
               <div className="grid gap-3 md:grid-cols-3">
+                <select className="h-10 rounded-md border border-navy/15 bg-white px-3 text-sm" value={editingUser.employee_id || ""} onChange={(e) => setEditingUser({ ...editingUser, employee_id: e.target.value || null })}>
+                  <option value="">No Linked Employee</option>
+                  {(meta?.employees || []).map((emp: any) => <option key={emp.id} value={emp.id}>{emp.full_name} ({emp.employee_code})</option>)}
+                </select>
+                <select className="h-10 rounded-md border border-navy/15 bg-white px-3 text-sm" value={editingUser.client_id || ""} onChange={(e) => setEditingUser({ ...editingUser, client_id: e.target.value || null })}>
+                  <option value="">No Linked Client Org</option>
+                  {(meta?.clients || []).map((cli: any) => <option key={cli.id} value={cli.id}>{cli.name}</option>)}
+                </select>
                 <select className="h-10 rounded-md border border-navy/15 bg-white px-3 text-sm" value={editingUser.branch_id || ""} onChange={(e) => setEditingUser({ ...editingUser, branch_id: e.target.value || null })}>
                   <option value="">No Branch</option>
                   {(meta?.branches || []).map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}

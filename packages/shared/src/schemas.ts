@@ -7,6 +7,41 @@ export const loginSchema = z.object({
   password: z.string().min(8),
 });
 
+export const signupAccountTypes = ["employee", "supervisor", "client"] as const;
+
+export const signupSchema = z
+  .object({
+    fullName: z.string().trim().min(2, "Full name is required").max(160),
+    email: z.string().trim().email("Enter a valid email address").max(180),
+    phone: z.string().trim().min(8, "Valid phone number is required").max(20),
+    password: z.string().min(8, "Password must be at least 8 characters").max(128),
+    confirmPassword: z.string().min(8, "Confirm your password").max(128),
+    accountType: z.enum(signupAccountTypes),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  });
+
+export const bootstrapAdminSchema = z
+  .object({
+    bootstrapSecret: z.string().min(1, "Bootstrap secret is required"),
+    organizationName: z.string().trim().min(2, "Organization name is required").max(180),
+    legalName: z.string().trim().max(200).optional(),
+    branchName: z.string().trim().min(2, "Branch name is required").max(150).default("Headquarters"),
+    branchCity: z.string().trim().min(2, "City is required").max(100),
+    branchState: z.string().trim().min(2, "State is required").max(100),
+    fullName: z.string().trim().min(2, "Full name is required").max(160),
+    email: z.string().trim().email("Enter a valid email address").max(180),
+    phone: z.string().trim().min(8, "Valid phone number is required").max(20),
+    password: z.string().min(8, "Password must be at least 8 characters").max(128),
+    confirmPassword: z.string().min(8, "Confirm your password").max(128),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  });
+
 export const contactLeadSchema = z.object({
   name: z.string().min(2).max(120),
   email: z.string().email(),

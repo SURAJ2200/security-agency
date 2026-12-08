@@ -1,11 +1,13 @@
 import { BRAND, SERVICE_SLUGS } from "@sentricore/shared";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Menu, Shield, X } from "lucide-react";
+import { ChevronDown, LayoutDashboard, Menu, Shield, X } from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import { resolvePortalDestination } from "@/pages/auth/LoginPage";
 
 const serviceLabels: Record<string, string> = {
   "residential-security": "Residential",
@@ -32,6 +34,9 @@ const serviceLabels: Record<string, string> = {
 export function PublicShell() {
   const [open, setOpen] = useState(false);
   const [mega, setMega] = useState(false);
+  const { user } = useAuth();
+  const primaryActionTarget = user ? resolvePortalDestination(user) : "/request-deployment";
+  const primaryActionLabel = user ? "Dashboard" : "Request Security";
   const { data: brandingData } = useQuery({
     queryKey: ["public-branding"],
     queryFn: () => api<{ branding: { name?: string; logoUrl?: string | null } | null }>("/public/settings/branding"),
@@ -64,7 +69,7 @@ export function PublicShell() {
                 Services <ChevronDown className="h-4 w-4" />
               </button>
               {mega && (
-                <div className="absolute left-1/2 top-full z-50 w-[640px] -translate-x-1/2 pt-3">
+                <div className="absolute left-1/2 top-full z-50 w-[640px] max-w-[calc(100vw-2rem)] -translate-x-1/2 pt-3">
                   <div className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-navy p-4 shadow-2xl">
                     {SERVICE_SLUGS.map((slug) => (
                       <Link
@@ -90,11 +95,11 @@ export function PublicShell() {
             </NavLink>
           </nav>
           <div className="hidden items-center gap-2 lg:flex">
-            <Button asChild variant="ghost" className="text-cloud hover:bg-white/10 hover:text-cloud">
-              <Link to="/login/client">Client Login</Link>
-            </Button>
             <Button asChild variant="gold">
-              <Link to="/request-deployment">Request Security</Link>
+              <Link to={primaryActionTarget}>
+                {user && <LayoutDashboard className="h-4 w-4" />}
+                {primaryActionLabel}
+              </Link>
             </Button>
           </div>
           <button className="lg:hidden" onClick={() => setOpen((v) => !v)} aria-label="Menu">
@@ -109,8 +114,7 @@ export function PublicShell() {
               ["/industries", "Industries"],
               ["/careers", "Careers"],
               ["/contact", "Contact"],
-              ["/login/employee", "Employee Login"],
-              ["/request-deployment", "Request Security"],
+              [primaryActionTarget, primaryActionLabel],
             ].map(([to, label]) => (
               <Link key={to} to={to} className="block py-2" onClick={() => setOpen(false)}>
                 {label}
@@ -123,7 +127,7 @@ export function PublicShell() {
       <Outlet />
 
       <footer className="border-t border-navy/10 bg-navy text-cloud">
-        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-14 md:grid-cols-4">
+        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-14 sm:grid-cols-2 md:grid-cols-4">
           <div className="md:col-span-1">
             <div className="mb-3 flex items-center gap-2 font-display text-xl font-bold">
               <Shield className="text-gold" /> SentriCore
@@ -145,9 +149,11 @@ export function PublicShell() {
           <div>
             <h4 className="mb-3 font-semibold text-gold">Portals</h4>
             <div className="space-y-2 text-sm text-cloud/75">
-              <Link to="/login/client">Client Login</Link>
+              <Link to="/login">Portal Login</Link>
               <br />
-              <Link to="/login/employee">Employee Login</Link>
+              <Link to="/signup">Create Account</Link>
+              <br />
+              <Link to="/login/supervisor">Supervisor Login</Link>
               <br />
               <Link to="/login/admin">Admin Login</Link>
               <br />
@@ -175,7 +181,7 @@ export function PublicShell() {
       <a
         href="https://wa.me/910000000000"
         className={cn(
-          "fixed bottom-5 right-5 z-40 rounded-full bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-lg",
+          "fixed bottom-4 right-4 z-40 rounded-full bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-lg sm:bottom-5 sm:right-5 sm:px-4 sm:py-3 sm:text-sm",
         )}
         target="_blank"
         rel="noreferrer"

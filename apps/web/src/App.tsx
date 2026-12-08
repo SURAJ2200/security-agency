@@ -8,6 +8,8 @@ import { useAuth } from "@/lib/auth";
 import { PublicShell } from "@/components/layout/PublicShell";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { LoginPage } from "@/pages/auth/LoginPage";
+import { SetupAdminPage } from "@/pages/auth/SetupAdminPage";
+import { SignupPage } from "@/pages/auth/SignupPage";
 import {
   AcceptInvitationPage,
   AdminNotFoundPage,
@@ -353,10 +355,13 @@ export default function App() {
         <Route path="faq" element={<FaqPage />} />
         <Route path="privacy" element={<LegalPage kind="privacy" />} />
         <Route path="terms" element={<LegalPage kind="terms" />} />
-        <Route path="login/client" element={<LoginPage audience="client" />} />
-        <Route path="login/employee" element={<LoginPage audience="employee" />} />
-        <Route path="login/supervisor" element={<LoginPage audience="supervisor" />} />
-        <Route path="login/admin" element={<LoginPage audience="admin" />} />
+        <Route path="login" element={<LoginPage />} />
+        <Route path="signup" element={<SignupPage />} />
+        <Route path="setup-admin" element={<SetupAdminPage />} />
+        <Route path="login/client" element={<LoginPage />} />
+        <Route path="login/employee" element={<LoginPage />} />
+        <Route path="login/supervisor" element={<LoginPage />} />
+        <Route path="login/admin" element={<LoginPage />} />
         <Route path="accept-invitation" element={<AcceptInvitationPage />} />
         <Route path="reset-password" element={<ResetPasswordPage />} />
       </Route>

@@ -12,6 +12,9 @@ function isPublicPath(method: string, path: string): boolean {
 
   const rules: Array<{ method: string; match: RegExp | string }> = [
     { method: "GET", match: "/api/health" },
+    { method: "GET", match: "/api/auth/setup-status" },
+    { method: "POST", match: "/api/auth/setup-admin" },
+    { method: "POST", match: "/api/auth/signup" },
     { method: "POST", match: "/api/auth/login" },
     { method: "GET", match: "/api/auth/session" },
     { method: "POST", match: "/api/auth/password-reset-request" },

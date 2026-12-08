@@ -153,19 +153,19 @@ function EmployeeLayoutInner() {
           </aside>
 
           {mobileOpen && <button type="button" aria-label="Close menu" className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden" onClick={() => setMobileOpen(false)} />}
-          <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col bg-navy text-white transition-transform lg:hidden", mobileOpen ? "translate-x-0" : "-translate-x-full")}>
+          <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col bg-navy text-white transition-transform lg:hidden", mobileOpen ? "translate-x-0" : "-translate-x-full")}>
             <div className="flex h-[68px] items-center justify-between border-b border-white/10 px-4"><div className="flex items-center gap-2.5"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-royal"><Shield className="h-5 w-5" /></div><div><p className="text-sm font-bold">SentriCore</p><p className="text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p></div></div><button type="button" onClick={() => setMobileOpen(false)}><X className="h-5 w-5" /></button></div>
             {renderNav(true)}
           </aside>
 
           <div className={cn("flex min-h-screen min-w-0 flex-1 flex-col pb-16 md:pb-0 lg:pb-0", collapsed ? "lg:ml-[76px]" : "lg:ml-64")}>
-            <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between border-b border-navy/10 bg-white/95 px-4 backdrop-blur md:px-6 dark:border-white/10 dark:bg-slate-900/95">
-              <div className="flex min-w-0 items-center gap-3">
+            <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between gap-2 border-b border-navy/10 bg-white/95 px-3 backdrop-blur sm:px-4 md:px-6 dark:border-white/10 dark:bg-slate-900/95">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                 <Button size="icon" variant="outline" className="lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu className="h-5 w-5" /></Button>
                 <div className="hidden md:block"><p className="text-[11px] uppercase tracking-wider text-slate-500">{t.employeePortal}</p><p className="truncate text-sm font-bold">{breadcrumb}</p></div>
                 <div className="md:hidden"><p className="text-sm font-bold">{t.employeePortal}</p><p className="truncate text-xs text-slate-500">{bootstrap?.employee?.designation || roleLabel}</p></div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <Button size="icon" variant="ghost" onClick={() => setDark((v) => !v)} aria-label="Toggle theme">{dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}</Button>
                 <Link to="/app/employee/messages" aria-label={t.messages}><Button size="icon" variant="ghost" className="relative"><Bell className="h-4 w-4" /></Button></Link>
                 <Link to="/app/employee/profile" className="hidden items-center gap-2 lg:flex"><div className="flex h-9 w-9 items-center justify-center rounded-full bg-royal text-sm font-bold text-white">{(bootstrap?.employee?.full_name || user?.full_name || "E").slice(0, 2).toUpperCase()}</div><div className="hidden xl:block"><p className="max-w-[160px] truncate text-sm font-semibold">{bootstrap?.employee?.full_name || user?.full_name}</p><p className="text-xs text-slate-500">{bootstrap?.employee?.employee_code || roleLabel}</p></div></Link>
@@ -199,7 +199,7 @@ function EmployeeLayoutInner() {
                 </div>
               </div>
             </header>
-            <main className="flex-1 p-4 md:p-6 xl:p-8"><div className="mx-auto max-w-[1500px]"><Outlet /></div></main>
+            <main className="flex-1 p-3 pb-20 sm:p-4 sm:pb-20 md:p-6 md:pb-6 xl:p-8"><div className="mx-auto max-w-[1500px]"><Outlet /></div></main>
           </div>
 
           <nav className="fixed bottom-0 left-0 right-0 z-40 grid h-[64px] grid-cols-5 border-t border-navy/10 bg-white md:hidden dark:border-white/10 dark:bg-slate-900">
