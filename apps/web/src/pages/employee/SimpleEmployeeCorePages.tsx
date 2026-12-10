@@ -489,7 +489,8 @@ export function SimpleEmployeeAttendancePage() {
               />
             </div>
 
-            {dutyState !== "checked_in" ? (
+            {(dutyState !== "checked_in" &&
+              dutyState !== "pending_verification") ? (
               <Button
                 className="min-h-[60px] w-full bg-emerald-600 text-lg font-bold text-white hover:bg-emerald-700"
                 onClick={() => void handleAttendance("check_in")}
