@@ -18,9 +18,11 @@ import {
   Download,
   FileBarChart2,
   Home,
+  LayoutDashboard,
   LayoutGrid,
   LifeBuoy,
   LogIn,
+  LogOut,
   Mail,
   MapPin,
   Phone,
@@ -207,7 +209,8 @@ export function MobileBottomNavigation({ onMoreClick }: { onMoreClick?: () => vo
     return null;
   }
 
-  const tabs = getRoleBottomNav(user?.role);
+  const isPortalRoute = location.pathname.startsWith("/app/");
+  const tabs = getRoleBottomNav(isPortalRoute ? user?.role : null);
 
   return (
     <nav
@@ -299,10 +302,10 @@ export function MobileAppHeader({ title }: { title?: string }) {
           {user ? (
             <Link
               to={homePath}
-              aria-label="Open workspace"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[8px] text-[#222222] hover:bg-[#F5F4F0]"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] px-3 text-[13px] font-semibold text-[#222222] hover:border-[#8B252B] hover:text-[#8B252B]"
             >
-              <User className="h-5 w-5" aria-hidden="true" />
+              <LayoutDashboard className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
+              <span>My Dashboard</span>
             </Link>
           ) : !location.pathname.startsWith("/login") && !location.pathname.startsWith("/signup") ? (
             <Link
@@ -334,7 +337,10 @@ const PUBLIC_MORE_LINKS = [
 ];
 
 export function MobileAppShell({ children, title }: { children: ReactNode; title?: string }) {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
+  const dashboardPath = getRoleHomePath(user?.role);
   const { data: brandingData } = useQuery({
     queryKey: ["public-branding"],
     queryFn: () =>
@@ -389,7 +395,20 @@ export function MobileAppShell({ children, title }: { children: ReactNode; title
             </div>
 
             <div className="grid grid-cols-1 divide-y divide-[#DEDEDA] border-b border-[#DEDEDA]">
-              {PUBLIC_MORE_LINKS.map((item) => (
+              {user && (
+                <Link
+                  to={dashboardPath}
+                  onClick={() => setMoreOpen(false)}
+                  className="flex min-h-[48px] items-center justify-between py-2 text-[14px] font-semibold text-[#8B252B]"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
+                    My Dashboard
+                  </span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              )}
+              {PUBLIC_MORE_LINKS.filter((item) => !(user && item.to === "/login")).map((item) => (
                 <Link
                   key={item.to}
                   to={item.to}
@@ -400,6 +419,21 @@ export function MobileAppShell({ children, title }: { children: ReactNode; title
                   <ArrowRight className="h-4 w-4 text-[#666666]" aria-hidden="true" />
                 </Link>
               ))}
+              {user && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    void logout().then(() => navigate("/"));
+                  }}
+                  className="flex min-h-[46px] w-full items-center justify-between py-2 text-left text-[14px] font-semibold text-[#B42318]"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <LogOut className="h-4 w-4" aria-hidden="true" />
+                    Logout
+                  </span>
+                </button>
+              )}
             </div>
 
             {(branding?.phone || branding?.email || branding?.address) && (

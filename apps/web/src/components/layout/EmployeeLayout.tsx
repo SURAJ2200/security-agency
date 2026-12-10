@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Clock,
   CreditCard,
+  Globe,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -152,16 +153,21 @@ function EmployeeLayoutInner() {
               {collapsed && <button type="button" onClick={() => setCollapsed(false)} className="mx-auto mt-3 rounded p-2 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Expand sidebar"><ChevronRight className="h-4 w-4" /></button>}
               {renderNav()}
               <div className="space-y-1 border-t border-white/10 p-3">
+                <Link to="/" title={collapsed ? "Visit Website" : undefined} className={cn("flex items-center rounded-lg py-2.5 text-sm text-slate-300 hover:bg-white/10 hover:text-white", collapsed ? "justify-center" : "gap-3 px-3")}><Globe className="h-4 w-4" />{!collapsed && "Visit Website"}</Link>
                 <Link to="/app/employee/profile" title={collapsed ? t.myProfile : undefined} className={cn("flex items-center rounded-lg py-2.5 text-sm text-slate-300 hover:bg-white/10 hover:text-white", collapsed ? "justify-center" : "gap-3 px-3")}><User className="h-4 w-4" />{!collapsed && t.myProfile}</Link>
-                <button type="button" onClick={() => void logout().then(() => navigate("/login/employee"))} title={collapsed ? t.logout : undefined} className={cn("flex w-full items-center rounded-lg py-2.5 text-sm text-slate-300 hover:bg-white/10 hover:text-white", collapsed ? "justify-center" : "gap-3 px-3")}><LogOut className="h-4 w-4" />{!collapsed && t.logout}</button>
+                <button type="button" onClick={() => void logout().then(() => navigate("/"))} title={collapsed ? t.logout : undefined} className={cn("flex w-full items-center rounded-lg py-2.5 text-sm text-slate-300 hover:bg-white/10 hover:text-white", collapsed ? "justify-center" : "gap-3 px-3")}><LogOut className="h-4 w-4" />{!collapsed && t.logout}</button>
               </div>
             </aside>
           )}
 
           {mobileOpen && <button type="button" aria-label="Close menu" className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden" onClick={() => setMobileOpen(false)} />}
           <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col bg-navy text-white transition-transform lg:hidden", mobileOpen ? "translate-x-0" : "-translate-x-full")}>
-            <div className="flex h-[68px] items-center justify-between border-b border-white/10 px-4"><div className="flex items-center gap-2.5"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-royal"><Shield className="h-5 w-5" /></div><div><p className="text-sm font-bold">RajForce</p><p className="text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p></div></div><button type="button" onClick={() => setMobileOpen(false)}><X className="h-5 w-5" /></button></div>
+            <div className="flex h-[68px] items-center justify-between border-b border-white/10 px-4"><div className="flex items-center gap-2.5"><img src="/branding/rajforce-symbol.svg" alt="RajForce" className="h-8 w-auto shrink-0" /><div><p className="text-sm font-bold">RajForce</p><p className="text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p></div></div><button type="button" onClick={() => setMobileOpen(false)}><X className="h-5 w-5" /></button></div>
             {renderNav(true)}
+            <div className="space-y-1 border-t border-white/10 p-3">
+              <Link to="/" onClick={() => setMobileOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-300 hover:bg-white/10 hover:text-white"><Globe className="h-4 w-4" />Visit Website</Link>
+              <button type="button" onClick={() => void logout().then(() => navigate("/"))} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-300 hover:bg-white/10 hover:text-white"><LogOut className="h-4 w-4" />{t.logout}</button>
+            </div>
           </aside>
 
           <div className={cn("flex min-h-screen min-w-0 flex-1 flex-col pb-16 md:pb-0 lg:pb-0", !isMobileApp && (collapsed ? "lg:ml-[76px]" : "lg:ml-64"), isMobileApp && "pb-20 md:pb-20 lg:pb-20")}>

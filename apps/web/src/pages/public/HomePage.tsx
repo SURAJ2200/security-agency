@@ -1,13 +1,10 @@
 import { PUBLIC_IMAGES, PublicButton, useDocumentSeo, usePublicWebsite } from "@/components/public/PublicUI";
 import { ArrowRight, Check, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { getRoleHomePath } from "@sentricore/shared";
-import { useAppMode } from "@/lib/app-mode-context";
-import { useAuth } from "@/lib/auth";
 
 const FEATURED_SERVICES = [
   {
@@ -139,8 +136,6 @@ const DEFAULT_FAQS = [
 ];
 
 export function HomePage() {
-  const { isMobileApp } = useAppMode();
-  const { user } = useAuth();
   const [cms, setCms] = useState<Record<string, any>>({});
   const { data: websiteData } = usePublicWebsite();
   const [selectedIndustry, setSelectedIndustry] = useState(INDUSTRY_PROFILES[0].id);
@@ -159,10 +154,6 @@ export function HomePage() {
   const aboutItem = (sections.homepage || []).find((i) => i.slug === "about");
   const seoItem = (sections.seo || []).find((i) => i.slug === "default-seo");
   useDocumentSeo(seoItem?.title, seoItem?.summary || undefined);
-
-  if (isMobileApp && user?.role) {
-    return <Navigate to={getRoleHomePath(user.role)} replace />;
-  }
 
   const dynamicServices = (sections.service || [])
     .filter((s) => s.data?.featured !== false)

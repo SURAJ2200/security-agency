@@ -2,9 +2,9 @@ import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import { PublicButton, usePublicWebsite } from "@/components/public/PublicUI";
 import { BRAND, SERVICE_SLUGS } from "@sentricore/shared";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, LayoutDashboard, Menu, X } from "lucide-react";
+import { ChevronDown, LayoutDashboard, LogOut, Menu, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useAppMode } from "@/lib/app-mode-context";
 import { useAuth } from "@/lib/auth";
@@ -49,9 +49,12 @@ export function PublicShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
   const [mobileServicesOpen, setMobileServicesOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const accountRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
-  const { user } = useAuth();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
 
   const { data: websiteData } = usePublicWebsite();
   const { data: brandingData } = useQuery({
@@ -96,12 +99,22 @@ export function PublicShell() {
         }));
 
   const portalTarget = user ? resolvePortalDestination(user) : "/login";
-  const portalLabel = user ? "Dashboard" : "Portal Login";
+  const portalLabel = user ? "My Dashboard" : "Portal Login";
+  const profileTarget = user?.role
+    ? user.role.startsWith("client_")
+      ? "/app/client/organization"
+      : user.role === "field_supervisor"
+        ? "/app/supervisor/profile"
+        : user.role === "security_guard" || user.role === "workforce_employee"
+          ? "/app/employee/profile"
+          : "/app/admin/profile"
+    : "/login";
 
   useEffect(() => {
     setMobileOpen(false);
     setServicesOpen(false);
     setMobileServicesOpen(false);
+    setAccountMenuOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -109,11 +122,15 @@ export function PublicShell() {
       if (e.key === "Escape") {
         setServicesOpen(false);
         setMobileOpen(false);
+        setAccountMenuOpen(false);
       }
     };
     const onPointerDown = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setServicesOpen(false);
+      }
+      if (accountRef.current && !accountRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
       }
     };
     document.addEventListener("keydown", onKeyDown);
@@ -246,13 +263,74 @@ export function PublicShell() {
           </nav>
 
           <div className="hidden shrink-0 items-center gap-3 lg:flex">
-            <Link
-              to={portalTarget}
-              className="inline-flex min-h-[48px] items-center gap-1.5 whitespace-nowrap px-3 text-[15px] font-medium text-[#222222] transition-colors hover:text-[#8B252B]"
-            >
-              {user && <LayoutDashboard className="h-4 w-4" aria-hidden="true" />}
-              <span>{portalLabel}</span>
-            </Link>
+            {user ? (
+              <div ref={accountRef} className="relative flex items-center gap-2">
+                <Link
+                  to={portalTarget}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[14px] font-semibold text-[#222222] transition-colors hover:border-[#8B252B] hover:text-[#8B252B]"
+                >
+                  <LayoutDashboard className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
+                  <span>My Dashboard</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setAccountMenuOpen((v) => !v)}
+                  aria-expanded={accountMenuOpen}
+                  aria-haspopup="menu"
+                  aria-label="Account menu"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] px-2.5 text-[13px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                >
+                  <User className="h-4 w-4" aria-hidden="true" />
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                {accountMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full z-50 mt-2 w-56 rounded-[6px] border border-[#DEDEDA] bg-white p-1.5 shadow-lg"
+                  >
+                    <div className="border-b border-[#DEDEDA] px-3 py-2">
+                      <p className="truncate text-[13px] font-semibold text-[#222222]">{user.full_name}</p>
+                      <p className="truncate text-[11px] text-[#6B7280]">{user.email}</p>
+                    </div>
+                    <Link
+                      role="menuitem"
+                      to={portalTarget}
+                      className="mt-1 flex items-center gap-2 rounded-[4px] px-3 py-2 text-[13px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                    >
+                      <LayoutDashboard className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
+                      My Dashboard
+                    </Link>
+                    <Link
+                      role="menuitem"
+                      to={profileTarget}
+                      className="flex items-center gap-2 rounded-[4px] px-3 py-2 text-[13px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                    >
+                      <User className="h-4 w-4" aria-hidden="true" />
+                      My Profile
+                    </Link>
+                    <button
+                      role="menuitem"
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        void logout().then(() => navigate("/"));
+                      }}
+                      className="flex w-full items-center gap-2 rounded-[4px] px-3 py-2 text-left text-[13px] font-medium text-[#B42318] hover:bg-[#F5F4F0]"
+                    >
+                      <LogOut className="h-4 w-4" aria-hidden="true" />
+                      Logout
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <Link
+                to={portalTarget}
+                className="inline-flex min-h-[48px] items-center gap-1.5 whitespace-nowrap px-3 text-[15px] font-medium text-[#222222] transition-colors hover:text-[#8B252B]"
+              >
+                <span>{portalLabel}</span>
+              </Link>
+            )}
             <PublicButton to={headerCtaTo} variant="primary" className="whitespace-nowrap">
               {headerCtaLabel}
             </PublicButton>

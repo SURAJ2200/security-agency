@@ -18,6 +18,7 @@ import {
   ClipboardCheck,
   Clock,
   FileSpreadsheet,
+  Globe,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -228,7 +229,7 @@ export function SupervisorLayout() {
     localStorage.removeItem("sc_sup_insp_drafts");
     localStorage.removeItem("sc_sup_daily_drafts");
     localStorage.removeItem("sc_sup_site");
-    void logout().then(() => navigate("/login/supervisor"));
+    void logout().then(() => navigate("/"));
   }
 
   const canSup = (perm: SupervisorPermission) => Boolean(sessionData?.permissions?.includes(perm));
@@ -333,6 +334,15 @@ export function SupervisorLayout() {
             {(!collapsed || isDrawer) && <span className="truncate">{t.myProfile}</span>}
           </NavLink>
         )}
+        <Link
+          to="/"
+          onClick={() => isDrawer && setDrawerOpen(false)}
+          title={collapsed && !isDrawer ? "Visit Website" : undefined}
+          className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+        >
+          <Globe className="h-4 w-4 shrink-0" />
+          {(!collapsed || isDrawer) && <span className="truncate">Visit Website</span>}
+        </Link>
         <button
           type="button"
           onClick={handleLogout}

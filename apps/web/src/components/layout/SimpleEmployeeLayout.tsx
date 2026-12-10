@@ -10,6 +10,7 @@ import {
   Clock,
   CreditCard,
   FileWarning,
+  Globe,
   HelpCircle,
   Home,
   LayoutDashboard,
@@ -138,7 +139,7 @@ function useProvideSimpleEmployee(): SimpleEmployeeCtx & { handleLogout: () => v
 
   function handleLogout() {
     localStorage.removeItem("sentricore_emp_offline_att");
-    void logout().then(() => navigate("/login/employee"));
+    void logout().then(() => navigate("/"));
   }
 
   const t = EMP_STRINGS[lang];
@@ -259,8 +260,17 @@ export function SimpleEmployeeLayout() {
         })}
       </nav>
 
-      {/* Bottom: My Profile & Logout only */}
+      {/* Bottom: Visit Website, My Profile & Logout */}
       <div className="space-y-1 border-t border-white/10 px-2.5 py-3">
+        <Link
+          to="/"
+          onClick={() => isDrawer && setDrawerOpen(false)}
+          title={collapsed && !isDrawer ? "Visit Website" : undefined}
+          className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+        >
+          <Globe className="h-4 w-4 shrink-0" />
+          {(!collapsed || isDrawer) && <span className="truncate">Visit Website</span>}
+        </Link>
         <NavLink
           to="/app/employee/profile"
           onClick={() => isDrawer && setDrawerOpen(false)}

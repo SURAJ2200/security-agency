@@ -324,6 +324,20 @@ export function AdminLayout() {
           );
         })}
       </nav>
+      <div className="border-t border-white/10 p-2.5">
+        <Link
+          to="/"
+          onClick={() => isMobile && setMobileOpen(false)}
+          title={collapsed && !isMobile ? "Visit Website" : undefined}
+          className={cn(
+            "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white",
+            collapsed && !isMobile && "justify-center",
+          )}
+        >
+          <Globe className="h-4 w-4 shrink-0" />
+          {(!collapsed || isMobile) && <span className="truncate">Visit Website</span>}
+        </Link>
+      </div>
     </div>
   );
 
@@ -501,7 +515,7 @@ export function AdminLayout() {
               className="h-9 gap-1 text-xs"
               onClick={async () => {
                 await logout();
-                navigate("/login/admin");
+                navigate("/");
               }}
             >
               <LogOut className="h-3.5 w-3.5" />
