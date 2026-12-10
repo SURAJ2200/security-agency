@@ -15,6 +15,9 @@ employeeAdminRoutes.use("*", requireAdmin);
 employeeAdminRoutes.get("/", requirePermission("employees", "view"), async (c) => {
   const user = c.get("user");
   const orgWide = await isOrgWideUser(user);
+  if (!user.organization_id || (!orgWide && !user.branch_id)) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
   const status = c.req.query("status");
   const verification = c.req.query("verification");
 
@@ -40,8 +43,39 @@ employeeAdminRoutes.get("/", requirePermission("employees", "view"), async (c) =
     sql += ` AND e.verification_status = ?`;
     params.push(verification);
   }
-  sql += ` ORDER BY e.created_at DESC`;
-  return c.json({ employees: await db.prepare(sql).all(...params) });
+  const search = (c.req.query("search") || "").trim().slice(0, 150);
+  if (search) {
+    sql += ` AND (
+      STRPOS(LOWER(COALESCE(e.full_name, '')), LOWER(?)) > 0
+      OR STRPOS(LOWER(COALESCE(e.employee_code, '')), LOWER(?)) > 0
+      OR STRPOS(LOWER(COALESCE(e.designation, '')), LOWER(?)) > 0
+      OR STRPOS(LOWER(COALESCE(b.name, '')), LOWER(?)) > 0
+    )`;
+    params.push(search, search, search, search);
+  }
+  sql += ` ORDER BY e.created_at DESC, e.id DESC`;
+  const rawPage = c.req.query("page");
+
+  if (rawPage === undefined) {
+    return c.json({ employees: await db.prepare(sql).all(...params) });
+  }
+
+  const page = Number(rawPage);
+  if (!Number.isSafeInteger(page) || page < 1 || page > 100000) {
+    return c.json({ error: "Invalid page" }, 400);
+  }
+
+  const pageSize = 50;
+  const rows = await db.prepare(
+    sql + " LIMIT ? OFFSET ?"
+  ).all(...params, pageSize + 1, (page - 1) * pageSize);
+
+  return c.json({
+    employees: rows.slice(0, pageSize),
+    page,
+    pageSize,
+    hasMore: rows.length > pageSize
+  });
 });
 
 employeeAdminRoutes.post("/", requirePermission("employees", "create"), async (c) => {

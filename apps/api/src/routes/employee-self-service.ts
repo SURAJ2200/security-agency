@@ -21,7 +21,7 @@ employeeSelfServiceRoutes.get("/home", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
   const homeData = await db.prepare(`
 SELECT
@@ -77,10 +77,13 @@ SELECT
          FROM deployments d
          JOIN client_sites s ON s.id = d.site_id
          LEFT JOIN employees sup ON sup.id = d.supervisor_id
-         WHERE d.employee_id = ? AND d.status = 'active'
+         JOIN contracts ct ON ct.id = d.contract_id
+         WHERE d.employee_id = ? AND d.status = 'active' AND ct.status = 'active'
+           AND d.start_date <= ? AND (d.end_date IS NULL OR d.end_date >= ?)
+           AND ct.start_date <= ? AND ct.end_date >= ?
          ORDER BY d.created_at DESC LIMIT 1`,
       )
-      .get(empId) as any);
+      .get(empId, today, today, today, today) as any);
 
   // Latest check-in / check-out within last 24h (supports overnight shifts)
 

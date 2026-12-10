@@ -1,3 +1,4 @@
+import { OfflineAttendanceRecovery } from "./OfflineAttendanceRecovery";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import type { Role } from "@sentricore/shared";
 import { useAuth } from "@/lib/auth";
@@ -20,6 +21,10 @@ export function ProtectedRoute({
         <Skeleton className="h-40 w-full" />
       </div>
     );
+  }
+
+  if (!user && !navigator.onLine && location.pathname === "/app/employee/attendance") {
+    return <OfflineAttendanceRecovery />;
   }
 
   if (!user) {

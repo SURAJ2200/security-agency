@@ -1,3 +1,4 @@
+import { exportDirectory } from "@/lib/directory-export";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { CheckCircle2, Edit2, Eye, FileText, Play, Plus, Printer, RefreshCw, Send, ShieldAlert, Upload, X } from "lucide-react";
@@ -22,10 +23,15 @@ export function AllClientsPage() {
   const { can } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [exporting, setExporting] = useState(false);
+
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["admin-clients"],
-    queryFn: () => api<{ clients: any[] }>("/clients/admin"),
+    queryKey: ["admin-clients", page, search],
+    queryFn: () => api<{ clients: any[]; hasMore: boolean }>(`/clients/admin?page=${page}&search=${encodeURIComponent(search)}`),
   });
 
   const createMutation = useMutation({
@@ -111,12 +117,63 @@ export function AllClientsPage() {
         </Card>
       )}
 
+      <div className="flex items-center justify-between gap-3">
+        <Button variant="outline"
+          disabled={page === 1 || isLoading}
+          onClick={() => setPage(p => Math.max(1, p - 1))}>
+          Previous
+        </Button>
+        <span className="text-sm">Page {page}</span>
+        <Button variant="outline"
+          disabled={!data?.hasMore || isLoading}
+          onClick={() => setPage(p => p + 1)}>
+          Next
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <form className="flex gap-2" onSubmit={e => {
+          e.preventDefault();
+          setPage(1);
+          setSearch(searchInput.trim());
+        }}>
+          <Input
+            placeholder="Search all records..."
+            value={searchInput}
+            onChange={e => setSearchInput(e.target.value)}
+          />
+          <Button type="submit">Search</Button>
+        </form>
+        <Button variant="outline" onClick={() => {
+          setSearchInput("");
+          setSearch("");
+          setPage(1);
+        }}>Clear</Button>
+        <Button variant="outline" disabled={exporting}
+          onClick={async () => {
+            if (exporting) return;
+            setExporting(true);
+            try {
+              await exportDirectory(
+                `/clients/admin?search=${encodeURIComponent(search)}`, "clients", ["client_code", "name", "industry", "active_sites", "deployed_workforce", "active_contracts", "outstanding_balance", "status"], "clients.csv"
+              );
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "Export failed");
+            } finally {
+              setExporting(false);
+            }
+          }}>
+          {exporting ? "Exporting..." : "Export all matching records"}
+        </Button>
+      </div>
+      <p className="text-xs text-slategray">
+        Global search covers all authorized records. Table sorting applies to the loaded page.
+      </p>
       <DataTable
         data={data?.clients ?? []}
         columns={columns}
         loading={isLoading}
         error={error ? (error as Error).message : null}
-        exportFilename="sentricore-clients.csv"
+        exportFilename={`sentricore-clients-page-${page}.csv`}
       />
     </div>
   );

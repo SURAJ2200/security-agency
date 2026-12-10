@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { contractSchema } from "@sentricore/shared";
 import { z } from "zod";
 import { db, id, nowIso } from "../db/index.js";
-import { requireAdmin, requirePermission } from "../middleware/auth.js";
+import { requireAdmin, requirePermission, isOrgWideUser, assertBranchAccess } from "../middleware/auth.js";
 import { auditExtended } from "../services/audit.js";
 import { notifyRole } from "../services/notifications.js";
 
@@ -23,6 +23,27 @@ const clientCreateSchema = z.object({
 // List all clients with live summary counts
 clientAdminRoutes.get("/", requirePermission("clients", "view"), async (c) => {
   const user = c.get("user");
+  const orgWide = await isOrgWideUser(user);
+
+  if (!user.organization_id || (!orgWide && !user.branch_id)) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+
+  const scopeParams = orgWide
+    ? [user.organization_id]
+    : [user.organization_id, user.branch_id];
+
+  const search = (c.req.query("search") || "").trim().slice(0, 150);
+  const searchParams = search ? [search, search, search] : [];
+  const rawPage = c.req.query("page");
+  const page = rawPage === undefined ? null : Number(rawPage);
+  const pageSize = 50;
+
+  if (page !== null &&
+      (!Number.isSafeInteger(page) || page < 1 || page > 100000)) {
+    return c.json({ error: "Invalid page" }, 400);
+  }
+
   const rows = await db
     .prepare(
       `SELECT c.*,
@@ -34,10 +55,24 @@ clientAdminRoutes.get("/", requirePermission("clients", "view"), async (c) => {
        FROM clients c
        LEFT JOIN branches b ON b.id = c.branch_id
        WHERE c.organization_id = ?
-       ORDER BY c.created_at DESC`,
+       ${orgWide ? "" : "AND c.branch_id = ?"}
+       ${search ? `AND (
+         STRPOS(LOWER(COALESCE(c.name, '')), LOWER(?)) > 0
+         OR STRPOS(LOWER(COALESCE(c.client_code, '')), LOWER(?)) > 0
+         OR STRPOS(LOWER(COALESCE(c.industry, '')), LOWER(?)) > 0
+       )` : ""}
+       ORDER BY c.created_at DESC, c.id DESC
+       ${page === null ? "" : "LIMIT ? OFFSET ?"}`,
     )
-    .all(user.organization_id);
-  return c.json({ clients: rows });
+    .all(...scopeParams, ...searchParams, ...(page === null
+      ? [] : [pageSize + 1, (page - 1) * pageSize]));
+
+  return c.json({
+    clients: page === null ? rows : rows.slice(0, pageSize),
+    page,
+    pageSize,
+    hasMore: page !== null && rows.length > pageSize
+  });
 });
 
 clientAdminRoutes.post("/", requirePermission("clients", "create"), async (c) => {
@@ -45,6 +80,15 @@ clientAdminRoutes.post("/", requirePermission("clients", "create"), async (c) =>
   const body = clientCreateSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
   const d = body.data;
+  const orgWide = await isOrgWideUser(user);
+  const branchId = d.branch_id ?? user.branch_id;
+
+  if (!user.organization_id ||
+      (!orgWide && !user.branch_id) ||
+      (branchId && !(await assertBranchAccess(user, branchId)))) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+
   const clientId = id("cli_");
   const clientCode = `CL-${id("").slice(0, 6).toUpperCase()}`;
 
@@ -77,14 +121,23 @@ clientAdminRoutes.post("/", requirePermission("clients", "create"), async (c) =>
 
 // Contacts
 clientAdminRoutes.get("/contacts", requirePermission("clients", "view"), async (c) => {
+  const user = c.get("user");
+  const orgWide = await isOrgWideUser(user);
+
+  if (!user.organization_id || (!orgWide && !user.branch_id)) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
   const clientId = c.req.query("clientId");
   let sql = `
     SELECT cc.*, c.name as client_name
     FROM client_contacts cc
     JOIN clients c ON c.id = cc.client_id
-    WHERE 1=1
+    WHERE c.organization_id = ?
+    ${orgWide ? "" : "AND c.branch_id = ?"}
   `;
-  const params: unknown[] = [];
+  const params: unknown[] = orgWide
+    ? [user.organization_id]
+    : [user.organization_id, user.branch_id];
   if (clientId) {
     sql += ` AND cc.client_id = ?`;
     params.push(clientId);
@@ -107,6 +160,23 @@ clientAdminRoutes.post("/contacts", requirePermission("clients", "create"), asyn
   if (!body.clientId || !body.name || !body.email) {
     return c.json({ error: "clientId, name, and email are required" }, 400);
   }
+  const user = c.get("user");
+  const orgWide = await isOrgWideUser(user);
+
+  if (!user.organization_id || (!orgWide && !user.branch_id)) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+  const ownedClient = await db.prepare(
+    `SELECT id FROM clients
+     WHERE id = ? AND organization_id = ?
+     ${orgWide ? "" : "AND branch_id = ?"}`
+  ).get(body.clientId, user.organization_id,
+    ...(orgWide ? [] : [user.branch_id]));
+
+  if (!ownedClient) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+
   const contactId = id("cc_");
   await db.prepare(
     `INSERT INTO client_contacts (id, client_id, name, email, phone, title, contact_type, billing_responsibility, escalation_responsibility, status)
@@ -127,15 +197,24 @@ clientAdminRoutes.post("/contacts", requirePermission("clients", "create"), asyn
 
 // Sites (admin all-sites view + create)
 clientAdminRoutes.get("/all-sites", requirePermission("clients", "view"), async (c) => {
+  const user = c.get("user");
+  const orgWide = await isOrgWideUser(user);
+
+  if (!user.organization_id || (!orgWide && !user.branch_id)) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
   const rows = await db
     .prepare(
       `SELECT s.*, c.name as client_name,
          (SELECT COUNT(*) FROM deployments d WHERE d.site_id = s.id AND d.status = 'active') as active_deployments
        FROM client_sites s
        JOIN clients c ON c.id = s.client_id
+       WHERE c.organization_id = ?
+       ${orgWide ? "" : "AND s.branch_id = ?"}
        ORDER BY s.created_at DESC`,
     )
-    .all();
+    .all(user.organization_id,
+      ...(orgWide ? [] : [user.branch_id]));
   return c.json({ sites: rows });
 });
 
@@ -158,6 +237,23 @@ clientAdminRoutes.post("/sites", requirePermission("clients", "create"), async (
   if (!body.clientId || !body.name || !body.address || !body.city || !body.state) {
     return c.json({ error: "clientId, name, address, city, and state are required" }, 400);
   }
+  const orgWide = await isOrgWideUser(user);
+
+  if (!user.organization_id || (!orgWide && !user.branch_id)) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+
+  const ownedClient = await db.prepare(
+    `SELECT id FROM clients
+     WHERE id = ? AND organization_id = ?
+     ${orgWide ? "" : "AND branch_id = ?"}`
+  ).get(body.clientId, user.organization_id,
+    ...(orgWide ? [] : [user.branch_id]));
+
+  if (!ownedClient) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+
   const siteId = id("site_");
   const siteCode = `ST-${id("").slice(0, 6).toUpperCase()}`;
   const qrToken = `SITE-${id("").slice(0, 8).toUpperCase()}`;
@@ -189,29 +285,39 @@ clientAdminRoutes.post("/sites", requirePermission("clients", "create"), async (
 
 // Client portal accounts
 clientAdminRoutes.get("/accounts", requirePermission("clients", "view"), async (c) => {
+  const user = c.get("user");
+  const orgWide = await isOrgWideUser(user);
   const accounts = await db
     .prepare(
       `SELECT u.id, u.email, u.full_name, u.phone, u.role, u.client_id, c.name as client_name, u.is_active, u.last_login_at
        FROM users u
        LEFT JOIN clients c ON c.id = u.client_id
        WHERE u.role IN ('client_org_admin', 'client_site_manager')
+         AND u.organization_id = ?
+         AND (u.client_id IS NULL OR c.organization_id = u.organization_id)
+         AND (? = 1 OR u.branch_id = ?)
        ORDER BY u.created_at DESC`,
     )
-    .all();
+    .all(user.organization_id, orgWide ? 1 : 0, user.branch_id ?? null);
   return c.json({ accounts });
 });
 
 // Service requests
 clientAdminRoutes.get("/service-requests", requirePermission("clients", "view"), async (c) => {
+  const user = c.get("user");
+  const orgWide = await isOrgWideUser(user);
   const requests = await db
     .prepare(
       `SELECT sr.*, c.name as client_name, s.name as site_name
        FROM service_requests sr
        JOIN clients c ON c.id = sr.client_id
        LEFT JOIN client_sites s ON s.id = sr.site_id
+         AND s.client_id = sr.client_id
+       WHERE c.organization_id = ?
+         AND (? = 1 OR s.branch_id = ?)
        ORDER BY sr.created_at DESC`,
     )
-    .all();
+    .all(user.organization_id, orgWide ? 1 : 0, user.branch_id ?? null);
   return c.json({ serviceRequests: requests });
 });
 
@@ -228,6 +334,34 @@ clientAdminRoutes.post("/service-requests", requirePermission("clients", "create
   if (!body.clientId || !body.requestType || !body.description) {
     return c.json({ error: "clientId, requestType, and description are required" }, 400);
   }
+  const orgWide = await isOrgWideUser(user);
+
+  const client = await db.prepare(`
+    SELECT id FROM clients
+    WHERE id = ? AND organization_id = ?
+  `).get(body.clientId, user.organization_id);
+
+  if (!client) {
+    return c.json({ error: "Client not found" }, 404);
+  }
+
+  if (body.siteId) {
+    const site = await db.prepare(`
+      SELECT id FROM client_sites
+      WHERE id = ? AND client_id = ?
+        AND (? = 1 OR branch_id = ?)
+    `).get(
+      body.siteId, body.clientId,
+      orgWide ? 1 : 0, user.branch_id ?? null
+    );
+
+    if (!site) {
+      return c.json({ error: "Site not found" }, 404);
+    }
+  } else if (!orgWide) {
+    return c.json({ error: "An authorized site is required" }, 403);
+  }
+
   const srId = id("sr_");
   const requestCode = `SR-${id("").slice(0, 6).toUpperCase()}`;
   await db.prepare(
@@ -252,14 +386,52 @@ clientAdminRoutes.post("/service-requests/:id/resolve", requirePermission("clien
     status: "approved" | "rejected";
     resolution?: string;
   };
-  await db.prepare(
-    `UPDATE service_requests SET approval_status = ?, resolution = ?, updated_at = ? WHERE id = ?`,
-  ).run(status, resolution ?? null, nowIso(), c.req.param("id"));
+  const user = c.get("user");
+  const orgWide = await isOrgWideUser(user);
+
+  if (!["approved", "rejected"].includes(status)) {
+    return c.json({ error: "Invalid decision" }, 400);
+  }
+
+  const result = await db.prepare(`
+    UPDATE service_requests
+    SET approval_status = ?, resolution = ?, updated_at = ?
+    WHERE id = ?
+      AND EXISTS (
+        SELECT 1 FROM clients cl
+        WHERE cl.id = service_requests.client_id
+          AND cl.organization_id = ?
+      )
+      AND (
+        ? = 1 OR EXISTS (
+          SELECT 1 FROM client_sites cs
+          WHERE cs.id = service_requests.site_id
+            AND cs.client_id = service_requests.client_id
+            AND cs.branch_id = ?
+        )
+      )
+  `).run(
+    status, resolution ?? null, nowIso(),
+    c.req.param("id"), user.organization_id,
+    orgWide ? 1 : 0, user.branch_id ?? null
+  );
+
+  if (!result.changes) {
+    return c.json({ error: "Request not found" }, 404);
+  }
   return c.json({ ok: true });
 });
 
 // Contracts & Renewals
 clientAdminRoutes.get("/contracts", requirePermission("clients", "view"), async (c) => {
+
+  const actor = c.get("user");
+  if (!actor?.organization_id) {
+    return c.json({ error: "Organization required" }, 403);
+  }
+  if (!(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
   const contracts = await db
     .prepare(
       `SELECT ctr.*,
@@ -280,9 +452,13 @@ clientAdminRoutes.get("/contracts", requirePermission("clients", "view"), async 
        LEFT JOIN users exec ON exec.id = ctr.sales_executive_id
        LEFT JOIN users ab ON ab.id = ctr.approved_by
        LEFT JOIN users cb ON cb.id = ctr.created_by
+       WHERE (
+         c.organization_id = ?
+         OR (ctr.client_id IS NULL AND cb.organization_id = ?)
+       )
        ORDER BY ctr.created_at DESC`,
     )
-    .all() as Array<Record<string, unknown>>;
+    .all(actor.organization_id, actor.organization_id) as Array<Record<string, unknown>>;
 
   return c.json({
     contracts: contracts.map((ctr) => ({
@@ -295,8 +471,16 @@ clientAdminRoutes.get("/contracts", requirePermission("clients", "view"), async 
 
 clientAdminRoutes.patch("/contracts/:id", requirePermission("clients", "edit"), async (c) => {
   const actor = c.get("user");
+  if (!actor?.organization_id || !(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
   const contractId = c.req.param("id");
-  const existing = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as
+  const existing = await db.prepare(`SELECT ctr.* FROM contracts ctr
+    LEFT JOIN clients cl ON cl.id = ctr.client_id
+    LEFT JOIN users creator ON creator.id = ctr.created_by
+    WHERE ctr.id = ? AND (cl.organization_id = ? OR
+      (ctr.client_id IS NULL AND creator.organization_id = ?))`)
+    .get(contractId, actor.organization_id, actor.organization_id) as
     | Record<string, any>
     | undefined;
   if (!existing) return c.json({ error: "Contract not found" }, 404);
@@ -385,8 +569,16 @@ clientAdminRoutes.patch("/contracts/:id", requirePermission("clients", "edit"), 
 
 clientAdminRoutes.post("/contracts/:id/submit", requirePermission("clients", "edit"), async (c) => {
   const actor = c.get("user");
+  if (!actor?.organization_id || !(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
   const contractId = c.req.param("id");
-  const existing = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  const existing = await db.prepare(`SELECT ctr.* FROM contracts ctr
+    LEFT JOIN clients cl ON cl.id = ctr.client_id
+    LEFT JOIN users creator ON creator.id = ctr.created_by
+    WHERE ctr.id = ? AND (cl.organization_id = ? OR
+      (ctr.client_id IS NULL AND creator.organization_id = ?))`)
+    .get(contractId, actor.organization_id, actor.organization_id) as Record<string, any> | undefined;
   if (!existing) return c.json({ error: "Contract not found" }, 404);
   if (existing.status !== "draft") return c.json({ error: "Only draft contracts can be submitted" }, 400);
 
@@ -409,6 +601,9 @@ clientAdminRoutes.post("/contracts/:id/submit", requirePermission("clients", "ed
 
 clientAdminRoutes.post("/contracts/:id/approve", requirePermission("clients", "approve"), async (c) => {
   const actor = c.get("user");
+  if (!actor?.organization_id || !(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
   const contractId = c.req.param("id");
   const body = (await c.req.json().catch(() => ({}))) as {
     decision?: "approve" | "reject";
@@ -417,7 +612,12 @@ clientAdminRoutes.post("/contracts/:id/approve", requirePermission("clients", "a
   if (!body.decision || !["approve", "reject"].includes(body.decision)) {
     return c.json({ error: "Decision must be approve or reject" }, 400);
   }
-  const existing = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  const existing = await db.prepare(`SELECT ctr.* FROM contracts ctr
+    LEFT JOIN clients cl ON cl.id = ctr.client_id
+    LEFT JOIN users creator ON creator.id = ctr.created_by
+    WHERE ctr.id = ? AND (cl.organization_id = ? OR
+      (ctr.client_id IS NULL AND creator.organization_id = ?))`)
+    .get(contractId, actor.organization_id, actor.organization_id) as Record<string, any> | undefined;
   if (!existing) return c.json({ error: "Contract not found" }, 404);
   if (existing.status !== "pending_approval") {
     return c.json({ error: "Only contracts pending approval can be reviewed" }, 400);
@@ -479,8 +679,16 @@ clientAdminRoutes.post("/contracts/:id/approve", requirePermission("clients", "a
 
 clientAdminRoutes.post("/contracts/:id/send-signature", requirePermission("clients", "edit"), async (c) => {
   const actor = c.get("user");
+  if (!actor?.organization_id || !(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
   const contractId = c.req.param("id");
-  const existing = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  const existing = await db.prepare(`SELECT ctr.* FROM contracts ctr
+    LEFT JOIN clients cl ON cl.id = ctr.client_id
+    LEFT JOIN users creator ON creator.id = ctr.created_by
+    WHERE ctr.id = ? AND (cl.organization_id = ? OR
+      (ctr.client_id IS NULL AND creator.organization_id = ?))`)
+    .get(contractId, actor.organization_id, actor.organization_id) as Record<string, any> | undefined;
   if (!existing) return c.json({ error: "Contract not found" }, 404);
   if (existing.status !== "approved" || existing.approval_status !== "approved") {
     return c.json({ error: "Contract must be approved before sending for signature" }, 400);
@@ -503,8 +711,16 @@ clientAdminRoutes.post("/contracts/:id/send-signature", requirePermission("clien
 
 clientAdminRoutes.post("/contracts/:id/sign", requirePermission("clients", "edit"), async (c) => {
   const actor = c.get("user");
+  if (!actor?.organization_id || !(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
   const contractId = c.req.param("id");
-  const existing = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  const existing = await db.prepare(`SELECT ctr.* FROM contracts ctr
+    LEFT JOIN clients cl ON cl.id = ctr.client_id
+    LEFT JOIN users creator ON creator.id = ctr.created_by
+    WHERE ctr.id = ? AND (cl.organization_id = ? OR
+      (ctr.client_id IS NULL AND creator.organization_id = ?))`)
+    .get(contractId, actor.organization_id, actor.organization_id) as Record<string, any> | undefined;
   if (!existing) return c.json({ error: "Contract not found" }, 404);
   if (existing.status !== "sent_for_signature" || existing.approval_status !== "approved") {
     return c.json({ error: "Contract must be approved and issued before signing" }, 400);
@@ -615,8 +831,16 @@ clientAdminRoutes.post("/contracts/:id/sign", requirePermission("clients", "edit
 
 clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "approve"), async (c) => {
   const actor = c.get("user");
+  if (!actor?.organization_id || !(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
   const contractId = c.req.param("id");
-  const ctr = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  const ctr = await db.prepare(`SELECT ctr.* FROM contracts ctr
+    LEFT JOIN clients cl ON cl.id = ctr.client_id
+    LEFT JOIN users creator ON creator.id = ctr.created_by
+    WHERE ctr.id = ? AND (cl.organization_id = ? OR
+      (ctr.client_id IS NULL AND creator.organization_id = ?))`)
+    .get(contractId, actor.organization_id, actor.organization_id) as Record<string, any> | undefined;
   if (!ctr) return c.json({ error: "Contract not found" }, 404);
   if (ctr.approval_status !== "approved") {
     return c.json({ error: "Contract must be approved before activation" }, 400);
@@ -845,10 +1069,18 @@ clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "
 
 clientAdminRoutes.post("/contracts/:id/terminate", requirePermission("clients", "approve"), async (c) => {
   const actor = c.get("user");
+  if (!actor?.organization_id || !(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
   const contractId = c.req.param("id");
   const body = (await c.req.json().catch(() => ({}))) as { status?: "terminated" | "cancelled"; reason?: string };
   const targetStatus = body.status === "cancelled" ? "cancelled" : "terminated";
-  const ctr = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as Record<string, any> | undefined;
+  const ctr = await db.prepare(`SELECT ctr.* FROM contracts ctr
+    LEFT JOIN clients cl ON cl.id = ctr.client_id
+    LEFT JOIN users creator ON creator.id = ctr.created_by
+    WHERE ctr.id = ? AND (cl.organization_id = ? OR
+      (ctr.client_id IS NULL AND creator.organization_id = ?))`)
+    .get(contractId, actor.organization_id, actor.organization_id) as Record<string, any> | undefined;
   if (!ctr) return c.json({ error: "Contract not found" }, 404);
 
   const now = nowIso();
@@ -872,32 +1104,51 @@ clientAdminRoutes.post("/contracts/:id/terminate", requirePermission("clients", 
 });
 
 clientAdminRoutes.get("/renewals", requirePermission("clients", "view"), async (c) => {
+
+  const actor = c.get("user");
+  if (!actor?.organization_id) {
+    return c.json({ error: "Organization required" }, 403);
+  }
+  if (!(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
   const expiringContracts = await db
     .prepare(
       `SELECT ctr.*, c.name as client_name,
          (NULLIF(ctr.end_date, '')::date - CURRENT_DATE) as days_remaining
        FROM contracts ctr
        JOIN clients c ON c.id = ctr.client_id
-       WHERE ctr.status IN ('approved', 'active')
+       WHERE ctr.status IN ('approved', 'active') AND c.organization_id = ?
        ORDER BY ctr.end_date ASC`,
     )
-    .all();
+    .all(actor.organization_id);
   const renewals = await db
     .prepare(
       `SELECT r.*, ctr.contract_code, c.name as client_name
        FROM contract_renewals r
        JOIN contracts ctr ON ctr.id = r.contract_id
        JOIN clients c ON c.id = r.client_id
+       WHERE c.organization_id = ?
        ORDER BY r.created_at DESC`,
     )
-    .all();
+    .all(actor.organization_id);
   return c.json({ expiringContracts, renewals });
 });
 
 clientAdminRoutes.post("/contracts/:id/renew", requirePermission("clients", "create"), async (c) => {
   const user = c.get("user");
+  const actor = c.get("user");
+  if (!actor?.organization_id) {
+    return c.json({ error: "Organization required" }, 403);
+  }
+  if (!(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
+
   const contractId = c.req.param("id");
-  const ctr = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(contractId) as
+  const ctr = await db.prepare(`SELECT ctr.* FROM contracts ctr
+              JOIN clients cl ON cl.id = ctr.client_id
+              WHERE ctr.id = ? AND cl.organization_id = ?`).get(contractId, actor.organization_id) as
     | { id: string; client_id: string; amount: number; end_date: string }
     | undefined;
   if (!ctr) return c.json({ error: "Contract not found" }, 404);
@@ -913,8 +1164,16 @@ clientAdminRoutes.post("/contracts/:id/renew", requirePermission("clients", "cre
 
 // Client detail (MUST stay after static sub-routes)
 clientAdminRoutes.get("/detail/:id", requirePermission("clients", "view"), async (c) => {
+
+  const actor = c.get("user");
+  if (!actor?.organization_id) {
+    return c.json({ error: "Organization required" }, 403);
+  }
+  if (!(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
   const cid = c.req.param("id");
-  const client = await db.prepare(`SELECT * FROM clients WHERE id = ?`).get(cid);
+  const client = await db.prepare(`SELECT * FROM clients WHERE id = ? AND organization_id = ?`).get(cid, actor.organization_id);
   if (!client) return c.json({ error: "Client not found" }, 404);
 
   const contacts = await db.prepare(`SELECT * FROM client_contacts WHERE client_id = ?`).all(cid);
@@ -944,29 +1203,46 @@ clientAdminRoutes.get("/detail/:id", requirePermission("clients", "view"), async
   return c.json({ client, contacts, sites, contracts, workforce, invoices, incidents, serviceRequests });
 });
 
-clientAdminRoutes.get("/site-requests", async (c) => {
+clientAdminRoutes.get("/site-requests", requirePermission("clients", "view"), async (c) => {
+  const actor = c.get("user");
+  if (!actor?.organization_id) {
+    return c.json({ error: "Organization required" }, 403);
+  }
+  if (!(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
+
   const requests = await db
     .prepare(
       `SELECT r.*, c.name as client_name, u.full_name as requested_by_name
        FROM client_site_requests r
        JOIN clients c ON c.id = r.client_id
        LEFT JOIN users u ON u.id = r.requested_by
+       WHERE c.organization_id = ?
        ORDER BY r.created_at DESC`,
     )
-    .all();
+    .all(actor.organization_id);
   return c.json({ requests });
 });
 
 clientAdminRoutes.patch("/site-requests/:id/review", requirePermission("clients", "edit"), async (c) => {
   const actor = c.get("user");
+  if (!actor?.organization_id || !(await isOrgWideUser(actor))) {
+    return c.json({ error: "Organization-wide access required" }, 403);
+  }
   const reqId = c.req.param("id");
   const body = (await c.req.json().catch(() => ({}))) as { status?: "approved" | "rejected"; admin_notes?: string };
   if (!body.status || !["approved", "rejected"].includes(body.status)) {
     return c.json({ error: "status must be 'approved' or 'rejected'" }, 400);
   }
-  const req = await db.prepare(`SELECT * FROM client_site_requests WHERE id = ?`).get(reqId) as any;
+  return db.transaction(async () => {
+  const req = await db.prepare(`SELECT r.* FROM client_site_requests r
+    JOIN clients cl ON cl.id = r.client_id
+    WHERE r.id = ? AND cl.organization_id = ? FOR UPDATE OF r`)
+    .get(reqId, actor.organization_id) as any;
   if (!req) return c.json({ error: "Site request not found" }, 404);
 
+  if (req.status !== "submitted") return c.json({ error: "Request already reviewed" }, 409);
   let createdOrUpdatedSiteId = req.site_id || null;
   if (body.status === "approved") {
     if (req.request_type === "new_site") {
@@ -1032,4 +1308,5 @@ clientAdminRoutes.patch("/site-requests/:id/review", requirePermission("clients"
   });
 
   return c.json({ ok: true, status: body.status, siteId: createdOrUpdatedSiteId });
+  })();
 });

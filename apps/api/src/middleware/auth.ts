@@ -99,8 +99,9 @@ export function requirePermission(module: AdminModule, action: PermissionAction 
   return async (c: Context, next: Next) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "Unauthorized" }, 401);
-    const access = c.get("access") ?? (await computeEffectiveAccess(user.id));
+    const access = c.get("access") ?? (await computeEffectiveAccess(user.id, user));
     if (!access) return c.json({ error: "Unauthorized" }, 401);
+    c.set("access", access);
     if (access.isSuperAdmin) {
       await next();
       return;
@@ -119,8 +120,9 @@ export function requireEmployeePerm(moduleKey: EmployeeModuleKey, action: RbacAc
   return async (c: Context, next: Next) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "Unauthorized" }, 401);
-    const access = c.get("access") ?? (await computeEffectiveAccess(user.id));
+    const access = c.get("access") ?? (await computeEffectiveAccess(user.id, user));
     if (!access) return c.json({ error: "Unauthorized" }, 401);
+    c.set("access", access);
     if (!hasEmployeePerm(access, moduleKey, action)) {
       return c.json(
         { error: "Forbidden", message: `Missing employee module permission ${moduleKey}:${action}` },

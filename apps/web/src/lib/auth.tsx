@@ -19,7 +19,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, getToken, setToken } from "./api";
+import { api, ApiError, getToken, setToken } from "./api";
 
 export type AuthUser = {
   id: string;
@@ -59,7 +59,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
-    if (!getToken()) {
+    const sessionToken = getToken();
+    if (!sessionToken) {
       void queryClient.cancelQueries();
       queryClient.clear();
       setUser(null);
@@ -68,12 +69,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     try {
       const data = await api<{ user: AuthUser | null }>("/auth/session");
+      if (getToken() !== sessionToken) return;
       setUser(data.user);
-    } catch {
-      setToken(null);
-      setUser(null);
-      void queryClient.cancelQueries();
-      queryClient.clear();
+      if (!data.user) {
+        setToken(null);
+        void queryClient.cancelQueries();
+        queryClient.clear();
+      }
+    } catch (error) {
+      if (getToken() !== sessionToken) return;
+      if (error instanceof ApiError &&
+          [401, 403].includes(error.status)) {
+        setToken(null);
+        setUser(null);
+        void queryClient.cancelQueries();
+        queryClient.clear();
+      }
     } finally {
       setLoading(false);
     }
@@ -81,6 +92,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refresh();
+    const reconnect = () => void refresh();
+    window.addEventListener("online", reconnect);
+    return () => window.removeEventListener("online", reconnect);
   }, [refresh]);
 
   const login = useCallback(async (email: string, password: string) => {

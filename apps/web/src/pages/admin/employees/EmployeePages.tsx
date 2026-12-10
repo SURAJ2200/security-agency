@@ -1,3 +1,4 @@
+import { exportDirectory } from "@/lib/directory-export";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { CheckCircle2, Eye, Plus, Printer, Shield } from "lucide-react";
@@ -17,10 +18,15 @@ import { useAuth } from "@/lib/auth";
 export function AllEmployeesPage() {
   const { can } = useAuth();
   const [statusFilter, setStatusFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [exporting, setExporting] = useState(false);
+
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["admin-employees", statusFilter],
-    queryFn: () => api<{ employees: any[] }>(`/employees/admin?status=${statusFilter}`),
+    queryKey: ["admin-employees", statusFilter, page, search],
+    queryFn: () => api<{ employees: any[]; hasMore: boolean }>(`/employees/admin?status=${statusFilter}&page=${page}&search=${encodeURIComponent(search)}`),
   });
 
   const columns: ColumnDef<any>[] = [
@@ -66,17 +72,68 @@ export function AllEmployeesPage() {
         }
       />
 
+      <div className="flex items-center justify-between gap-3">
+        <Button variant="outline"
+          disabled={page === 1 || isLoading}
+          onClick={() => setPage(p => Math.max(1, p - 1))}>
+          Previous
+        </Button>
+        <span className="text-sm">Page {page}</span>
+        <Button variant="outline"
+          disabled={!data?.hasMore || isLoading}
+          onClick={() => setPage(p => p + 1)}>
+          Next
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <form className="flex gap-2" onSubmit={e => {
+          e.preventDefault();
+          setPage(1);
+          setSearch(searchInput.trim());
+        }}>
+          <Input
+            placeholder="Search all records..."
+            value={searchInput}
+            onChange={e => setSearchInput(e.target.value)}
+          />
+          <Button type="submit">Search</Button>
+        </form>
+        <Button variant="outline" onClick={() => {
+          setSearchInput("");
+          setSearch("");
+          setPage(1);
+        }}>Clear</Button>
+        <Button variant="outline" disabled={exporting}
+          onClick={async () => {
+            if (exporting) return;
+            setExporting(true);
+            try {
+              await exportDirectory(
+                `/employees/admin?status=${statusFilter}&search=${encodeURIComponent(search)}`, "employees", ["employee_code", "full_name", "designation", "branch_name", "assigned_site", "status", "verification_status", "training_status"], "employees.csv"
+              );
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "Export failed");
+            } finally {
+              setExporting(false);
+            }
+          }}>
+          {exporting ? "Exporting..." : "Export all matching records"}
+        </Button>
+      </div>
+      <p className="text-xs text-slategray">
+        Global search covers all authorized records. Table sorting applies to the loaded page.
+      </p>
       <DataTable
         data={data?.employees ?? []}
         columns={columns}
         loading={isLoading}
         error={error ? (error as Error).message : null}
-        exportFilename="sentricore-employees.csv"
+        exportFilename={`sentricore-employees-page-${page}.csv`}
         toolbarExtra={
           <select
             aria-label="Filter employees by status"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
             className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-xs"
           >
             <option value="all">All Statuses</option>

@@ -1,3 +1,4 @@
+import { rememberDuty } from "@/lib/offline-duty";
 import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -40,7 +41,7 @@ type SimpleEmployeeCtx = {
   speak: (text: string) => void;
   homeData: any;
   isLoading: boolean;
-  refetchHome: () => void;
+  refetchHome: () => Promise<void>;
   online: boolean;
 };
 
@@ -75,12 +76,16 @@ function useProvideSimpleEmployee(): SimpleEmployeeCtx & { handleLogout: () => v
     };
   }, []);
 
-  const { data: homeData, isLoading, refetch } = useQuery({
+  const { data: homeData, dataUpdatedAt, isLoading, refetch } = useQuery({
     queryKey: ["employee", "home", user?.id],
     queryFn: () => api<any>("/employee/home"),
     enabled: Boolean(user),
     retry: 1,
   });
+
+  useEffect(() => {
+    if (user?.id && online && homeData && Date.now() - dataUpdatedAt < 30000) void rememberDuty(user.id, homeData);
+  }, [user?.id, online, homeData, dataUpdatedAt]);
 
   const prefMut = useMutation({
     mutationFn: (payload: { locale?: EmpLang; audioAssist?: boolean }) =>
@@ -146,7 +151,7 @@ function useProvideSimpleEmployee(): SimpleEmployeeCtx & { handleLogout: () => v
     speak: (text: string) => speakText(text, lang, audioAssist),
     homeData,
     isLoading,
-    refetchHome: () => void refetch(),
+    refetchHome: async () => { await refetch(); },
     online,
     handleLogout,
     displayName: homeData?.employee?.full_name || user?.full_name || t.employeeLabel,

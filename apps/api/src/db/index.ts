@@ -19,6 +19,16 @@ dotenv.config();
 types.setTypeParser(20, (val) => parseInt(val, 10));
 types.setTypeParser(1700, (val) => parseFloat(val));
 
+function configuredPoolSize(fallback: number): number {
+  const value = Number(process.env.DB_POOL_MAX || fallback);
+
+  if (!Number.isSafeInteger(value) || value < 1 || value > 50) {
+    throw new Error("DB_POOL_MAX must be an integer between 1 and 50");
+  }
+
+  return value;
+}
+
 function createPool(): Pool {
   const isProduction = process.env.NODE_ENV === "production" || process.env.VERCEL === "1";
 
@@ -29,7 +39,7 @@ function createPool(): Pool {
     return new Pool({
       connectionString: process.env.DATABASE_URL,
       ssl: { rejectUnauthorized: false },
-      max: process.env.VERCEL === "1" ? 5 : 15,
+      max: configuredPoolSize(process.env.VERCEL === "1" ? 5 : 15),
       connectionTimeoutMillis: 10000,
       idleTimeoutMillis: 30000,
       keepAlive: true,
@@ -43,7 +53,10 @@ function createPool(): Pool {
       database: process.env.DB_NAME || "sentricore",
       user: process.env.DB_USER || "postgres",
       password: process.env.DB_PASSWORD || "",
-      max: 10,
+      max: configuredPoolSize(10),
+      connectionTimeoutMillis: 10000,
+      idleTimeoutMillis: 30000,
+      keepAlive: true,
     });
   }
 
@@ -54,7 +67,10 @@ function createPool(): Pool {
     return new Pool({
       connectionString: process.env.DATABASE_URL,
       ssl: useSsl ? { rejectUnauthorized: false } : undefined,
-      max: 10,
+      max: configuredPoolSize(10),
+      connectionTimeoutMillis: 10000,
+      idleTimeoutMillis: 30000,
+      keepAlive: true,
     });
   }
 

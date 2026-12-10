@@ -5,6 +5,7 @@ export function getToken() {
 }
 
 export function setToken(token: string | null) {
+  if (getToken() !== token) sessionStorage.removeItem("sc_offline_duty_v1");
   if (!token) localStorage.removeItem(TOKEN_KEY);
   else localStorage.setItem(TOKEN_KEY, token);
 }

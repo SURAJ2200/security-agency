@@ -1868,3 +1868,17 @@ CREATE INDEX IF NOT EXISTS idx_perf_contracts_client_status
 
 CREATE INDEX IF NOT EXISTS idx_perf_sessions_user
   ON sessions (user_id);
+
+-- Shared rate limiting across API instances.
+CREATE TABLE IF NOT EXISTS api_rate_limit_buckets (
+  bucket_key TEXT PRIMARY KEY,
+  hits BIGINT NOT NULL DEFAULT 0,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_rate_limit_expiry
+  ON api_rate_limit_buckets (expires_at);
+
+-- Cover employee attendance count aggregations.
+CREATE INDEX IF NOT EXISTS idx_perf_attendance_employee_type
+  ON attendance (employee_id, type);

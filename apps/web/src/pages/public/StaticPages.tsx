@@ -93,12 +93,41 @@ export function ServiceDetailPage() {
 }
 
 export function IndustriesPage() {
+  const { slug } = useParams();
   const industries = ["Corporate offices", "Education campuses", "Healthcare", "Industrial estates", "Warehousing", "Retail & malls", "Residential societies", "Events & venues"];
+  const industrySlug = (name: string) =>
+    name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "");
+
+  if (slug) {
+    const industry = industries.find(i => industrySlug(i) === slug);
+
+    return (
+      <>
+        <PageHero title={industry || "Industry not found"}
+          subtitle={industry ? "Security solutions tailored to your site." : ""} />
+        <section className="mx-auto max-w-4xl space-y-4 px-4 py-14">
+          {industry && (
+            <Card>
+              <h3 className="font-semibold">Security requirements</h3>
+              <p className="mt-2 text-sm text-slategray">
+                Staffing, access control, patrols and reporting are planned
+                according to site survey and operational requirements.
+              </p>
+              <Link className="mt-4 inline-block text-royal"
+                to="/request-deployment">Request security services</Link>
+            </Card>
+          )}
+          <Link className="text-royal" to="/industries">All industries</Link>
+        </section>
+      </>
+    );
+  }
+
   return (
     <>
       <PageHero title="Industries We Serve" subtitle="Select an industry context to explore relevant security postures." />
       <section className="mx-auto grid max-w-7xl gap-4 px-4 py-14 sm:grid-cols-2 lg:grid-cols-4">
-        {industries.map((i) => <Card key={i} className="hover:border-royal/30"><h3 className="font-semibold">{i}</h3><p className="mt-2 text-sm text-slategray">Tailored SOPs, staffing mixes and reporting.</p></Card>)}
+        {industries.map((i) => <Card key={i} className="hover:border-royal/30"><h3 className="font-semibold"><Link to={`/industries/${industrySlug(i)}`}>{i}</Link></h3><p className="mt-2 text-sm text-slategray">Tailored SOPs, staffing mixes and reporting.</p></Card>)}
       </section>
     </>
   );

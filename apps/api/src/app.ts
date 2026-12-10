@@ -4,7 +4,10 @@ import { logger } from "hono/logger";
 import { initSchema, pool, verifyDatabasePrepared } from "./db/index.js";
 import { seedIfEmpty } from "./db/seed.js";
 import { seedFoundationData } from "./db/seed-foundation.js";
-import { rateLimit } from "./middleware/rate-limit.js";
+import {
+  rateLimit,
+  postgresRateCounter, redisRateCounter
+} from "./middleware/rate-limit.js";
 import { requireAuthByDefault } from "./middleware/require-auth-default.js";
 import { adminRoutes } from "./routes/admin.js";
 import { attendanceRoutes } from "./routes/attendance.js";
@@ -94,19 +97,35 @@ app.use("*", async (_c, next) => {
   await ensureAppInitialized();
   await next();
 });
+const sharedCounter =
+  process.env.SENTRICORE_RATE_LIMIT_STORE === "redis" ? redisRateCounter :
+  process.env.SENTRICORE_RATE_LIMIT_STORE === "postgres" ||
+  (process.env.NODE_ENV === "production" &&
+   process.env.SENTRICORE_RATE_LIMIT_STORE !== "memory") ||
+  (process.env.VERCEL === "1" &&
+   process.env.SENTRICORE_RATE_LIMIT_STORE !== "memory")
+    ? postgresRateCounter
+    : undefined;
+
 const publicRateLimit = rateLimit({
+  namespace: "public",
+  sharedCounter,
   limit: 300,
   windowMs: 60_000,
   scope: "ip",
 });
 
 const authenticatedUserRateLimit = rateLimit({
+  namespace: "authenticated",
+  sharedCounter,
   limit: 300,
   windowMs: 60_000,
   scope: "user",
 });
 
 const invalidSessionRateLimit = rateLimit({
+  namespace: "invalid-session",
+  sharedCounter,
   limit: 300,
   windowMs: 60_000,
   scope: "ip",

@@ -483,9 +483,14 @@ function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
           break;
         }
       }
-      writeOfflineQueue(accountId, remaining);
-      setOfflineQueue(remaining);
-      return remaining.length;
+      const processed = new Set(queued.map(item => item.clientSyncId));
+      const newlyQueued = readOfflineQueue(accountId).filter(
+        item => !processed.has(item.clientSyncId)
+      );
+      const next = [...remaining, ...newlyQueued];
+      writeOfflineQueue(accountId, next);
+      setOfflineQueue(next);
+      return next.length;
     }),
     onSuccess: (remainingCount) => {
       if (remainingCount === undefined) return;

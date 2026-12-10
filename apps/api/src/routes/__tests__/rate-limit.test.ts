@@ -84,3 +84,57 @@ describe("Rate limiter integrity", () => {
     expect((await app.request("/test")).status).toBe(200);
   });
 });
+
+describe("Shared rate limiter", () => {
+  it("shares limits between independent middleware instances", async () => {
+    const counters = new Map<string, number>();
+
+    const sharedCounter = async (key: string) => {
+      const count = (counters.get(key) || 0) + 1;
+      counters.set(key, count);
+      return { count, retryAfter: 60 };
+    };
+
+    const first = new Hono();
+    const second = new Hono();
+
+    first.use("*", rateLimit({
+      limit: 2,
+      namespace: "shared-test",
+      sharedCounter
+    }));
+
+    second.use("*", rateLimit({
+      limit: 2,
+      namespace: "shared-test",
+      sharedCounter
+    }));
+
+    first.get("/test", c => c.text("ok"));
+    second.get("/test", c => c.text("ok"));
+
+    expect((await first.request("/test")).status).toBe(200);
+    expect((await second.request("/test")).status).toBe(200);
+
+    const response = await first.request("/test");
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("60");
+  });
+
+  it("fails safely when the shared counter is unavailable", async () => {
+    const app = new Hono();
+
+    app.use("*", rateLimit({
+      sharedCounter: async () => {
+        throw new Error("Unavailable");
+      }
+    }));
+
+    app.get("/test", c => c.text("ok"));
+
+    const response = await app.request("/test");
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("5");
+  });
+});
