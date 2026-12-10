@@ -196,38 +196,51 @@ export function HomePage() {
   return (
     <div>
       {/* Section A: Hero */}
-      <section className="border-b border-[#DEDEDA] bg-white py-12 md:py-16 lg:py-20">
-        <div className="pub-container grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
-          <div className="min-w-0 lg:col-span-6">
-            <h1 className="pub-h1 text-[#222222]">
+      <section className="relative flex min-h-[340px] items-center overflow-hidden border-b border-[#DEDEDA] bg-[#1E242B] py-10 md:min-h-[440px] md:py-12 lg:min-h-[480px] lg:py-14">
+        <img
+          src={heroItem?.data?.imageUrl || PUBLIC_IMAGES.heroSecurity.src}
+          alt={heroItem?.data?.imageAlt || PUBLIC_IMAGES.heroSecurity.alt}
+          width={1600}
+          height={900}
+          fetchPriority="high"
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
+          className="absolute inset-0 h-full w-full object-cover object-center"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(90deg, rgba(18, 22, 28, 0.84) 0%, rgba(18, 22, 28, 0.68) 58%, rgba(18, 22, 28, 0.45) 100%)",
+          }}
+        />
+        <div className="pub-container relative z-10 w-full">
+          <div className="max-w-2xl text-left">
+            <h1 className="text-[28px] font-semibold leading-[1.16] text-white sm:text-[32px] md:text-[42px] lg:text-[48px]">
               {heroItem?.title || cms["home.hero"]?.headline || "Protecting people. Securing businesses."}
             </h1>
-            <p className="mt-5 max-w-xl text-[16px] leading-[1.65] text-[#555555]">
+            <p className="mt-4 max-w-xl text-[15px] leading-[1.6] text-white/90 sm:text-[16px]">
               {heroItem?.summary ||
                 cms["home.hero"]?.support ||
                 "RajForce provides trained security personnel, dedicated field supervision and transparent workforce operations for commercial, residential and industrial sites."}
             </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <PublicButton to={heroItem?.data?.primaryCtaTo || "/request-deployment"} variant="primary">
+            <div className="mt-6 flex flex-wrap items-center gap-2.5 sm:mt-7 sm:gap-3">
+              <PublicButton
+                to={heroItem?.data?.primaryCtaTo || "/request-deployment"}
+                variant="primary"
+                className="min-h-[44px] px-4 text-[14px] sm:min-h-[48px] sm:px-6 sm:text-[15px]"
+              >
                 {heroItem?.data?.primaryCtaLabel || cms["home.hero"]?.primaryCta || "Request a Quote"}
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </PublicButton>
-              <PublicButton to={heroItem?.data?.secondaryCtaTo || "/services"} variant="secondary">
+              <Link
+                to={heroItem?.data?.secondaryCtaTo || "/services"}
+                className="inline-flex min-h-[44px] items-center justify-center rounded-[4px] border border-white/85 bg-transparent px-4 text-[14px] font-semibold text-white transition-colors duration-150 hover:bg-white/15 sm:min-h-[48px] sm:px-6 sm:text-[15px]"
+              >
                 {heroItem?.data?.secondaryCtaLabel || cms["home.hero"]?.secondaryCta || "Explore Our Services"}
-              </PublicButton>
-            </div>
-          </div>
-
-          <div className="min-w-0 lg:col-span-6">
-            <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
-              <img
-                src={heroItem?.data?.imageUrl || PUBLIC_IMAGES.heroSecurity.src}
-                alt={heroItem?.data?.imageAlt || PUBLIC_IMAGES.heroSecurity.alt}
-                width={1200}
-                height={800}
-                fetchPriority="high"
-                className="aspect-[4/3] w-full object-cover"
-              />
+              </Link>
             </div>
           </div>
         </div>
