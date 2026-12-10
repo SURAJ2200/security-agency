@@ -85,8 +85,8 @@ attendanceAdminRoutes.post(
       return c.json({ error: "Invalid review decision" }, 400);
     }
 
-    if (!remarks) {
-      return c.json({ error: "Review remarks are required" }, 400);
+    if (decision === "rejected" && !remarks) {
+      return c.json({ error: "Rejection reason is required" }, 400);
     }
 
     const result = await db.transaction(async () => {

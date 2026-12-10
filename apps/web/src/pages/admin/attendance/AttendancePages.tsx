@@ -114,14 +114,14 @@ export function LiveAttendancePage() {
             <div className="space-y-3">
               <textarea
                 className="w-full rounded-lg border p-3 text-sm"
-                placeholder="Enter review remarks"
+                placeholder="Optional for approval, required for rejection"
                 value={remarks}
                 onChange={e => setRemarks(e.target.value)}
               />
               <div className="flex gap-3">
                 <Button
                   className="cursor-pointer bg-green-700 text-white"
-                  disabled={!remarks.trim() || reviewMutation.isPending}
+                  disabled={reviewMutation.isPending}
                   onClick={() => reviewMutation.mutate("approved")}>
                   Approve
                 </Button>
