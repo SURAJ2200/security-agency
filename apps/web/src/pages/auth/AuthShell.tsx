@@ -23,6 +23,13 @@ export function AuthShell({ badge, headline, subtitle, children }: AuthShellProp
           />
 
           <div className="relative space-y-6">
+            <img
+              src="/branding/rajforce-logo-dark.svg"
+              alt="RajForce Security Services"
+              width={190}
+              height={44}
+              className="h-10 w-auto"
+            />
             <span className="inline-flex items-center gap-2 rounded-full border border-gold/30 bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-gold">
               <Shield className="h-3.5 w-3.5" />
               {badge}
@@ -71,7 +78,7 @@ export function AuthShell({ badge, headline, subtitle, children }: AuthShellProp
             </span>
             <span className="inline-flex items-center gap-1 text-cloud/80">
               <ShieldCheck className="h-3.5 w-3.5 text-royal" />
-              SentriCore ERP
+              RajForce Security Services
             </span>
           </div>
         </aside>

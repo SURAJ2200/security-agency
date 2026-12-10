@@ -554,6 +554,7 @@ export default function App() {
           {/* Website CMS & Communications */}
           <Route path="cms" element={<CmsSectionPage sectionType="homepage" title="Homepage CMS" description="Manage hero headline, CTAs and featured homepage blocks." />} />
           <Route path="cms/pages" element={<CmsSectionPage sectionType="company_page" title="Company Pages" description="Manage About, Why Choose Us, Technology, Privacy and Terms." />} />
+          <Route path="cms/leadership" element={<CmsSectionPage sectionType="leadership" title="Leadership & Team" description="Manage approved leadership and team member profiles." />} />
           <Route path="cms/services" element={<CmsSectionPage sectionType="service" title="Services CMS" description="Manage published security service offerings." />} />
           <Route path="cms/industries" element={<CmsSectionPage sectionType="industry" title="Industries CMS" description="Manage industry landing-page content." />} />
           <Route path="cms/statistics" element={<CmsSectionPage sectionType="statistic" title="Statistics CMS" description="Manage verified company statistics (label demo metrics clearly)." />} />
@@ -563,7 +564,10 @@ export default function App() {
           <Route path="cms/blog" element={<CmsSectionPage sectionType="blog" title="Blog CMS" description="Manage blog articles, categories and publish dates." />} />
           <Route path="cms/faqs" element={<CmsSectionPage sectionType="faq" title="FAQs CMS" description="Manage frequently asked questions." />} />
           <Route path="cms/media" element={<CmsSectionPage sectionType="media" title="Media Library" description="Manage public media assets separately from confidential documents." />} />
+          <Route path="cms/navigation" element={<CmsSectionPage sectionType="navigation" title="Navigation & Footer" description="Manage header links, footer link groups and CTAs." />} />
+          <Route path="cms/settings" element={<CmsSectionPage sectionType="website_setting" title="Website Settings" description="Manage company contact details, logo, address and footer settings." />} />
           <Route path="cms/seo" element={<CmsSectionPage sectionType="seo" title="SEO Settings" description="Manage meta titles, descriptions, canonical URLs and sitemap." />} />
+          <Route path="cms/history" element={<CmsSectionPage sectionType="history" title="Content History" description="Audit trail of CMS edits, publications, archives and media uploads." />} />
 
           <Route path="communications" element={<NotificationsPage />} />
           <Route path="communications/announcements" element={<AnnouncementsPage />} />

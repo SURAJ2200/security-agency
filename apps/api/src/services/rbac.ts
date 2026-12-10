@@ -166,7 +166,8 @@ export async function computeEffectiveAccess(
       r.permissions_json,
       r.employee_modules_json,
       r.dashboard_config_json,
-      dc.widgets_json
+      dc.widgets_json,
+      overrides.items AS permission_overrides
     FROM (
       SELECT ? AS role_code
       UNION
@@ -175,7 +176,12 @@ export async function computeEffectiveAccess(
     LEFT JOIN roles r ON r.code = assigned.role_code
     LEFT JOIN role_dashboard_configs dc
       ON dc.role_code = assigned.role_code
-  `).all(user.role, userId)) as Array<{
+    CROSS JOIN (
+      SELECT COALESCE(json_agg(o), '[]'::json) AS items
+      FROM (SELECT module_key, actions_json, scope, effect
+            FROM user_permission_overrides WHERE user_id = ?) o
+    ) overrides
+  `).all(user.role, userId, userId)) as Array<{
     role_code: string;
     code: string | null;
     scope: string;
@@ -186,6 +192,7 @@ export async function computeEffectiveAccess(
     employee_modules_json: string | null;
     dashboard_config_json: string | null;
     widgets_json: string | null;
+    permission_overrides: Array<{ module_key: string; actions_json: string; scope: DataAccessScope; effect: "allow" | "deny" }>;
   }>;
 
   const candidateCodes = Array.from(new Set(
@@ -276,9 +283,7 @@ export async function computeEffectiveAccess(
   }
 
   // Apply individual user permission overrides (allow first, then deny — deny-by-default)
-  const overrides = (await db
-    .prepare(`SELECT module_key, actions_json, scope, effect FROM user_permission_overrides WHERE user_id = ?`)
-    .all(userId)) as Array<{ module_key: string; actions_json: string; scope: DataAccessScope; effect: "allow" | "deny" }>;
+  const overrides = assignedRoles[0]?.permission_overrides ?? [];
 
   for (const ov of overrides.filter((o) => o.effect === "allow")) {
     const key = ov.module_key as EmployeeModuleKey;

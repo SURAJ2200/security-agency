@@ -86,11 +86,18 @@ export function LoginPage() {
     <AuthShell
       badge="Account Sign In"
       headline="Enterprise Security Command & Workforce Operations"
-      subtitle="Sign in with your SentriCore account to open your assigned workspace automatically."
+      subtitle="Sign in with your RajForce account to open your assigned workspace automatically."
     >
       <Card className="border-navy/10 bg-white p-6 shadow-xl sm:p-8">
         <div>
-          <h1 className="font-display text-2xl font-bold text-navy">Sign in to SentriCore</h1>
+          <img
+            src="/branding/rajforce-logo-horizontal.svg"
+            alt="RajForce Security Services"
+            width={180}
+            height={42}
+            className="mb-4 h-9 w-auto"
+          />
+          <h1 className="font-display text-2xl font-bold text-navy">Sign in to RajForce</h1>
           <p className="mt-1 text-sm text-slategray">
             Enter your email and password to continue to your portal.
           </p>

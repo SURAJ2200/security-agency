@@ -87,7 +87,7 @@ export function SetupAdminPage() {
   return (
     <AuthShell
       badge="One-Time Initial Setup"
-      headline="Initialize SentriCore Production Workspace"
+      headline="Initialize RajForce Production Workspace"
       subtitle="Configure your agency legal entity, primary headquarters branch, baseline HR settings, and first Super Admin account."
     >
       <Card className="border-navy/10 bg-white p-6 shadow-xl sm:p-8">

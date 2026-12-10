@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { db, id } from "../db/index.js";
-import { requireAdmin, requireAuth, requirePermission } from "../middleware/auth.js";
+import { requireAdmin, requireAuth, requirePermission, isOrgWideUser } from "../middleware/auth.js";
 
 export const commandRoutes = new Hono();
 export const reportsAdminRoutes = new Hono();
@@ -8,37 +8,85 @@ export const reportsAdminRoutes = new Hono();
 commandRoutes.use("*", requireAuth, requireAdmin);
 reportsAdminRoutes.use("*", requireAuth, requireAdmin);
 
-commandRoutes.get("/overview", requirePermission("command_center", "view"), async (c) => {
-  const today = new Date().toISOString().slice(0, 10);
-  const overview = await db.prepare(`
+// Short-lived aggregate cache; authorization is checked before every lookup.
+// Never cache sessions, permissions, errors or branch-scoped responses.
+type OverviewRow = Record<string, unknown>;
+const overviewCache = new Map<string, { expires: number; value: Promise<OverviewRow | undefined> }>();
+async function loadOverview(org: string, branch: string | null, today: string, tomorrow: string) {
+  return db.prepare(`
+WITH scope AS (SELECT ?::text AS org, ?::text AS branch, ?::text AS day_start, ?::text AS day_end),
+scoped_employees AS (SELECT e.* FROM employees e, scope x WHERE e.organization_id=x.org AND (x.branch IS NULL OR e.branch_id=x.branch)),
+scoped_clients AS (SELECT c.* FROM clients c, scope x WHERE c.organization_id=x.org AND (x.branch IS NULL OR c.branch_id=x.branch)),
+scoped_client_sites AS (SELECT s.* FROM client_sites s JOIN clients c ON c.id=s.client_id CROSS JOIN scope x WHERE c.organization_id=x.org AND (x.branch IS NULL OR s.branch_id=x.branch)),
+scoped_contracts AS (SELECT c.* FROM contracts c JOIN scoped_clients cl ON cl.id=c.client_id),
+scoped_deployments AS (SELECT d.* FROM deployments d JOIN scoped_employees e ON e.id=d.employee_id JOIN scoped_client_sites s ON s.id=d.site_id),
+scoped_attendance AS (SELECT a.* FROM attendance a JOIN scoped_employees e ON e.id=a.employee_id JOIN scoped_client_sites s ON s.id=a.site_id CROSS JOIN scope x WHERE a.recorded_at>=x.day_start AND a.recorded_at<x.day_end AND a.type='check_in'),
+scoped_shifts AS (SELECT sh.* FROM shifts sh JOIN scoped_client_sites s ON s.id=sh.site_id),
+scoped_leave_requests AS (SELECT l.* FROM leave_requests l JOIN scoped_employees e ON e.id=l.employee_id),
+scoped_replacement_requests AS (SELECT r.* FROM replacement_requests r JOIN scoped_client_sites s ON s.id=r.site_id),
+scoped_incidents AS (SELECT i.* FROM incidents i JOIN scoped_client_sites s ON s.id=i.site_id),
+scoped_invoices AS (SELECT i.* FROM invoices i JOIN scoped_clients c ON c.id=i.client_id),
+scoped_payments AS (SELECT p.* FROM payments p JOIN scoped_invoices i ON i.id=p.invoice_id),
+scoped_payroll_runs AS (SELECT p.* FROM payroll_runs p, scope x WHERE p.organization_id=x.org AND x.branch IS NULL),
+scoped_compliance_records AS (SELECT r.* FROM compliance_records r, scope x WHERE r.organization_id=x.org AND x.branch IS NULL),
+scoped_branches AS (SELECT b.* FROM branches b, scope x WHERE b.organization_id=x.org AND (x.branch IS NULL OR b.id=x.branch))
 SELECT
-    (SELECT COUNT(*) as c FROM employees) AS "totalEmployees",
-    (SELECT COUNT(*) as c FROM employees WHERE status = 'active') AS "activeEmployees",
-    (SELECT COUNT(DISTINCT employee_id) as c FROM deployments WHERE status = 'active') AS "deployedWorkforce",
-    (SELECT COUNT(*) as c FROM clients WHERE status = 'active') AS "activeClients",
-    (SELECT COUNT(*) as c FROM contracts WHERE status IN ('approved','active')) AS "activeContracts",
-    (SELECT COUNT(*) as c FROM client_sites) AS "activeSites",
-    (SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE substr(recorded_at, 1, 10) = ? AND type = 'check_in') AS "guardsOnDuty",
-    (SELECT COUNT(*) as c FROM shifts WHERE uncovered = 1) AS "uncoveredShifts",
-    (SELECT COUNT(*) as c FROM leave_requests WHERE status = 'pending') AS "pendingLeave",
-    (SELECT COUNT(*) as c FROM replacement_requests WHERE status = 'open') AS "pendingReplacements",
-    (SELECT COUNT(*) as c FROM incidents WHERE status NOT IN ('resolved','closed')) AS "openIncidents",
-    (SELECT COUNT(*) as c FROM incidents WHERE severity = 'critical' AND status NOT IN ('resolved','closed')) AS "criticalIncidents",
-    (SELECT COALESCE(SUM(amount + gst_amount), 0) as v FROM invoices) AS "totalInvoiced",
-    (SELECT COALESCE(SUM(amount), 0) as v FROM payments) AS "paymentsReceived",
-    (SELECT COALESCE(SUM(total_amount), 0) as v FROM payroll_runs WHERE status IN ('approved','finalized')) AS "payrollCosts",
-    (SELECT COUNT(*) as c FROM contracts WHERE end_date <= date('now','+60 days') AND status IN ('approved','active')) AS "upcomingRenewals",
-    (SELECT COUNT(*) as c FROM compliance_records WHERE expires_at IS NOT NULL AND expires_at <= date('now','+90 days')) AS "expiringCompliance",
+    (SELECT COUNT(*) as c FROM scoped_employees) AS "totalEmployees",
+    (SELECT COUNT(*) as c FROM scoped_employees WHERE status = 'active') AS "activeEmployees",
+    (SELECT COUNT(DISTINCT employee_id) as c FROM scoped_deployments WHERE status = 'active') AS "deployedWorkforce",
+    (SELECT COUNT(*) as c FROM scoped_clients WHERE status = 'active') AS "activeClients",
+    (SELECT COUNT(*) as c FROM scoped_contracts WHERE status IN ('approved','active')) AS "activeContracts",
+    (SELECT COUNT(*) as c FROM scoped_client_sites) AS "activeSites",
+    (SELECT COUNT(DISTINCT employee_id) as c FROM scoped_attendance WHERE recorded_at >= (SELECT day_start FROM scope) AND recorded_at < (SELECT day_end FROM scope) AND type = 'check_in') AS "guardsOnDuty",
+    (SELECT COUNT(*) as c FROM scoped_shifts WHERE uncovered = 1) AS "uncoveredShifts",
+    (SELECT COUNT(*) as c FROM scoped_leave_requests WHERE status = 'pending') AS "pendingLeave",
+    (SELECT COUNT(*) as c FROM scoped_replacement_requests WHERE status = 'open') AS "pendingReplacements",
+    (SELECT COUNT(*) as c FROM scoped_incidents WHERE status NOT IN ('resolved','closed')) AS "openIncidents",
+    (SELECT COUNT(*) as c FROM scoped_incidents WHERE severity = 'critical' AND status NOT IN ('resolved','closed')) AS "criticalIncidents",
+    (SELECT COALESCE(SUM(amount + gst_amount), 0) as v FROM scoped_invoices) AS "totalInvoiced",
+    (SELECT COALESCE(SUM(amount), 0) as v FROM scoped_payments) AS "paymentsReceived",
+    (SELECT COALESCE(SUM(total_amount), 0) as v FROM scoped_payroll_runs WHERE status IN ('approved','finalized')) AS "payrollCosts",
+    (SELECT COUNT(*) as c FROM scoped_contracts WHERE end_date <= date('now','+60 days') AND status IN ('approved','active')) AS "upcomingRenewals",
+    (SELECT COUNT(*) as c FROM scoped_compliance_records WHERE expires_at IS NOT NULL AND expires_at <= date('now','+90 days')) AS "expiringCompliance",
     (SELECT COALESCE(json_agg(q), '[]'::json) FROM (SELECT b.name,
          COUNT(DISTINCT e.id) as employees,
          COUNT(DISTINCT d.id) as deployments
-       FROM branches b
-       LEFT JOIN employees e ON e.branch_id = b.id AND e.status = 'active'
-       LEFT JOIN deployments d ON d.employee_id = e.id AND d.status = 'active'
+       FROM scoped_branches b
+       LEFT JOIN scoped_employees e ON e.branch_id = b.id AND e.status = 'active'
+       LEFT JOIN scoped_deployments d ON d.employee_id = e.id AND d.status = 'active'
        GROUP BY b.id) q) AS "branchPerformance",
-    (SELECT COALESCE(json_agg(q), '[]'::json) FROM (SELECT severity, COUNT(*) as count FROM incidents GROUP BY severity) q) AS "incidentTrends"
-  `).get(today);
+    (SELECT COALESCE(json_agg(q), '[]'::json) FROM (SELECT severity, COUNT(*) as count FROM scoped_incidents GROUP BY severity) q) AS "incidentTrends"
+  `).get(org, branch, today, tomorrow);
+}
 
+commandRoutes.get("/overview", requirePermission("command_center", "view"), async (c) => {
+  const user = c.get("user");
+  if (!user.organization_id) return c.json({ error: "Organization required" }, 403);
+  const wide = await isOrgWideUser(user);
+  const branch = wide ? null : user.branch_id;
+  if (!wide && !branch) return c.json({ error: "Branch required" }, 403);
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const tomorrow = new Date(now.getTime() + 86400000).toISOString().slice(0, 10);
+  const key = JSON.stringify([user.organization_id, today]);
+  let overview: OverviewRow | undefined;
+  if (user.role === "super_admin" && c.get("access")?.isSuperAdmin && wide) {
+    let entry = overviewCache.get(key);
+    if (!entry || entry.expires <= Date.now()) {
+      if (overviewCache.size >= 128) {
+        const oldest = overviewCache.keys().next().value;
+        if (oldest !== undefined) overviewCache.delete(oldest);
+      }
+      const value = loadOverview(user.organization_id, null, today, tomorrow);
+      entry = { expires: Date.now() + 5000, value };
+      overviewCache.set(key, entry);
+      void value.catch(() => { if (overviewCache.get(key)?.value === value) overviewCache.delete(key); });
+    }
+    overview = await entry.value;
+  } else {
+    overview = await loadOverview(user.organization_id, branch, today, tomorrow);
+  }
+  c.header("Cache-Control", "private, no-store");
   if (!overview) throw new Error("Overview unavailable");
 
   const totalEmployees = Number(overview.totalEmployees ?? 0);

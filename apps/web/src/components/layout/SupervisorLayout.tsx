@@ -35,7 +35,9 @@ import { createContext, useContext, useEffect, useMemo, useState, type Component
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { useAppMode } from "@/lib/app-mode-context";
 import { useAuth } from "@/lib/auth";
+import { AppOfflineState, AppUpdateBanner } from "@/components/pwa/MobileAppShell";
 import { getSupBreadcrumb, SUP_STRINGS, type SupLang } from "@/lib/supervisor-i18n";
 import { cn } from "@/lib/utils";
 
@@ -131,6 +133,7 @@ function getNotificationRoute(category: string): string {
 
 export function SupervisorLayout() {
   const { user, logout } = useAuth();
+  const { isMobileApp } = useAppMode();
   const navigate = useNavigate();
   const location = useLocation();
   const qc = useQueryClient();
@@ -259,7 +262,7 @@ export function SupervisorLayout() {
           </div>
           {(!collapsed || isDrawer) && (
             <div className="min-w-0 leading-tight">
-              <span className="block truncate font-display text-sm font-bold text-white">SentriCore</span>
+              <span className="block truncate font-display text-sm font-bold text-white">RajForce</span>
               <p className="truncate text-[10px] uppercase tracking-widest text-slate-400">{t.portalTitle}</p>
             </div>
           )}
@@ -372,15 +375,17 @@ export function SupervisorLayout() {
       <div className={cn("min-h-screen w-full", dark ? "dark bg-slate-950 text-slate-100" : "bg-cloud text-navy")}>
         <div className="flex min-h-screen w-full">
           {/* Desktop Full-Height Sidebar (1024px+) */}
-          <aside
-            data-testid="supervisor-desktop-sidebar"
-            className={cn(
-              "sticky top-0 hidden h-screen shrink-0 bg-navy text-white transition-[width] duration-200 lg:block",
-              collapsed ? "w-[68px]" : "w-64",
-            )}
-          >
-            {renderSidebarContent(false)}
-          </aside>
+          {!isMobileApp && (
+            <aside
+              data-testid="supervisor-desktop-sidebar"
+              className={cn(
+                "sticky top-0 hidden h-screen shrink-0 bg-navy text-white transition-[width] duration-200 lg:block",
+                collapsed ? "w-[68px]" : "w-64",
+              )}
+            >
+              {renderSidebarContent(false)}
+            </aside>
+          )}
 
           {/* Tablet / Mobile Full Navigation Drawer */}
           {drawerOpen && (
@@ -559,11 +564,18 @@ export function SupervisorLayout() {
               </div>
             </header>
 
-            {!online && (
-              <div className="flex items-center gap-2 bg-amber-100 px-4 py-2 text-xs font-semibold text-amber-900">
-                <WifiOff className="h-4 w-4 shrink-0" />
-                <span>{t.offlineNotice}</span>
-              </div>
+            {isMobileApp ? (
+              <>
+                <AppOfflineState />
+                <AppUpdateBanner />
+              </>
+            ) : (
+              !online && (
+                <div className="flex items-center gap-2 bg-amber-100 px-4 py-2 text-xs font-semibold text-amber-900">
+                  <WifiOff className="h-4 w-4 shrink-0" />
+                  <span>{t.offlineNotice}</span>
+                </div>
+              )
             )}
 
             <main className="w-full flex-1 p-3 pb-24 sm:p-4 sm:pb-24 md:p-6 md:pb-8">
@@ -662,10 +674,13 @@ export function SupervisorLayout() {
           </div>
         )}
 
-        {/* Mobile Bottom Navigation (<768px only) */}
+        {/* Mobile Bottom Navigation (<768px, or standalone mobile/tablet PWA) */}
         <nav
           data-testid="supervisor-mobile-bottom-nav"
-          className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-navy/15 bg-white pb-[env(safe-area-inset-bottom)] md:hidden dark:border-white/10 dark:bg-slate-900"
+          className={cn(
+            "fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-navy/15 bg-white pb-[env(safe-area-inset-bottom)] dark:border-white/10 dark:bg-slate-900",
+            !isMobileApp && "md:hidden",
+          )}
         >
           {mobileBottomNav.map((item) => {
             const Icon = item.icon;

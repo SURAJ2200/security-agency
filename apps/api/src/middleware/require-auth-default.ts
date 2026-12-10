@@ -30,6 +30,14 @@ function isPublicPath(method: string, path: string): boolean {
     { method: "GET", match: "/api/public/jobs" },
     { method: "POST", match: /^\/api\/public\/jobs\/[^/]+\/apply$/ },
     { method: "GET", match: "/api/public/settings/branding" },
+    { method: "GET", match: "/api/public/website" },
+    { method: "GET", match: "/api/public/services" },
+    { method: "GET", match: /^\/api\/public\/services\/[^/]+$/ },
+    { method: "GET", match: /^\/api\/public\/industries\/[^/]+$/ },
+    { method: "GET", match: /^\/api\/public\/pages\/[^/]+$/ },
+    { method: "GET", match: "/api/public/posts" },
+    { method: "GET", match: /^\/api\/public\/posts\/[^/]+$/ },
+    { method: "GET", match: /^\/api\/public\/media\/[^/]+$/ },
     // Signature-authenticated demo upload sink (validated in route)
     { method: "PUT", match: "/api/uploads/demo-put" },
   ];

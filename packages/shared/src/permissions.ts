@@ -329,6 +329,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     pages: [
       { label: "Homepage", to: "/app/admin/cms", module: "cms" },
       { label: "Company Pages", to: "/app/admin/cms/pages", module: "cms" },
+      { label: "Leadership & Team", to: "/app/admin/cms/leadership", module: "cms" },
       { label: "Services", to: "/app/admin/cms/services", module: "cms" },
       { label: "Industries", to: "/app/admin/cms/industries", module: "cms" },
       { label: "Statistics", to: "/app/admin/cms/statistics", module: "cms" },
@@ -338,7 +339,10 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       { label: "Blog", to: "/app/admin/cms/blog", module: "cms" },
       { label: "FAQs", to: "/app/admin/cms/faqs", module: "cms" },
       { label: "Media Library", to: "/app/admin/cms/media", module: "cms" },
+      { label: "Navigation & Footer", to: "/app/admin/cms/navigation", module: "cms" },
+      { label: "Website Settings", to: "/app/admin/cms/settings", module: "cms" },
       { label: "SEO Settings", to: "/app/admin/cms/seo", module: "cms" },
+      { label: "Content History", to: "/app/admin/cms/history", module: "cms" },
     ],
   },
   {

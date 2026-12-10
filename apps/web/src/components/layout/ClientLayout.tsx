@@ -43,7 +43,13 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { useAppMode } from "@/lib/app-mode-context";
 import { useAuth } from "@/lib/auth";
+import {
+  AppOfflineState,
+  AppUpdateBanner,
+  MobileBottomNavigation,
+} from "@/components/pwa/MobileAppShell";
 import { cn } from "@/lib/utils";
 
 const ICON_MAP: Record<string, typeof LayoutDashboard> = {
@@ -119,6 +125,7 @@ export function useClientPortal() {
 
 export function ClientLayout() {
   const { user, logout } = useAuth();
+  const { isMobileApp } = useAppMode();
   const navigate = useNavigate();
 
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sc_client_sidebar") === "1");
@@ -186,7 +193,7 @@ export function ClientLayout() {
     [sessionData, user?.role, searchQuery],
   );
 
-  const brandName = brandingData?.branding?.name || "SentriCore";
+  const brandName = brandingData?.branding?.name || "RajForce";
   const brandLogoUrl = brandingData?.branding?.logoUrl || null;
   const activeOrgName =
     sessionData?.client?.display_name ||
@@ -283,14 +290,16 @@ export function ClientLayout() {
     >
       <div className={cn("min-h-screen w-full", dark ? "bg-slate-950 text-slate-100" : "bg-cloud text-navy")}>
         <div className="flex min-h-screen w-full">
-          <aside
-            className={cn(
-              "sticky top-0 hidden h-screen shrink-0 bg-navy text-white transition-[width] duration-200 lg:block",
-              collapsed ? "w-[68px]" : "w-64",
-            )}
-          >
-            {renderSidebar(false)}
-          </aside>
+          {!isMobileApp && (
+            <aside
+              className={cn(
+                "sticky top-0 hidden h-screen shrink-0 bg-navy text-white transition-[width] duration-200 lg:block",
+                collapsed ? "w-[68px]" : "w-64",
+              )}
+            >
+              {renderSidebar(false)}
+            </aside>
+          )}
 
           {mobileOpen && (
             <div className="fixed inset-0 z-50 flex lg:hidden">
@@ -407,13 +416,19 @@ export function ClientLayout() {
               </div>
             </header>
 
-            <main className="mx-auto w-full max-w-[1440px] flex-1 p-3 sm:p-6">
+            <main className={cn("mx-auto w-full max-w-[1440px] flex-1 p-3 sm:p-6", isMobileApp && "pb-[84px]")}>
+              {isMobileApp && (
+                <>
+                  <AppOfflineState />
+                  <AppUpdateBanner />
+                </>
+              )}
               {sessionError && !sessionData ? (
                 <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-navy/15 bg-white p-6 text-center shadow-sm dark:border-white/10 dark:bg-slate-900">
                   <ShieldCheck className="mx-auto h-10 w-10 text-royal" />
                   <h2 className="mt-3 font-display text-lg font-bold">Client Account Active — Pending Organization Link</h2>
                   <p className="mt-1.5 text-sm text-slategray">
-                    {(sessionError as Error).message || "Your account is active and awaiting assignment to a Client organization by SentriCore Admin."}
+                    {(sessionError as Error).message || "Your account is active and awaiting assignment to a Client organization by RajForce Admin."}
                   </p>
                   <p className="mt-2 text-xs text-slategray">
                     An administrator can link your Client Organization under Access Control → Users.
@@ -425,6 +440,7 @@ export function ClientLayout() {
             </main>
           </div>
         </div>
+        {isMobileApp && <MobileBottomNavigation />}
       </div>
     </ClientPortalContext.Provider>
   );

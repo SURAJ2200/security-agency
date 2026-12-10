@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import {
+  BRAND,
+  checkStandaloneDisplay,
+  computeDisplayMode,
+  detectFormFactor,
+  getRoleBottomNav,
+  getRoleHomePath,
+  resolveScreenTitle,
+} from "@sentricore/shared";
+
+describe("Phase 3 PWA display-mode & role navigation helpers", () => {
+  it("detects form factors from viewport width", () => {
+    expect(detectFormFactor(390)).toBe("mobile");
+    expect(detectFormFactor(767)).toBe("mobile");
+    expect(detectFormFactor(768)).toBe("tablet");
+    expect(detectFormFactor(1023)).toBe("tablet");
+    expect(detectFormFactor(1024)).toBe("desktop");
+    expect(detectFormFactor(1440)).toBe("desktop");
+  });
+
+  it("computes browser vs installed PWA display modes accurately", () => {
+    expect(computeDisplayMode(false, "mobile")).toBe("mobile-browser");
+    expect(computeDisplayMode(false, "tablet")).toBe("tablet-browser");
+    expect(computeDisplayMode(false, "desktop")).toBe("desktop-browser");
+    expect(computeDisplayMode(true, "mobile")).toBe("mobile-pwa");
+    expect(computeDisplayMode(true, "tablet")).toBe("tablet-pwa");
+    expect(computeDisplayMode(true, "desktop")).toBe("desktop-pwa");
+  });
+
+  it("returns false safely for checkStandaloneDisplay in non-browser SSR/Node", () => {
+    expect(checkStandaloneDisplay()).toBe(false);
+  });
+
+  it("resolves role home paths for all 5 roles", () => {
+    expect(getRoleHomePath(null)).toBe("/");
+    expect(getRoleHomePath("security_guard")).toBe("/app/employee");
+    expect(getRoleHomePath("workforce_employee")).toBe("/app/employee");
+    expect(getRoleHomePath("client_org_admin")).toBe("/app/client/dashboard");
+    expect(getRoleHomePath("client_site_manager")).toBe("/app/client/dashboard");
+    expect(getRoleHomePath("field_supervisor")).toBe("/app/supervisor/dashboard");
+    expect(getRoleHomePath("super_admin")).toBe("/app/admin/dashboard");
+  });
+
+  it("resolves screen titles for public and auth routes", () => {
+    expect(resolveScreenTitle("/")).toBe("RajForce");
+    expect(resolveScreenTitle("/services/corporate-office-security")).toBe("Services");
+    expect(resolveScreenTitle("/careers/guard-opening")).toBe("Careers");
+    expect(resolveScreenTitle("/request-deployment")).toBe("Request a Quote");
+    expect(resolveScreenTitle("/login/employee")).toBe("Sign In");
+    expect(resolveScreenTitle("/contact")).toBe("Support");
+  });
+
+  it("exposes RajForce Security Services brand constants", () => {
+    expect(BRAND.name).toBe("RajForce Security Services");
+    expect(BRAND.shortName).toBe("RajForce");
+    expect(BRAND.tagline).toBe("Protection. Discipline. Trust.");
+  });
+
+  it("provides 5-item bottom navigation for public and authenticated roles", () => {
+    const publicNav = getRoleBottomNav(null);
+    expect(publicNav.map((t) => t.to)).toEqual([
+      "/",
+      "/services",
+      "/careers",
+      "/contact",
+      "/login",
+    ]);
+
+    const empNav = getRoleBottomNav("security_guard");
+    expect(empNav).toHaveLength(5);
+    expect(empNav[0].to).toBe("/app/employee");
+
+    const clientNav = getRoleBottomNav("client_org_admin");
+    expect(clientNav).toHaveLength(5);
+    expect(clientNav[0].to).toBe("/app/client/dashboard");
+
+    const supNav = getRoleBottomNav("field_supervisor");
+    expect(supNav).toHaveLength(5);
+    expect(supNav[0].to).toBe("/app/supervisor/dashboard");
+
+    const adminNav = getRoleBottomNav("super_admin");
+    expect(adminNav).toHaveLength(5);
+    expect(adminNav[0].to).toBe("/app/admin/dashboard");
+  });
+});

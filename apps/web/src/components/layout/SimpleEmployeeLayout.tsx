@@ -27,7 +27,9 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { EMP_STRINGS, getEmpRouteTitle, speakText, type EmpLang } from "@/lib/employee-i18n";
 import { api } from "@/lib/api";
+import { useAppMode } from "@/lib/app-mode-context";
 import { useAuth } from "@/lib/auth";
+import { AppOfflineState, AppUpdateBanner } from "@/components/pwa/MobileAppShell";
 import { cn } from "@/lib/utils";
 
 type SimpleEmployeeCtx = {
@@ -161,6 +163,7 @@ function useProvideSimpleEmployee(): SimpleEmployeeCtx & { handleLogout: () => v
 }
 
 export function SimpleEmployeeLayout() {
+  const { isMobileApp } = useAppMode();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sc_emp_sidebar") === "1");
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -200,7 +203,7 @@ export function SimpleEmployeeLayout() {
           </div>
           {(!collapsed || isDrawer) && (
             <div className="min-w-0 leading-tight">
-              <span className="block truncate font-display text-sm font-bold text-white">SentriCore</span>
+              <span className="block truncate font-display text-sm font-bold text-white">RajForce</span>
               <p className="truncate text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p>
             </div>
           )}
@@ -292,15 +295,17 @@ export function SimpleEmployeeLayout() {
       <div className={cn("min-h-screen w-full", dark ? "bg-slate-950 text-slate-100" : "bg-cloud text-navy")}>
         <div className="flex min-h-screen w-full">
           {/* DesktopSidebar (1024px and above) */}
-          <aside
-            data-testid="employee-desktop-sidebar"
-            className={cn(
-              "sticky top-0 hidden h-screen shrink-0 bg-navy text-white transition-[width] duration-200 lg:block",
-              collapsed ? "w-[68px]" : "w-64",
-            )}
-          >
-            {renderSidebarContent(false)}
-          </aside>
+          {!isMobileApp && (
+            <aside
+              data-testid="employee-desktop-sidebar"
+              className={cn(
+                "sticky top-0 hidden h-screen shrink-0 bg-navy text-white transition-[width] duration-200 lg:block",
+                collapsed ? "w-[68px]" : "w-64",
+              )}
+            >
+              {renderSidebarContent(false)}
+            </aside>
+          )}
 
           {/* Tablet Responsive Drawer (768px to 1023px) */}
           {drawerOpen && (
@@ -494,11 +499,18 @@ export function SimpleEmployeeLayout() {
               </div>
             </header>
 
-            {!online && (
-              <div className="flex items-center gap-2 bg-amber-100 px-4 py-2 text-sm font-semibold text-amber-900">
-                <WifiOff className="h-4 w-4 shrink-0" />
-                <span>{t.noInternet}</span>
-              </div>
+            {isMobileApp ? (
+              <>
+                <AppOfflineState />
+                <AppUpdateBanner />
+              </>
+            ) : (
+              !online && (
+                <div className="flex items-center gap-2 bg-amber-100 px-4 py-2 text-sm font-semibold text-amber-900">
+                  <WifiOff className="h-4 w-4 shrink-0" />
+                  <span>{t.noInternet}</span>
+                </div>
+              )
             )}
 
             {/* EmployeePageContent — Full available width on tablet/desktop, safe bottom padding on mobile */}
@@ -511,10 +523,13 @@ export function SimpleEmployeeLayout() {
           </div>
         </div>
 
-        {/* MobileBottomNavigation (strictly below 768px only) */}
+        {/* MobileBottomNavigation (strictly below 768px, or standalone mobile/tablet PWA) */}
         <nav
           data-testid="employee-mobile-bottom-nav"
-          className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-navy/15 bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+          className={cn(
+            "fixed bottom-0 left-0 right-0 z-40 flex border-t border-navy/15 bg-white pb-[env(safe-area-inset-bottom)]",
+            !isMobileApp && "md:hidden",
+          )}
         >
           {bottomNav.map((item) => {
             const Icon = item.icon;

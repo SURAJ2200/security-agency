@@ -24,7 +24,9 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { useAppMode } from "@/lib/app-mode-context";
 import { useAuth } from "@/lib/auth";
+import { AppOfflineState, AppUpdateBanner } from "@/components/pwa/MobileAppShell";
 import { cn } from "@/lib/utils";
 import { EmployeeSimpleContextProvider, useSimpleEmployee } from "@/components/layout/SimpleEmployeeLayout";
 import { getEmpRouteTitle } from "@/lib/employee-i18n";
@@ -66,6 +68,7 @@ export function EmployeeLayout() {
 
 function EmployeeLayoutInner() {
   const { user, logout } = useAuth();
+  const { isMobileApp } = useAppMode();
   const { lang, setLang, t } = useSimpleEmployee();
   const navigate = useNavigate();
   const location = useLocation();
@@ -137,29 +140,31 @@ function EmployeeLayoutInner() {
   return (
       <EmployeePortalContext.Provider value={{ bootstrap: bootstrap ?? null, hasEmpPerm, refetchBootstrap: () => void refetch() }}>
         <div className={cn("flex min-h-screen", dark ? "dark bg-slate-950 text-slate-100" : "bg-cloud text-navy")}>
-          <aside className={cn("fixed inset-y-0 left-0 z-50 hidden h-screen flex-col bg-navy text-white lg:flex", collapsed ? "w-[76px]" : "w-64")}>
-            <div className="flex h-[68px] items-center justify-between border-b border-white/10 px-4">
-              <Link to="/app/employee/dashboard" className="flex min-w-0 items-center gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-royal"><Shield className="h-5 w-5" /></div>
-                {!collapsed && <div className="min-w-0"><p className="truncate text-sm font-bold">SentriCore</p><p className="truncate text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p></div>}
-              </Link>
-              {!collapsed && <button type="button" onClick={() => setCollapsed(true)} className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Collapse sidebar"><ChevronLeft className="h-4 w-4" /></button>}
-            </div>
-            {collapsed && <button type="button" onClick={() => setCollapsed(false)} className="mx-auto mt-3 rounded p-2 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Expand sidebar"><ChevronRight className="h-4 w-4" /></button>}
-            {renderNav()}
-            <div className="space-y-1 border-t border-white/10 p-3">
-              <Link to="/app/employee/profile" title={collapsed ? t.myProfile : undefined} className={cn("flex items-center rounded-lg py-2.5 text-sm text-slate-300 hover:bg-white/10 hover:text-white", collapsed ? "justify-center" : "gap-3 px-3")}><User className="h-4 w-4" />{!collapsed && t.myProfile}</Link>
-              <button type="button" onClick={() => void logout().then(() => navigate("/login/employee"))} title={collapsed ? t.logout : undefined} className={cn("flex w-full items-center rounded-lg py-2.5 text-sm text-slate-300 hover:bg-white/10 hover:text-white", collapsed ? "justify-center" : "gap-3 px-3")}><LogOut className="h-4 w-4" />{!collapsed && t.logout}</button>
-            </div>
-          </aside>
+          {!isMobileApp && (
+            <aside className={cn("fixed inset-y-0 left-0 z-50 hidden h-screen flex-col bg-navy text-white lg:flex", collapsed ? "w-[76px]" : "w-64")}>
+              <div className="flex h-[68px] items-center justify-between border-b border-white/10 px-4">
+                <Link to="/app/employee/dashboard" className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-royal"><Shield className="h-5 w-5" /></div>
+                  {!collapsed && <div className="min-w-0"><p className="truncate text-sm font-bold">RajForce</p><p className="truncate text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p></div>}
+                </Link>
+                {!collapsed && <button type="button" onClick={() => setCollapsed(true)} className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Collapse sidebar"><ChevronLeft className="h-4 w-4" /></button>}
+              </div>
+              {collapsed && <button type="button" onClick={() => setCollapsed(false)} className="mx-auto mt-3 rounded p-2 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Expand sidebar"><ChevronRight className="h-4 w-4" /></button>}
+              {renderNav()}
+              <div className="space-y-1 border-t border-white/10 p-3">
+                <Link to="/app/employee/profile" title={collapsed ? t.myProfile : undefined} className={cn("flex items-center rounded-lg py-2.5 text-sm text-slate-300 hover:bg-white/10 hover:text-white", collapsed ? "justify-center" : "gap-3 px-3")}><User className="h-4 w-4" />{!collapsed && t.myProfile}</Link>
+                <button type="button" onClick={() => void logout().then(() => navigate("/login/employee"))} title={collapsed ? t.logout : undefined} className={cn("flex w-full items-center rounded-lg py-2.5 text-sm text-slate-300 hover:bg-white/10 hover:text-white", collapsed ? "justify-center" : "gap-3 px-3")}><LogOut className="h-4 w-4" />{!collapsed && t.logout}</button>
+              </div>
+            </aside>
+          )}
 
           {mobileOpen && <button type="button" aria-label="Close menu" className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden" onClick={() => setMobileOpen(false)} />}
           <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col bg-navy text-white transition-transform lg:hidden", mobileOpen ? "translate-x-0" : "-translate-x-full")}>
-            <div className="flex h-[68px] items-center justify-between border-b border-white/10 px-4"><div className="flex items-center gap-2.5"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-royal"><Shield className="h-5 w-5" /></div><div><p className="text-sm font-bold">SentriCore</p><p className="text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p></div></div><button type="button" onClick={() => setMobileOpen(false)}><X className="h-5 w-5" /></button></div>
+            <div className="flex h-[68px] items-center justify-between border-b border-white/10 px-4"><div className="flex items-center gap-2.5"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-royal"><Shield className="h-5 w-5" /></div><div><p className="text-sm font-bold">RajForce</p><p className="text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p></div></div><button type="button" onClick={() => setMobileOpen(false)}><X className="h-5 w-5" /></button></div>
             {renderNav(true)}
           </aside>
 
-          <div className={cn("flex min-h-screen min-w-0 flex-1 flex-col pb-16 md:pb-0 lg:pb-0", collapsed ? "lg:ml-[76px]" : "lg:ml-64")}>
+          <div className={cn("flex min-h-screen min-w-0 flex-1 flex-col pb-16 md:pb-0 lg:pb-0", !isMobileApp && (collapsed ? "lg:ml-[76px]" : "lg:ml-64"), isMobileApp && "pb-20 md:pb-20 lg:pb-20")}>
             <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between gap-2 border-b border-navy/10 bg-white/95 px-3 backdrop-blur sm:px-4 md:px-6 dark:border-white/10 dark:bg-slate-900/95">
               <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                 <Button size="icon" variant="outline" className="lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu className="h-5 w-5" /></Button>
@@ -200,10 +205,18 @@ function EmployeeLayoutInner() {
                 </div>
               </div>
             </header>
-            <main className="flex-1 p-3 pb-20 sm:p-4 sm:pb-20 md:p-6 md:pb-6 xl:p-8"><div className="mx-auto max-w-[1500px]"><PageLoadingBoundary><Outlet /></PageLoadingBoundary></div></main>
+            <main className={cn("flex-1 p-3 pb-20 sm:p-4 sm:pb-20 md:p-6 md:pb-6 xl:p-8", isMobileApp && "pb-24 md:pb-24")}>
+              {isMobileApp && (
+                <>
+                  <AppOfflineState />
+                  <AppUpdateBanner />
+                </>
+              )}
+              <div className="mx-auto max-w-[1500px]"><PageLoadingBoundary><Outlet /></PageLoadingBoundary></div>
+            </main>
           </div>
 
-          <nav className="fixed bottom-0 left-0 right-0 z-40 grid h-[64px] grid-cols-5 border-t border-navy/10 bg-white md:hidden dark:border-white/10 dark:bg-slate-900">
+          <nav className={cn("fixed bottom-0 left-0 right-0 z-40 grid min-h-[64px] grid-cols-5 border-t border-navy/10 bg-white pb-[env(safe-area-inset-bottom)] dark:border-white/10 dark:bg-slate-900", !isMobileApp && "md:hidden")}>
             {mobileNav.map((item) => { const Icon = item.icon; return <NavLink key={item.route} to={item.route} end={item.end} className={({ isActive }) => cn("flex flex-col items-center justify-center gap-1 px-1 text-[10px] font-bold", isActive ? "text-royal" : "text-slate-500")}><Icon className="h-5 w-5" /><span>{item.label}</span></NavLink>; })}
           </nav>
         </div>

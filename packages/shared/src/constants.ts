@@ -1,10 +1,10 @@
 export const BRAND = {
-  name: "SentriCore Security & Integrated Services",
-  shortName: "SentriCore",
-  tagline: "Smarter Security. Stronger Protection.",
-  heroHeadline: "Your Safety. Our Responsibility. Powered by Technology.",
+  name: "RajForce Security Services",
+  shortName: "RajForce",
+  tagline: "Protection. Discipline. Trust.",
+  heroHeadline: "Protecting people. Securing businesses.",
   heroSupport:
-    "Professional security personnel, intelligent workforce management and complete operational transparency for businesses, institutions and communities.",
+    "RajForce Security Services provides trained security personnel, dedicated field supervision and transparent workforce operations.",
   colors: {
     midnightNavy: "#081426",
     royalBlue: "#2563EB",

@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Public+Sans:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
 @theme {
@@ -94,4 +94,120 @@
     radial-gradient(ellipse 80% 60% at 70% 20%, rgba(37, 99, 235, 0.35), transparent),
     radial-gradient(ellipse 50% 40% at 10% 80%, rgba(212, 175, 55, 0.18), transparent),
     linear-gradient(160deg, #081426 0%, #0b1c38 55%, #102a52 100%);
+}
+
+@layer base {
+  .public-site {
+    --color-background: #FFFFFF;
+    --color-background-alt: #F5F4F0;
+    --color-surface: #FFFFFF;
+    --color-primary: #8B252B;
+    --color-primary-hover: #702026;
+    --color-heading: #222222;
+    --color-text: #555555;
+    --color-text-muted: #666666;
+    --color-border: #DEDEDA;
+    --color-success: #287A45;
+    --color-error: #B42318;
+
+    background-color: var(--color-background);
+    color: var(--color-text);
+    font-family: "Public Sans", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.62;
+    overflow-x: clip;
+  }
+
+  .public-site h1,
+  .public-site h2,
+  .public-site h3,
+  .public-site h4 {
+    font-family: "Public Sans", Arial, sans-serif;
+    color: var(--color-heading);
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+  }
+
+  .public-site :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+:root {
+  --app-safe-top: env(safe-area-inset-top, 0px);
+  --app-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --app-safe-left: env(safe-area-inset-left, 0px);
+  --app-safe-right: env(safe-area-inset-right, 0px);
+}
+
+.app-standalone-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: #FFFFFF;
+  color: #222222;
+  font-family: "Public Sans", Arial, sans-serif;
+  padding-left: var(--app-safe-left);
+  padding-right: var(--app-safe-right);
+}
+
+.pub-container {
+  width: 100%;
+  max-width: 1280px;
+  min-width: 0;
+  margin-inline: auto;
+  padding-inline: 16px;
+}
+
+@media (min-width: 768px) {
+  .pub-container {
+    padding-inline: 28px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .pub-container {
+    padding-inline: 44px;
+  }
+}
+
+.pub-section {
+  padding-block: 48px;
+}
+
+@media (min-width: 768px) {
+  .pub-section {
+    padding-block: 64px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .pub-section {
+    padding-block: 88px;
+  }
+}
+
+.pub-h1 {
+  font-size: clamp(2rem, 3.8vw, 3.25rem);
+  font-weight: 600;
+  line-height: 1.16;
+}
+
+.pub-h2 {
+  font-size: clamp(1.75rem, 2.5vw, 2.25rem);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.pub-h3 {
+  font-size: clamp(1.375rem, 1.8vw, 1.625rem);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.pub-card-title {
+  font-size: clamp(1.25rem, 1.4vw, 1.3125rem);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-heading);
 }

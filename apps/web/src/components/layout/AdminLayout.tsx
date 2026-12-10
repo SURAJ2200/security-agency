@@ -47,7 +47,13 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { useAppMode } from "@/lib/app-mode-context";
 import { useAuth } from "@/lib/auth";
+import {
+  AppOfflineState,
+  AppUpdateBanner,
+  MobileBottomNavigation,
+} from "@/components/pwa/MobileAppShell";
 import { cn } from "@/lib/utils";
 
 const ICON_MAP: Record<string, ComponentType<{ className?: string }>> = {
@@ -76,6 +82,7 @@ const ICON_MAP: Record<string, ComponentType<{ className?: string }>> = {
 
 export function AdminLayout() {
   const { user, logout, can } = useAuth();
+  const { isMobileApp } = useAppMode();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -128,7 +135,7 @@ export function AdminLayout() {
     queryKey: ["public-branding"],
     queryFn: () => api<{ branding: { name?: string; tagline?: string; logoUrl?: string | null } | null }>("/public/settings/branding"),
   });
-  const brandName = brandingData?.branding?.name || "SentriCore";
+  const brandName = brandingData?.branding?.name || "RajForce";
   const brandLogoUrl = brandingData?.branding?.logoUrl || null;
 
   const { data: branchesData } = useQuery({
@@ -321,14 +328,16 @@ export function AdminLayout() {
   return (
     <div className={cn("flex min-h-screen", dark ? "dark bg-slate-950 text-slate-100" : "bg-cloud text-navy")}>
       {/* Desktop Sidebar */}
-      <aside
-        className={cn(
-          "sticky top-0 hidden h-screen shrink-0 bg-navy text-white transition-all duration-200 md:block",
-          collapsed ? "w-16" : "w-68",
-        )}
-      >
-        {renderSidebarContent(false)}
-      </aside>
+      {!isMobileApp && (
+        <aside
+          className={cn(
+            "sticky top-0 hidden h-screen shrink-0 bg-navy text-white transition-all duration-200 md:block",
+            collapsed ? "w-16" : "w-68",
+          )}
+        >
+          {renderSidebarContent(false)}
+        </aside>
+      )}
 
       {/* Mobile Drawer */}
       {mobileOpen && (
@@ -499,10 +508,17 @@ export function AdminLayout() {
           </div>
         </header>
 
-        <main className="w-full flex-1 p-3 sm:p-4 md:p-6">
+        <main className={cn("w-full flex-1 p-3 sm:p-4 md:p-6", isMobileApp && "pb-[84px]")}>
+          {isMobileApp && (
+            <>
+              <AppOfflineState />
+              <AppUpdateBanner />
+            </>
+          )}
           <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
         </main>
       </div>
+      {isMobileApp && <MobileBottomNavigation />}
     </div>
   );
 }

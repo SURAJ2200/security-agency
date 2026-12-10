@@ -1,194 +1,449 @@
 import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
+import { PublicButton, usePublicWebsite } from "@/components/public/PublicUI";
 import { BRAND, SERVICE_SLUGS } from "@sentricore/shared";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, LayoutDashboard, Menu, Shield, X } from "lucide-react";
-import { useState } from "react";
-import { Link, NavLink, Outlet } from "react-router-dom";
-import { Button } from "@/components/ui/button";
+import { ChevronDown, LayoutDashboard, Menu, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { api } from "@/lib/api";
+import { useAppMode } from "@/lib/app-mode-context";
 import { useAuth } from "@/lib/auth";
-import { cn } from "@/lib/utils";
+import {
+  AppOfflineState,
+  AppUpdateBanner,
+  InstallAppBanner,
+  MobileAppShell,
+} from "@/components/pwa/MobileAppShell";
 import { resolvePortalDestination } from "@/pages/auth/LoginPage";
 
 const serviceLabels: Record<string, string> = {
-  "residential-security": "Residential",
+  "residential-security": "Residential Security",
   "housing-society-apartment-security": "Housing Societies",
   "corporate-office-security": "Corporate Offices",
   "school-security": "Schools",
   "college-university-security": "Colleges & Universities",
   "hostel-security": "Hostels",
-  "hospital-security": "Hospitals",
+  "hospital-security": "Hospitals & Healthcare",
   "industrial-factory-security": "Industrial & Factory",
   "warehouse-logistics-security": "Warehouse & Logistics",
   "retail-shopping-mall-security": "Retail & Malls",
   "construction-site-security": "Construction Sites",
-  "event-security": "Events",
-  "female-security-personnel": "Female Personnel",
-  "security-supervisors": "Supervisors",
-  "reception-front-desk": "Reception Desk",
+  "event-security": "Event Security",
+  "female-security-personnel": "Female Security Personnel",
+  "security-supervisors": "Security Supervisors",
+  "reception-front-desk": "Reception & Front Desk",
   "facility-management": "Facility Management",
-  "housekeeping-manpower": "Housekeeping",
-  "security-risk-assessments": "Risk Assessments",
+  "housekeeping-manpower": "Housekeeping Manpower",
+  "security-risk-assessments": "Security Risk Assessments",
   "cctv-monitoring": "CCTV Monitoring",
 };
 
+const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+  `whitespace-nowrap px-2 py-2 text-[15px] font-medium transition-colors duration-150 ${
+    isActive
+      ? "text-[#8B252B] underline decoration-2 underline-offset-8"
+      : "text-[#222222] hover:text-[#8B252B]"
+  }`;
+
 export function PublicShell() {
-  const [open, setOpen] = useState(false);
-  const [mega, setMega] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [servicesOpen, setServicesOpen] = useState(false);
+  const [mobileServicesOpen, setMobileServicesOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const location = useLocation();
   const { user } = useAuth();
-  const primaryActionTarget = user ? resolvePortalDestination(user) : "/request-deployment";
-  const primaryActionLabel = user ? "Dashboard" : "Request Security";
+
+  const { data: websiteData } = usePublicWebsite();
   const { data: brandingData } = useQuery({
     queryKey: ["public-branding"],
-    queryFn: () => api<{ branding: { name?: string; logoUrl?: string | null } | null }>("/public/settings/branding"),
+    queryFn: () =>
+      api<{
+        branding: {
+          name?: string;
+          legalName?: string;
+          tagline?: string;
+          logoUrl?: string | null;
+          phone?: string | null;
+          email?: string | null;
+          address?: string | null;
+          headerCtaLabel?: string | null;
+          headerCtaTo?: string | null;
+          footerDescription?: string | null;
+          copyrightText?: string | null;
+        } | null;
+      }>("/public/settings/branding"),
   });
-  const brandName = brandingData?.branding?.name || BRAND.name;
-  const brandLogoUrl = brandingData?.branding?.logoUrl || null;
+
+  const branding = brandingData?.branding;
+  const brandName = branding?.name || BRAND.shortName;
+  const brandFullName = branding?.legalName || branding?.name || BRAND.name;
+  const brandLogoUrl = branding?.logoUrl || null;
+  const supportPhone = branding?.phone || null;
+  const supportEmail = branding?.email || null;
+  const officeAddress = branding?.address || null;
+  const headerCtaLabel = branding?.headerCtaLabel || "Request a Quote";
+  const headerCtaTo = branding?.headerCtaTo || "/request-deployment";
+  const footerDescription = branding?.footerDescription || branding?.tagline || BRAND.tagline;
+  const copyrightText = branding?.copyrightText || `© ${new Date().getFullYear()} ${brandFullName}. All rights reserved.`;
+
+  const cmsServices = websiteData?.sections?.service || [];
+  const serviceDropdownLinks =
+    cmsServices.length > 0
+      ? cmsServices.slice(0, 14).map((s) => ({ slug: s.slug, label: s.title }))
+      : SERVICE_SLUGS.slice(0, 14).map((slug) => ({
+          slug,
+          label: serviceLabels[slug] || slug.replaceAll("-", " "),
+        }));
+
+  const portalTarget = user ? resolvePortalDestination(user) : "/login";
+  const portalLabel = user ? "Dashboard" : "Portal Login";
+
+  useEffect(() => {
+    setMobileOpen(false);
+    setServicesOpen(false);
+    setMobileServicesOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setServicesOpen(false);
+        setMobileOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setServicesOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, []);
+
+  const { isMobileApp } = useAppMode();
+
+  if (isMobileApp) {
+    return (
+      <MobileAppShell>
+        <PageLoadingBoundary>
+          <Outlet />
+        </PageLoadingBoundary>
+      </MobileAppShell>
+    );
+  }
 
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-50 border-b border-white/10 bg-navy/95 text-cloud backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4">
-          <Link to="/" className="flex items-center gap-2 font-display text-lg font-bold">
+    <div className="public-site flex min-h-screen flex-col bg-white text-[#555555]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-[4px] focus:bg-[#8B252B] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+      >
+        Skip to main content
+      </a>
+
+      <header className="sticky top-0 z-50 border-b border-[#DEDEDA] bg-white">
+        <div className="pub-container flex min-h-[76px] items-center justify-between gap-4">
+          <Link
+            to="/"
+            className="flex min-w-0 shrink items-center gap-2.5 text-[#222222]"
+            aria-label={`${brandFullName} Home`}
+          >
             {brandLogoUrl ? (
               <img
                 src={brandLogoUrl}
                 alt={brandName}
-                className="h-7 w-7 rounded-md bg-white object-contain p-0.5"
+                width={32}
+                height={32}
+                className="h-8 w-8 shrink-0 rounded-[4px] border border-[#DEDEDA] bg-white object-contain p-0.5"
               />
             ) : (
-              <Shield className="h-6 w-6 text-gold" />
+              <img
+                src="/branding/rajforce-logo-horizontal.svg"
+                alt={brandFullName}
+                width={190}
+                height={44}
+                className="h-9 w-auto shrink-0 sm:h-11"
+              />
             )}
-            <span>{brandName}</span>
+            {brandLogoUrl && (
+              <span className="truncate text-[17px] font-semibold tracking-tight text-[#222222]">
+                {brandName}
+              </span>
+            )}
           </Link>
-          <nav className="hidden items-center gap-6 text-sm lg:flex">
-            <NavLink to="/about" className="hover:text-gold">
-              About
+
+          <nav aria-label="Primary navigation" className="hidden items-center gap-4 lg:flex xl:gap-6">
+            <NavLink to="/" end className={navLinkClass}>
+              Home
             </NavLink>
-            <div className="relative" onMouseEnter={() => setMega(true)} onMouseLeave={() => setMega(false)}>
-              <button className="inline-flex items-center gap-1 hover:text-gold" type="button">
-                Services <ChevronDown className="h-4 w-4" />
+            <NavLink to="/about" className={navLinkClass}>
+              About Us
+            </NavLink>
+
+            <div className="relative" ref={dropdownRef}>
+              <button
+                type="button"
+                aria-expanded={servicesOpen}
+                aria-controls="services-menu-dropdown"
+                onClick={() => setServicesOpen((v) => !v)}
+                className={`inline-flex items-center gap-1 whitespace-nowrap px-2 py-2 text-[15px] font-medium transition-colors duration-150 ${
+                  location.pathname.startsWith("/services")
+                    ? "text-[#8B252B] underline decoration-2 underline-offset-8"
+                    : "text-[#222222] hover:text-[#8B252B]"
+                }`}
+              >
+                <span>Services</span>
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform duration-150 ${servicesOpen ? "rotate-180" : ""}`}
+                  aria-hidden="true"
+                />
               </button>
-              {mega && (
-                <div className="absolute left-1/2 top-full z-50 w-[640px] max-w-[calc(100vw-2rem)] -translate-x-1/2 pt-3">
-                  <div className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-navy p-4 shadow-2xl">
-                    {SERVICE_SLUGS.map((slug) => (
+
+              {servicesOpen && (
+                <div
+                  id="services-menu-dropdown"
+                  className="absolute left-0 top-full z-50 mt-2 w-[540px] max-w-[calc(100vw-2rem)] rounded-[6px] border border-[#DEDEDA] bg-white p-4 shadow-md"
+                >
+                  <div className="mb-3 flex items-center justify-between border-b border-[#DEDEDA] pb-2">
+                    <span className="text-[13px] font-semibold text-[#222222]">Security &amp; Facility Services</span>
+                    <Link
+                      to="/services"
+                      onClick={() => setServicesOpen(false)}
+                      className="text-[13px] font-semibold text-[#8B252B] hover:underline"
+                    >
+                      View all services →
+                    </Link>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {serviceDropdownLinks.map((svc) => (
                       <Link
-                        key={slug}
-                        to={`/services/${slug}`}
-                        className="rounded-lg px-3 py-2 text-sm text-cloud/90 hover:bg-white/5 hover:text-gold"
+                        key={svc.slug}
+                        to={`/services/${svc.slug}`}
+                        onClick={() => setServicesOpen(false)}
+                        className="rounded-[4px] px-2.5 py-2 text-[14px] text-[#222222] transition-colors hover:bg-[#F5F4F0] hover:text-[#8B252B]"
                       >
-                        {serviceLabels[slug]}
+                        {svc.label}
                       </Link>
                     ))}
                   </div>
                 </div>
               )}
             </div>
-            <NavLink to="/industries" className="hover:text-gold">
+
+            <NavLink to="/industries" className={navLinkClass}>
               Industries
             </NavLink>
-            <NavLink to="/careers" className="hover:text-gold">
+            <NavLink to="/careers" className={navLinkClass}>
               Careers
             </NavLink>
-            <NavLink to="/contact" className="hover:text-gold">
+            <NavLink to="/contact" className={navLinkClass}>
               Contact
             </NavLink>
           </nav>
-          <div className="hidden items-center gap-2 lg:flex">
-            <Button asChild variant="gold">
-              <Link to={primaryActionTarget}>
-                {user && <LayoutDashboard className="h-4 w-4" />}
-                {primaryActionLabel}
-              </Link>
-            </Button>
+
+          <div className="hidden shrink-0 items-center gap-3 lg:flex">
+            <Link
+              to={portalTarget}
+              className="inline-flex min-h-[48px] items-center gap-1.5 whitespace-nowrap px-3 text-[15px] font-medium text-[#222222] transition-colors hover:text-[#8B252B]"
+            >
+              {user && <LayoutDashboard className="h-4 w-4" aria-hidden="true" />}
+              <span>{portalLabel}</span>
+            </Link>
+            <PublicButton to={headerCtaTo} variant="primary" className="whitespace-nowrap">
+              {headerCtaLabel}
+            </PublicButton>
           </div>
-          <button className="lg:hidden" onClick={() => setOpen((v) => !v)} aria-label="Menu">
-            {open ? <X /> : <Menu />}
+
+          <button
+            type="button"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[4px] border border-[#DEDEDA] text-[#222222] lg:hidden"
+            onClick={() => setMobileOpen((v) => !v)}
+            aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={mobileOpen}
+            aria-controls="mobile-public-nav"
+          >
+            {mobileOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
           </button>
         </div>
-        {open && (
-          <div className="space-y-2 border-t border-white/10 px-4 py-4 lg:hidden">
-            {[
-              ["/about", "About"],
-              ["/services", "Services"],
-              ["/industries", "Industries"],
-              ["/careers", "Careers"],
-              ["/contact", "Contact"],
-              [primaryActionTarget, primaryActionLabel],
-            ].map(([to, label]) => (
-              <Link key={to} to={to} className="block py-2" onClick={() => setOpen(false)}>
-                {label}
+
+        {mobileOpen && (
+          <nav
+            id="mobile-public-nav"
+            aria-label="Mobile navigation"
+            className="border-t border-[#DEDEDA] bg-white px-4 py-4 lg:hidden"
+          >
+            <div className="flex flex-col space-y-1">
+              <Link
+                to="/"
+                onClick={() => setMobileOpen(false)}
+                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+              >
+                Home
               </Link>
-            ))}
-          </div>
+              <Link
+                to="/about"
+                onClick={() => setMobileOpen(false)}
+                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+              >
+                About Us
+              </Link>
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={mobileServicesOpen}
+                  onClick={() => setMobileServicesOpen((v) => !v)}
+                  className="flex min-h-[44px] w-full items-center justify-between rounded-[4px] px-3 py-2.5 text-left text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                >
+                  <span>Services</span>
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform ${mobileServicesOpen ? "rotate-180" : ""}`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {mobileServicesOpen && (
+                  <div className="ml-3 space-y-1 border-l border-[#DEDEDA] pl-3 py-1">
+                    <Link
+                      to="/services"
+                      onClick={() => setMobileOpen(false)}
+                      className="block py-2 text-[15px] font-semibold text-[#8B252B]"
+                    >
+                      All Services
+                    </Link>
+                    {serviceDropdownLinks.slice(0, 10).map((svc) => (
+                      <Link
+                        key={svc.slug}
+                        to={`/services/${svc.slug}`}
+                        onClick={() => setMobileOpen(false)}
+                        className="block py-1.5 text-[14px] text-[#555555] hover:text-[#222222]"
+                      >
+                        {svc.label}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <Link
+                to="/industries"
+                onClick={() => setMobileOpen(false)}
+                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+              >
+                Industries
+              </Link>
+              <Link
+                to="/careers"
+                onClick={() => setMobileOpen(false)}
+                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+              >
+                Careers
+              </Link>
+              <Link
+                to="/contact"
+                onClick={() => setMobileOpen(false)}
+                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+              >
+                Contact
+              </Link>
+
+              <div className="mt-3 flex flex-col gap-2 border-t border-[#DEDEDA] pt-4">
+                <PublicButton to={headerCtaTo} variant="primary" className="w-full">
+                  {headerCtaLabel}
+                </PublicButton>
+                <PublicButton to={portalTarget} variant="secondary" className="w-full">
+                  {portalLabel}
+                </PublicButton>
+              </div>
+            </div>
+          </nav>
         )}
       </header>
 
-      <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
+      <AppOfflineState />
+      <AppUpdateBanner />
 
-      <footer className="border-t border-navy/10 bg-navy text-cloud">
-        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-14 sm:grid-cols-2 md:grid-cols-4">
-          <div className="md:col-span-1">
-            <div className="mb-3 flex items-center gap-2 font-display text-xl font-bold">
-              <Shield className="text-gold" /> SentriCore
-            </div>
-            <p className="text-sm text-cloud/70">{BRAND.tagline}</p>
-          </div>
+      <main id="main-content" className="flex-1">
+        <PageLoadingBoundary>
+          <Outlet />
+        </PageLoadingBoundary>
+      </main>
+
+      <footer className="border-t border-[#DEDEDA] bg-[#F5F4F0] text-[#555555]">
+        <div className="pub-container grid gap-8 py-12 sm:grid-cols-2 lg:grid-cols-4 lg:py-16">
           <div>
-            <h4 className="mb-3 font-semibold text-gold">Company</h4>
-            <div className="space-y-2 text-sm text-cloud/75">
-              <Link to="/about">About Us</Link>
-              <br />
-              <Link to="/why-choose-us">Why Choose Us</Link>
-              <br />
-              <Link to="/compliance">Compliance</Link>
-              <br />
-              <Link to="/case-studies">Case Studies</Link>
+            <div className="mb-3">
+              <img
+                src="/branding/rajforce-logo-horizontal.svg"
+                alt={brandFullName}
+                width={190}
+                height={44}
+                className="h-10 w-auto"
+              />
             </div>
+            <p className="text-[14px] leading-[1.6] text-[#555555]">{footerDescription}</p>
+            {(supportPhone || supportEmail || officeAddress) && (
+              <div className="mt-4 space-y-1 text-[14px] text-[#555555]">
+                {officeAddress && <p>{officeAddress}</p>}
+                {supportPhone && (
+                  <p>
+                    <a href={`tel:${supportPhone}`} className="hover:text-[#8B252B]">
+                      {supportPhone}
+                    </a>
+                  </p>
+                )}
+                {supportEmail && (
+                  <p>
+                    <a href={`mailto:${supportEmail}`} className="hover:text-[#8B252B]">
+                      {supportEmail}
+                    </a>
+                  </p>
+                )}
+              </div>
+            )}
           </div>
+
           <div>
-            <h4 className="mb-3 font-semibold text-gold">Portals</h4>
-            <div className="space-y-2 text-sm text-cloud/75">
-              <Link to="/login">Portal Login</Link>
-              <br />
-              <Link to="/signup">Create Account</Link>
-              <br />
-              <Link to="/login/supervisor">Supervisor Login</Link>
-              <br />
-              <Link to="/login/admin">Admin Login</Link>
-              <br />
-              <Link to="/request-deployment">Request Deployment</Link>
-            </div>
+            <h2 className="mb-3 text-[15px] font-semibold text-[#222222]">Services</h2>
+            <ul className="space-y-2 text-[14px]">
+              <li><Link to="/services" className="hover:text-[#8B252B]">All Security Services</Link></li>
+              <li><Link to="/services/corporate-office-security" className="hover:text-[#8B252B]">Corporate Security</Link></li>
+              <li><Link to="/services/residential-security" className="hover:text-[#8B252B]">Residential Security</Link></li>
+              <li><Link to="/services/industrial-factory-security" className="hover:text-[#8B252B]">Industrial Security</Link></li>
+              <li><Link to="/services/cctv-monitoring" className="hover:text-[#8B252B]">CCTV Monitoring</Link></li>
+            </ul>
           </div>
+
           <div>
-            <h4 className="mb-3 font-semibold text-gold">Legal</h4>
-            <div className="space-y-2 text-sm text-cloud/75">
-              <Link to="/privacy">Privacy Policy</Link>
-              <br />
-              <Link to="/terms">Terms & Conditions</Link>
-              <br />
-              <Link to="/faq">FAQ</Link>
-              <br />
-              <Link to="/blog">Security Insights</Link>
-            </div>
+            <h2 className="mb-3 text-[15px] font-semibold text-[#222222]">Company</h2>
+            <ul className="space-y-2 text-[14px]">
+              <li><Link to="/about" className="hover:text-[#8B252B]">About Us</Link></li>
+              <li><Link to="/why-choose-us" className="hover:text-[#8B252B]">Why Choose RajForce</Link></li>
+              <li><Link to="/industries" className="hover:text-[#8B252B]">Industries Served</Link></li>
+              <li><Link to="/compliance" className="hover:text-[#8B252B]">Compliance</Link></li>
+              <li><Link to="/careers" className="hover:text-[#8B252B]">Careers</Link></li>
+              <li><Link to="/contact" className="hover:text-[#8B252B]">Contact Us</Link></li>
+            </ul>
+          </div>
+
+          <div>
+            <h2 className="mb-3 text-[15px] font-semibold text-[#222222]">Portals &amp; Legal</h2>
+            <ul className="space-y-2 text-[14px]">
+              <li><Link to="/request-deployment" className="hover:text-[#8B252B]">Request a Quote</Link></li>
+              <li><Link to="/login/client" className="hover:text-[#8B252B]">Client Portal</Link></li>
+              <li><Link to="/login/employee" className="hover:text-[#8B252B]">Employee Portal</Link></li>
+              <li><Link to="/faq" className="hover:text-[#8B252B]">FAQ</Link></li>
+              <li><Link to="/privacy" className="hover:text-[#8B252B]">Privacy Policy</Link></li>
+              <li><Link to="/terms" className="hover:text-[#8B252B]">Terms &amp; Conditions</Link></li>
+            </ul>
           </div>
         </div>
-        <div className="border-t border-white/10 px-4 py-4 text-center text-xs text-cloud/50">
-          © {new Date().getFullYear()} {brandName}. All rights reserved.
+        <div className="border-t border-[#DEDEDA] py-4 text-center text-[13px] text-[#666666]">
+          {copyrightText}
         </div>
       </footer>
-
-      <a
-        href="https://wa.me/910000000000"
-        className={cn(
-          "fixed bottom-4 right-4 z-40 rounded-full bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-lg sm:bottom-5 sm:right-5 sm:px-4 sm:py-3 sm:text-sm",
-        )}
-        target="_blank"
-        rel="noreferrer"
-      >
-        WhatsApp Inquiry
-      </a>
+      <InstallAppBanner />
     </div>
   );
 }

@@ -1,0 +1,142 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+export type PublicCmsItem = {
+  id: string;
+  sectionType: string;
+  slug: string;
+  title: string;
+  summary: string | null;
+  isDemo: boolean;
+  displayOrder: number;
+  publishedAt?: string | null;
+  data: Record<string, any>;
+};
+
+export function usePublicWebsite() {
+  return useQuery({
+    queryKey: ["public-website"],
+    queryFn: () => api<{ sections: Record<string, PublicCmsItem[]> }>("/public/website"),
+    staleTime: 30_000,
+    retry: 1,
+  });
+}
+
+export function useDocumentSeo(title?: string, description?: string) {
+  useEffect(() => {
+    if (title) document.title = title;
+    if (description) {
+      let meta = document.querySelector('meta[name="description"]');
+      if (!meta) {
+        meta = document.createElement("meta");
+        meta.setAttribute("name", "description");
+        document.head.appendChild(meta);
+      }
+      meta.setAttribute("content", description);
+    }
+  }, [title, description]);
+}
+
+export const PUBLIC_IMAGES = {
+  heroSecurity: {
+    src: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1200&q=80",
+    alt: "Commercial corporate office property protected by SentriCore security operations",
+  },
+  aboutBriefing: {
+    src: "https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1000&q=80",
+    alt: "Modern corporate office lobby managed with structured visitor access and reception security",
+  },
+  services: {
+    corporate: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=800&q=80",
+    residential: "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?auto=format&fit=crop&w=800&q=80",
+    industrial: "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=800&q=80",
+    healthcare: "https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=800&q=80",
+    retail: "https://images.unsplash.com/photo-1519567241046-7f570eee3ce6?auto=format&fit=crop&w=800&q=80",
+    monitoring: "https://images.unsplash.com/photo-1557597774-9d273605dfa9?auto=format&fit=crop&w=800&q=80",
+  },
+} as const;
+
+export function PublicButton({
+  to,
+  children,
+  variant = "primary",
+  className,
+  type = "button",
+  disabled,
+  onClick,
+}: {
+  to?: string;
+  children: ReactNode;
+  variant?: "primary" | "secondary" | "ghost";
+  className?: string;
+  type?: "button" | "submit" | "reset";
+  disabled?: boolean;
+  onClick?: () => void;
+}) {
+  const base =
+    "inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[4px] px-5 py-2.5 text-[15px] font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2";
+  const variants = {
+    primary:
+      "bg-[#8B252B] text-white hover:bg-[#702026] disabled:opacity-50",
+    secondary:
+      "border border-[#DEDEDA] bg-white text-[#222222] hover:bg-[#F5F4F0] disabled:opacity-50",
+    ghost:
+      "text-[#8B252B] hover:bg-[#F5F4F0] px-3",
+  };
+  const cls = cn(base, variants[variant], className);
+
+  if (to) {
+    return (
+      <Link to={to} className={cls}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <button type={type} disabled={disabled} onClick={onClick} className={cls}>
+      {children}
+    </button>
+  );
+}
+
+export function PublicPageHeader({
+  title,
+  subtitle,
+  breadcrumbs,
+}: {
+  title: string;
+  subtitle: string;
+  breadcrumbs?: Array<{ label: string; to?: string }>;
+}) {
+  return (
+    <section className="border-b border-[#DEDEDA] bg-[#F5F4F0] py-12 md:py-16">
+      <div className="pub-container">
+        {breadcrumbs && breadcrumbs.length > 0 && (
+          <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-2 text-[13px] font-medium text-[#666666]">
+            {breadcrumbs.map((b, idx) => (
+              <span key={b.label} className="inline-flex items-center gap-2">
+                {idx > 0 && <span aria-hidden="true">/</span>}
+                {b.to ? (
+                  <Link to={b.to} className="hover:text-[#8B252B]">
+                    {b.label}
+                  </Link>
+                ) : (
+                  <span className="text-[#222222]">{b.label}</span>
+                )}
+              </span>
+            ))}
+          </nav>
+        )}
+        <h1 className="pub-h1 max-w-3xl text-[#222222]">{title}</h1>
+        {subtitle && (
+          <p className="mt-3 max-w-2xl text-[16px] leading-[1.62] text-[#555555]">
+            {subtitle}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}

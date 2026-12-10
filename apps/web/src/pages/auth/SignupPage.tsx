@@ -139,7 +139,7 @@ export function SignupPage() {
 
   return (
     <AuthShell
-      badge="Create SentriCore Account"
+      badge="Create RajForce Account"
       headline="Join Your Security Operations Workspace"
       subtitle="Register as an Employee, Field Supervisor, or Client organization user backed by live PostgreSQL RBAC."
     >

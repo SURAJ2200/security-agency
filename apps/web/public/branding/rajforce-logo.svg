@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 88" fill="none">
+  <g transform="translate(4, 2) scale(0.64)">
+    <path d="M60 8L106 24V60C106 88 86 108 60 122C34 108 14 88 14 60V24L60 8Z" fill="#8B252B" />
+    <path d="M60 15L99 28.5V60C99 84 82 101 60 114C38 101 21 84 21 60V28.5L60 15Z" stroke="#B69A58" stroke-width="2.6" fill="none" />
+    <path d="M35 40H54.5C63.5 40 69 44.8 69 52.3C69 57.9 65.8 62.1 60.5 63.7L70.2 81H57.6L49.4 65.2H46V81H35V40ZM46 49.2V56.8H53.4C56.7 56.8 58.4 55.3 58.4 53C58.4 50.6 56.7 49.2 53.4 49.2H46Z" fill="#FFFFFF" />
+    <rect x="73" y="40" width="16" height="10.5" fill="#B69A58" />
+    <rect x="73" y="54.5" width="16" height="10.5" fill="#B69A58" />
+  </g>
+  <text x="92" y="42" font-family="'Public Sans', Arial, sans-serif" font-size="31" font-weight="700" letter-spacing="1.2">
+    <tspan fill="#222222">RAJ</tspan><tspan fill="#8B252B">FORCE</tspan>
+  </text>
+  <text x="93" y="65" font-family="'Public Sans', Arial, sans-serif" font-size="13.5" font-weight="600" letter-spacing="4.6" fill="#222222">
+    SECURITY SERVICES
+  </text>
+</svg>

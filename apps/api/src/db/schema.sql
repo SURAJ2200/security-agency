@@ -1882,3 +1882,13 @@ CREATE INDEX IF NOT EXISTS idx_api_rate_limit_expiry
 -- Cover employee attendance count aggregations.
 CREATE INDEX IF NOT EXISTS idx_perf_attendance_employee_type
   ON attendance (employee_id, type);
+
+-- Additive CMS ordering and editor tracking
+ALTER TABLE cms_items ADD COLUMN IF NOT EXISTS display_order INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE cms_items ADD COLUMN IF NOT EXISTS updated_by TEXT;
+CREATE INDEX IF NOT EXISTS idx_cms_items_section_status
+  ON cms_items (section_type, status, display_order);
+
+-- Range scan for daily check-in aggregates; no uniqueness or data changes.
+CREATE INDEX IF NOT EXISTS idx_perf_attendance_checkin_time
+  ON attendance (recorded_at, employee_id, site_id) WHERE type = 'check_in';

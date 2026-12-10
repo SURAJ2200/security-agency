@@ -1,3 +1,4 @@
+import { createClient } from "redis";
 import type { Context, Next } from "hono";
 import { createHash } from "node:crypto";
 
@@ -65,7 +66,90 @@ export const postgresRateCounter: SharedCounter = async (key, windowMs) => {
 };
 
 // Optional shared Redis counter: atomic increment and expiry in one round trip.
+
+let localRedisConnection: Promise<ReturnType<typeof createClient>> | undefined;
+
+async function getLocalRedisClient() {
+  if (!localRedisConnection) {
+    const client = createClient({
+      url: process.env.SENTRICORE_REDIS_URL,
+      disableOfflineQueue: true,
+      socket: {
+        connectTimeout: 2000,
+        reconnectStrategy: false,
+      },
+    });
+
+    client.on("error", () => {
+      console.error("[rate-limit] Redis connection error");
+    });
+
+    localRedisConnection = client.connect()
+      .then(() => client)
+      .catch((error) => {
+        localRedisConnection = undefined;
+        throw error;
+      });
+  }
+
+  const client = await localRedisConnection;
+  if (!client.isReady) {
+    localRedisConnection = undefined;
+    throw new Error("Redis connection unavailable");
+  }
+
+  return client;
+}
+
 export const redisRateCounter: SharedCounter = async (key, windowMs) => {
+  if (process.env.SENTRICORE_REDIS_URL) {
+    const client = await getLocalRedisClient();
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const operation = client.eval(
+      "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('PEXPIRE',KEYS[1],ARGV[1]) end; return {n,redis.call('PTTL',KEYS[1])}",
+      {
+        keys: ["sentricore:rate-limit:" + key],
+        arguments: [String(windowMs)],
+      }
+    );
+
+    const result = await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          // Do not retry an increment with an unknown outcome.
+          localRedisConnection = undefined;
+          void client.disconnect().catch(() => {});
+          reject(new Error("Redis counter timeout"));
+        }, 3000);
+      }),
+    ]).finally(() => { if (timer) clearTimeout(timer); });
+
+    if (!Array.isArray(result) || result.length !== 2) {
+      throw new Error("Invalid Redis counter response");
+    }
+
+    const count = result[0];
+    const ttl = result[1];
+
+    if (
+      typeof count !== "number" ||
+      typeof ttl !== "number" ||
+      !Number.isSafeInteger(count) ||
+      count < 1 ||
+      !Number.isFinite(ttl) ||
+      ttl < 0
+    ) {
+      throw new Error("Invalid Redis counter response");
+    }
+
+    return {
+      count,
+      retryAfter: Math.max(1, Math.ceil(ttl / 1000)),
+    };
+  }
+
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token || !url.startsWith("https://")) throw new Error("Redis configuration missing");

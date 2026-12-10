@@ -224,10 +224,26 @@ export function translateSql(rawSql: string): string {
   return replacePositionalPlaceholders(sql);
 }
 
+// Cache SQL translation only, never query results or authorization data.
+const translatedSqlCache = new Map<string, string>();
+function cachedTranslation(sql: string): string {
+  const existing = translatedSqlCache.get(sql);
+  if (existing !== undefined) return existing;
+  const translated = translateSql(sql);
+  if (sql.length <= 16384) {
+    if (translatedSqlCache.size >= 512) {
+      const oldest = translatedSqlCache.keys().next().value;
+      if (oldest !== undefined) translatedSqlCache.delete(oldest);
+    }
+    translatedSqlCache.set(sql, translated);
+  }
+  return translated;
+}
+
 async function runQuery(sql: string, params: unknown[]): Promise<QueryResult> {
   const client = txStorage.getStore();
   const executor = client ?? pool;
-  return executor.query(translateSql(sql), normalizeParams(params));
+  return executor.query(cachedTranslation(sql), normalizeParams(params));
 }
 
 export type RunResult = {
