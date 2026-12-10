@@ -1811,5 +1811,7 @@ ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS is_promoted INTEGER NOT
 CREATE INDEX IF NOT EXISTS idx_deployment_requests_created_by ON deployment_requests(created_by);
 CREATE INDEX IF NOT EXISTS idx_deployment_requests_lead_id ON deployment_requests(lead_id);
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_employee_site_type_day
+-- Non-unique lookup index preserves historical attendance records.
+-- Attendance submission concurrency is controlled by API transactions.
+CREATE INDEX IF NOT EXISTS idx_attendance_employee_site_type_day
 ON attendance (employee_id, site_id, type, substr(recorded_at, 1, 10));
