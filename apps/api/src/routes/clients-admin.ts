@@ -621,12 +621,34 @@ clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "
   if (ctr.approval_status !== "approved") {
     return c.json({ error: "Contract must be approved before activation" }, 400);
   }
+  const signatureHistory = JSON.parse(
+    String(ctr.approval_history || "[]")
+  ) as any[];
+
+  const customerSignature = signatureHistory.find((h) =>
+    h.action === "customer_typed_signature" &&
+    h.method === "typed_name" &&
+    h.consent === true &&
+    h.byId &&
+    h.by === ctr.customer_rep_name &&
+    h.at === ctr.customer_signed_at &&
+    Number(h.version) === Number(ctr.version_number)
+  );
+
+  const companySignature = signatureHistory.find((h) =>
+    h.action === "company_typed_signature" &&
+    h.method === "typed_name" &&
+    h.consent === true &&
+    h.byId &&
+    Number(h.version) === Number(ctr.version_number)
+  );
+
   if (
     ctr.signing_status !== "signed" ||
     ctr.status !== "signed" ||
     !ctr.customer_signed_at ||
     !ctr.company_signed_at ||
-    !ctr.signed_document
+    (!ctr.signed_document && !(customerSignature && companySignature))
   ) {
     return c.json({ error: "Contract must be signed by both parties before activation" }, 400);
   }
@@ -640,17 +662,91 @@ clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "
   const companyName = String(ctr.company_name || req?.organization_name || "Client");
   const now = nowIso();
 
+  if (!actor.organization_id) {
+    return c.json({ error: "Organization context required" }, 403);
+  }
+
+  if (!customerSignature || !ctr.deployment_request_id) {
+    return c.json({
+      error: "Verified customer account and linked deployment request required"
+    }, 409);
+  }
+
+  const customer = await db.prepare(`
+    SELECT u.id, u.client_id, u.organization_id
+    FROM users u
+    WHERE u.id = ?
+      AND u.role = 'client_org_admin'
+      AND u.is_active = 1
+      AND EXISTS (
+        SELECT 1 FROM service_requests sr
+        WHERE sr.user_id = u.id
+          AND (
+            sr.deployment_request_id = ?
+            OR EXISTS (
+              SELECT 1 FROM leads l
+              WHERE (l.id = sr.lead_id OR l.service_request_id = sr.id)
+                AND l.converted_request_id = ?
+            )
+          )
+      )
+  `).get(
+    customerSignature.byId,
+    ctr.deployment_request_id,
+    ctr.deployment_request_id
+  ) as any;
+
+  if (!customer ||
+      (customer.organization_id &&
+       customer.organization_id !== actor.organization_id)) {
+    return c.json({ error: "Customer ownership verification failed" }, 409);
+  }
+
+  if (customer.client_id && customer.client_id !== ctr.client_id) {
+    return c.json({ error: "Customer already linked to another client" }, 409);
+  }
+
   let clientId = ctr.client_id as string | null;
+
+  if (clientId) {
+    const linked = await db.prepare(`
+      SELECT id FROM clients
+      WHERE id = ? AND organization_id = ?
+    `).get(clientId, actor.organization_id);
+
+    if (!linked || customer.client_id !== clientId) {
+      return c.json({ error: "Existing client link requires review" }, 409);
+    }
+  }
   await db.transaction(async () => {
+    const locked = await db.prepare(`
+      SELECT status, approval_history, updated_at
+      FROM contracts WHERE id = ? FOR UPDATE
+    `).get(contractId) as any;
+
+    if (!locked || locked.status !== "signed" ||
+        locked.approval_history !== ctr.approval_history ||
+        locked.updated_at !== ctr.updated_at) {
+      throw new Error("Contract changed. Refresh before activation.");
+    }
+
+    const lockedCustomer = await db.prepare(`
+      SELECT client_id FROM users WHERE id = ? FOR UPDATE
+    `).get(customer.id) as any;
+
+    if (!lockedCustomer ||
+        lockedCustomer.client_id !== customer.client_id) {
+      throw new Error("Customer account changed. Review before activation.");
+    }
+
     if (!clientId) {
-      const existingClient = await db
-        .prepare(`SELECT id FROM clients WHERE LOWER(name) = LOWER(?) LIMIT 1`)
-        .get(companyName) as { id: string } | undefined;
+      // Never link an account to another company by name alone.
+      const existingClient = undefined as { id: string } | undefined;
       if (existingClient) {
         clientId = existingClient.id;
       } else {
         clientId = id("cli_");
-        const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
+        const org = { id: actor.organization_id };
         const clientCode = `CL-${id("").slice(0, 6).toUpperCase()}`;
         await db.prepare(
           `INSERT INTO clients (id, organization_id, client_code, name, industry, billing_address, payment_terms, account_manager_id, status)
@@ -692,6 +788,17 @@ clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "
         `SITE-${id("").slice(0, 8).toUpperCase()}`,
       );
     }
+
+    await db.prepare(`
+      INSERT INTO client_account_memberships
+        (id, user_id, client_id, role, status)
+      VALUES (?, ?, ?, 'client_org_admin', 'active')
+      ON CONFLICT (user_id, client_id) DO NOTHING
+    `).run(id("cam_"), customer.id, clientId);
+
+    await db.prepare(`
+      UPDATE users SET client_id = ? WHERE id = ?
+    `).run(clientId, customer.id);
 
     const history = JSON.parse(String(ctr.approval_history || "[]")) as any[];
     history.push({ action: "activated", by: actor.full_name, byId: actor.id, at: now, remarks: "Contract activated and client linked" });
