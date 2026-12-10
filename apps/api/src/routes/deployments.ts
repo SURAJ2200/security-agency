@@ -149,6 +149,19 @@ deploymentRoutes.post("/assignments", requirePermission("deployments", "assign")
     .get(emp.id, body.siteId);
   if (dup) return c.json({ error: "Employee already has an active assignment at this site" }, 409);
 
+  const assignmentStart = body.startDate ||
+    [ctr.start_date, new Date().toISOString().slice(0, 10)]
+      .map(value => String(value).slice(0, 10))
+      .sort()[1];
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(assignmentStart) ||
+      assignmentStart < String(ctr.start_date).slice(0, 10) ||
+      assignmentStart > String(ctr.end_date).slice(0, 10)) {
+    return c.json({
+      error: "Assignment date must be within the contract period"
+    }, 400);
+  }
+
   const depId = id("dep_");
   await db.prepare(
     `INSERT INTO deployments (id, contract_id, client_id, site_id, employee_id, supervisor_id, designation, shift_start, shift_end, start_date, status)
@@ -163,7 +176,7 @@ deploymentRoutes.post("/assignments", requirePermission("deployments", "assign")
     emp.designation,
     body.shiftStart || "08:00",
     body.shiftEnd || "20:00",
-    body.startDate || new Date().toISOString().slice(0, 10),
+    assignmentStart,
   );
 
   // Update deployment plan status if fully staffed

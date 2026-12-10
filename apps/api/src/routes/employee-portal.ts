@@ -60,6 +60,59 @@ employeePortalRoutes.get("/bootstrap", async (c) => {
 
 // ─── Dynamic Dashboard Data (Strictly Filtered by Widgets & Scopes) ──────────
 
+employeePortalRoutes.get("/my-assignments", async (c) => {
+  const user = c.get("user");
+
+  if (!user.employee_id) {
+    return c.json({ assignments: [] });
+  }
+
+  const assignments = await db.prepare(`
+    SELECT
+      d.id,
+      d.status,
+      d.start_date,
+      d.shift_start,
+      d.shift_end,
+      ct.contract_code,
+      ct.start_date AS contract_start,
+      ct.end_date AS contract_end,
+      s.name AS site_name,
+      s.address AS site_address
+    FROM deployments d
+    JOIN employees e ON e.id = d.employee_id
+    JOIN contracts ct ON ct.id = d.contract_id
+    JOIN client_sites s ON s.id = d.site_id
+    WHERE d.employee_id = ?
+      AND e.organization_id = ?
+      AND e.status = 'active'
+      AND d.status = 'active'
+      AND ct.status = 'active'
+    ORDER BY d.start_date ASC
+  `).all(user.employee_id, user.organization_id) as any[];
+
+  const today = new Date().toISOString().slice(0, 10);
+
+  return c.json({
+    assignments: assignments.map(row => {
+      const start = [
+        String(row.start_date).slice(0, 10),
+        String(row.contract_start).slice(0, 10)
+      ].sort()[1];
+
+      return {
+        ...row,
+        effective_start: start,
+        duty_status: today > String(row.contract_end).slice(0, 10)
+          ? "Expired"
+          : today < start
+            ? "Upcoming"
+            : "Assigned"
+      };
+    })
+  });
+});
+
 employeePortalRoutes.get("/dashboard", requireEmployeePerm("dashboard", "view"), async (c) => {
   const access = c.get("access");
   const widgets = new Set(access.dashboardWidgets);

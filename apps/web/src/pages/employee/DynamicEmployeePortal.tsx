@@ -37,6 +37,16 @@ export function DynamicEmployeeDashboard() {
     enabled: Boolean(bootstrap),
   });
 
+  const assignmentQuery = useQuery({
+    queryKey: ["employee", "my-assignments", bootstrap?.user?.id],
+    queryFn: () => api<{ assignments: any[] }>("/employee/my-assignments"),
+    enabled: Boolean(bootstrap?.user?.id),
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+  });
+
+  const assignments = assignmentQuery.data?.assignments || [];
+
   if (isLoading) return <Skeleton className="h-72 w-full" />;
   const widgets = new Set(data?.widgets || bootstrap?.dashboardWidgets || []);
   const cards = data?.cards || {};
@@ -80,6 +90,59 @@ export function DynamicEmployeeDashboard() {
           </div>
         }
       />
+
+      <Card className="space-y-4">
+        <CardTitle>My Assigned Sites</CardTitle>
+
+        {assignmentQuery.isLoading ? (
+          <Skeleton className="h-24 w-full" />
+        ) : assignmentQuery.isError ? (
+          <div className="space-y-2">
+            <p className="text-sm text-red-600">
+              Unable to load assigned sites.
+            </p>
+            <Button size="sm" variant="outline"
+              onClick={() => assignmentQuery.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : assignments.length === 0 ? (
+          <p className="text-sm text-slate">
+            No site assignments yet.
+          </p>
+        ) : assignments.map((item) => (
+          <div key={item.id}
+            className="space-y-2 rounded-lg border p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold text-navy">
+                {item.site_name}
+              </p>
+              <span className="rounded-full bg-royal/10 px-3 py-1 text-xs font-medium text-royal">
+                {item.duty_status}
+              </span>
+            </div>
+            <p className="text-sm text-slate">
+              {item.site_address || "Address not available"}
+            </p>
+            <div className="grid gap-2 text-sm sm:grid-cols-3">
+              <div>
+                <p className="text-slate">Contract</p>
+                <p className="font-medium">{item.contract_code}</p>
+              </div>
+              <div>
+                <p className="text-slate">Duty Start Date</p>
+                <p className="font-medium">{item.effective_start}</p>
+              </div>
+              <div>
+                <p className="text-slate">Assigned Timing</p>
+                <p className="font-medium">
+                  {item.shift_start} - {item.shift_end}
+                </p>
+              </div>
+            </div>
+          </div>
+        ))}
+      </Card>
 
       {widgets.has("kpi_my_shift") && (
         <Card className="border-royal/30 bg-royal/5">
