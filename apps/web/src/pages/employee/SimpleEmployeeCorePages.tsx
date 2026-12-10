@@ -489,8 +489,15 @@ export function SimpleEmployeeAttendancePage() {
               />
             </div>
 
-            {(dutyState !== "checked_in" &&
-              dutyState !== "pending_verification") ? (
+            {dutyState === "completed" ? (
+              <div className="rounded-lg bg-emerald-100 p-4 text-center font-bold text-emerald-800">
+                {t.dutyCompleted}
+              </div>
+            ) : dutyState === "no_duty" || dutyState === "on_leave" || !dutyState ? (
+              <div className="rounded-lg bg-cloud p-4 text-center font-bold text-slate">
+                {t.noDutyToday}
+              </div>
+            ) : dutyState === "not_started" ? (
               <Button
                 className="min-h-[60px] w-full bg-emerald-600 text-lg font-bold text-white hover:bg-emerald-700"
                 onClick={() => void handleAttendance("check_in")}

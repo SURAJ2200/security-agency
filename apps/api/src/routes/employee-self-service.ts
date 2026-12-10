@@ -78,6 +78,7 @@ employeeSelfServiceRoutes.get("/home", async (c) => {
       `SELECT id, site_id, recorded_at, validation_status
        FROM attendance
        WHERE employee_id = ? AND type = 'check_in' AND NULLIF(recorded_at, '')::timestamptz >= CURRENT_TIMESTAMP - interval '20 hours'
+           AND NULLIF(recorded_at, '')::timestamptz <= CURRENT_TIMESTAMP
        ORDER BY recorded_at DESC LIMIT 1`,
     )
     .get(empId) as { id: string; site_id: string; recorded_at: string; validation_status: string } | undefined;
@@ -87,10 +88,10 @@ employeeSelfServiceRoutes.get("/home", async (c) => {
         .prepare(
           `SELECT id, recorded_at, validation_status
            FROM attendance
-           WHERE employee_id = ? AND type = 'check_out' AND NULLIF(recorded_at, '')::timestamptz >= NULLIF(?, '')::timestamptz
+           WHERE employee_id = ? AND site_id = ? AND type = 'check_out' AND NULLIF(recorded_at, '')::timestamptz >= NULLIF(?, '')::timestamptz
            ORDER BY recorded_at DESC LIMIT 1`,
         )
-        .get(empId, recentCheckIn.recorded_at) as any)
+        .get(empId, recentCheckIn.site_id, recentCheckIn.recorded_at) as any)
     : undefined;
 
   let dutyState: "not_started" | "checked_in" | "completed" | "pending_verification" | "no_duty" | "on_leave" =
@@ -100,7 +101,7 @@ employeeSelfServiceRoutes.get("/home", async (c) => {
   } else if (!activeDeployment) {
     dutyState = "no_duty";
   } else if (recentCheckIn && !matchingCheckOut) {
-    dutyState = recentCheckIn.validation_status === "needs_review" ? "pending_verification" : "checked_in";
+    dutyState = "checked_in";
   } else if (recentCheckIn && matchingCheckOut) {
     dutyState = "completed";
   } else {
@@ -350,9 +351,10 @@ async function performAttendanceCheck(userId: string, empId: string, type: "chec
         `SELECT a.id, a.recorded_at FROM attendance a
          WHERE a.employee_id = ? AND a.site_id = ? AND a.type = 'check_in'
            AND NULLIF(a.recorded_at, '')::timestamptz >= CURRENT_TIMESTAMP - interval '18 hours'
+           AND NULLIF(a.recorded_at, '')::timestamptz <= CURRENT_TIMESTAMP
            AND NOT EXISTS (
              SELECT 1 FROM attendance co
-             WHERE co.employee_id = a.employee_id AND co.type = 'check_out' AND NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(a.recorded_at, '')::timestamptz
+             WHERE co.employee_id = a.employee_id AND co.site_id = a.site_id AND co.type = 'check_out' AND NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(a.recorded_at, '')::timestamptz
            )`,
       )
       .get(empId, site.id);
@@ -365,9 +367,10 @@ async function performAttendanceCheck(userId: string, empId: string, type: "chec
         `SELECT a.id FROM attendance a
          WHERE a.employee_id = ? AND a.site_id = ? AND a.type = 'check_in'
            AND NULLIF(a.recorded_at, '')::timestamptz >= CURRENT_TIMESTAMP - interval '24 hours'
+           AND NULLIF(a.recorded_at, '')::timestamptz <= CURRENT_TIMESTAMP
            AND NOT EXISTS (
              SELECT 1 FROM attendance co
-             WHERE co.employee_id = a.employee_id AND co.type = 'check_out' AND NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(a.recorded_at, '')::timestamptz
+             WHERE co.employee_id = a.employee_id AND co.site_id = a.site_id AND co.type = 'check_out' AND NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(a.recorded_at, '')::timestamptz
            )`,
       )
       .get(empId, site.id);
