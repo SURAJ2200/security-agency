@@ -332,6 +332,69 @@ authRoutes.post("/signup", async (c) => {
        VALUES (?, ?, ?, 1, ?) ON CONFLICT (user_id, role_code) DO NOTHING`,
     ).run(id("ur_"), userId, mapped.role, userId);
 
+
+    // Create a linked HR profile for workforce registrations.
+    // Registration alone does not establish employment eligibility.
+    if (
+      mapped.role === "security_guard" ||
+      mapped.role === "field_supervisor"
+    ) {
+      if (!org?.id) {
+        throw new Error("Employee registration requires an organization");
+      }
+
+      const employeeId = id("emp_");
+      const employeeCode = "SC-" + id("").slice(0, 12).toUpperCase();
+
+      const designation = mapped.role === "security_guard"
+        ? "Security Guard"
+        : "Field Supervisor";
+
+      await db.prepare(
+        `INSERT INTO employees (
+          id, organization_id, user_id,
+          employee_code, full_name, designation,
+          phone, email, status,
+          verification_status, training_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        employeeId,
+        org.id,
+        userId,
+        employeeCode,
+        d.fullName,
+        designation,
+        d.phone,
+        email,
+        "draft",
+        "pending",
+        "pending"
+      );
+
+      await db.prepare(
+        `INSERT INTO employee_private_details (employee_id)
+         VALUES (?)`
+      ).run(employeeId);
+
+      await db.prepare(
+        `UPDATE users SET employee_id = ?
+         WHERE id = ? AND employee_id IS NULL`
+      ).run(employeeId, userId);
+
+      await auditExtended({
+        actorUserId: userId,
+        action: "employee_profile_created_on_signup",
+        entityType: "employee",
+        entityId: employeeId,
+        organizationId: org.id,
+        newValue: {
+          employeeCode,
+          designation,
+          status: "draft"
+        }
+      });
+    }
+
     if (sessionToken) {
       await db.prepare(
         `INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`,
