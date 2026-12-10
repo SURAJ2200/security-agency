@@ -57,6 +57,35 @@ export function CreateDeploymentPage() {
   const { data: ctrData } = useQuery({ queryKey: ["admin-contracts"], queryFn: () => api<{ contracts: any[] }>("/clients/admin/contracts") });
   const { data: siteData } = useQuery({ queryKey: ["admin-client-sites"], queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites") });
 
+
+  const [contractId, setContractId] = useState(
+    () => new URLSearchParams(window.location.search).get("contractId") || ""
+  );
+
+  const [siteId, setSiteId] = useState("");
+
+  const contracts = (ctrData?.contracts ?? []).filter(
+    (c) => c.status === "active" && c.approval_status === "approved"
+  );
+
+  const selectedContract = contracts.find(
+    (c) => c.id === contractId
+  );
+
+  const sites = (siteData?.sites ?? []).filter(
+    (s) => selectedContract &&
+      s.client_id === selectedContract.client_id &&
+      s.status === "active"
+  );
+
+  const selectedSiteId = sites.some((s) => s.id === siteId)
+    ? siteId
+    : sites.length === 1 ? sites[0].id : "";
+
+  const requiredGuards = Number(selectedContract?.guards_count ?? 0);
+  const requiredSupervisors = Number(selectedContract?.supervisors_count ?? 0);
+  const startDate = String(selectedContract?.start_date ?? "").slice(0, 10);
+
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => api("/deployments/plans", { method: "POST", json: body }),
     onSuccess: () => {
@@ -85,24 +114,101 @@ export function CreateDeploymentPage() {
             });
           }}
         >
-          <select name="contractId" className="h-10 rounded-lg border border-navy/15 px-3 text-sm" required>
-            <option value="">Select Approved Contract *</option>
-            {(ctrData?.contracts ?? []).map((c) => (
-              <option key={c.id} value={c.id}>{c.contract_code} — {c.client_name}</option>
-            ))}
-          </select>
-          <select name="siteId" className="h-10 rounded-lg border border-navy/15 px-3 text-sm" required>
-            <option value="">Select Client Site *</option>
-            {(siteData?.sites ?? []).map((s) => (
-              <option key={s.id} value={s.id}>{s.name} ({s.client_name})</option>
-            ))}
-          </select>
-          <Input name="requiredGuards" type="number" min={1} defaultValue={4} placeholder="Required Guards *" required />
-          <Input name="requiredSupervisors" type="number" min={0} defaultValue={1} placeholder="Required Supervisors" />
-          <Input name="startDate" type="date" required />
+          <label className="space-y-2 text-sm font-medium">
+            <span>Approved Active Contract *</span>
+            <select
+              name="contractId"
+              className="h-10 w-full rounded-lg border border-navy/15 px-3"
+              value={contractId}
+              onChange={(e) => {
+                setContractId(e.target.value);
+                setSiteId("");
+              }}
+              required
+            >
+              <option value="">Select Approved Contract</option>
+              {contracts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.contract_code} — {c.client_name || c.company_name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-2 text-sm font-medium">
+            <span>Client Site *</span>
+            <select
+              name="siteId"
+              className="h-10 w-full rounded-lg border border-navy/15 px-3"
+              value={selectedSiteId}
+              onChange={(e) => setSiteId(e.target.value)}
+              disabled={!selectedContract}
+              required
+            >
+              <option value="">Select Client Site</option>
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-2 text-sm font-medium">
+            <span>Required Guards *</span>
+            <Input
+              name="requiredGuards"
+              type="number"
+              min={0}
+              value={requiredGuards}
+              readOnly
+              required
+            />
+          </label>
+
+          <label className="space-y-2 text-sm font-medium">
+            <span>Required Supervisors</span>
+            <Input
+              name="requiredSupervisors"
+              type="number"
+              min={0}
+              value={requiredSupervisors}
+              readOnly
+            />
+          </label>
+
+          <label className="space-y-2 text-sm font-medium">
+            <span>Deployment Start Date *</span>
+            <Input
+              name="startDate"
+              type="date"
+              value={startDate}
+              readOnly
+              required
+            />
+          </label>
+
+          {selectedContract && (
+            <div className="col-span-full rounded-lg border p-4 text-sm">
+              <p className="font-semibold">Approved Contract Requirements</p>
+              <p className="mt-1">
+                {requiredGuards} Guards / {requiredSupervisors} Supervisors
+              </p>
+              <p className="mt-1">
+                Manpower and start date are inherited from the active contract.
+              </p>
+            </div>
+          )}
+
           <div className="col-span-full flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => navigate("/app/admin/deployments")}>Cancel</Button>
-            <Button type="submit" disabled={createMutation.isPending}>Create Plan</Button>
+            <Button type="submit" disabled={
+      createMutation.isPending ||
+      !selectedContract ||
+      !selectedSiteId ||
+      !startDate ||
+      requiredGuards + requiredSupervisors <= 0
+    }>Create Plan</Button>
           </div>
         </form>
       </Card>

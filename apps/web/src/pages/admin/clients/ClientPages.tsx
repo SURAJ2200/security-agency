@@ -765,7 +765,7 @@ export function ContractsPage() {
                     Client
                   </Button>
                 )}
-                <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => navigate("/app/admin/deployments/new")}>
+                <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => navigate(`/app/admin/deployments/new?contractId=${encodeURIComponent(c.id)}`)}>
                   Deploy
                 </Button>
                 <Button size="sm" variant="ghost" className="h-7 px-1.5" title="Renew Contract" onClick={() => renewMutation.mutate(c.id)}>
