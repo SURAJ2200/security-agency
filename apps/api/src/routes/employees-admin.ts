@@ -198,11 +198,25 @@ employeeAdminRoutes.post("/:id/hr-onboarding", requirePermission("employees", "a
       const name = String(body.full_name || "").trim();
       const phone = String(body.phone || "").trim();
       const hireDate = String(body.hire_date || "");
-      const employmentType = String(body.employment_type || "");
+      const employmentType = String(body.employment_type || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[\s-]+/g, "_");
 
-      if (!name || !phone || !/^\\d{4}-\\d{2}-\\d{2}$/.test(hireDate) ||
-          !["full_time", "contract"].includes(employmentType)) {
-        return { error: "Complete all employment fields" };
+      if (!name) {
+        return { error: "Full name is required" };
+      }
+
+      if (!phone) {
+        return { error: "Phone number is required" };
+      }
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(hireDate)) {
+        return { error: "Valid joining date is required" };
+      }
+
+      if (!["full_time", "contract"].includes(employmentType)) {
+        return { error: "Select a valid employment type" };
       }
 
       const parsedDate = new Date(hireDate);

@@ -643,7 +643,13 @@ function EmployeeOnboardingActions() {
               full_name: e.full_name || "",
               phone: e.phone || "",
               hire_date: String(e.hire_date || "").slice(0, 10),
-              employment_type: e.employment_type || "full_time"
+              employment_type:
+                String(e.employment_type || "")
+                  .trim()
+                  .toLowerCase()
+                  .replace(/[\s-]+/g, "_") === "contract"
+                  ? "contract"
+                  : "full_time"
             });
             setEditing(true);
           }}>Edit Profile</Button>
