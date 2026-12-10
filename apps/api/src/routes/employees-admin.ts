@@ -147,6 +147,156 @@ employeeAdminRoutes.post("/", requirePermission("employees", "create"), async (c
   return c.json({ id: empId, employeeCode: empCode }, 201);
 });
 
+
+// Scoped HR onboarding for existing employee profiles.
+employeeAdminRoutes.get("/:id/hr-onboarding", requirePermission("employees", "view"), async (c) => {
+  const user = c.get("user");
+  const employee = await db.prepare(
+    `SELECT id, full_name, designation, phone, hire_date,
+            employment_type, status, verification_status,
+            training_status, branch_id
+     FROM employees WHERE id = ? AND organization_id = ?`
+  ).get(c.req.param("id"), user.organization_id) as any;
+
+  if (!employee) return c.json({ error: "Employee not found" }, 404);
+
+  if (!(await isOrgWideUser(user)) &&
+      (!employee.branch_id || !(await assertBranchAccess(user, employee.branch_id)))) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+
+  return c.json({ employee });
+});
+
+employeeAdminRoutes.post("/:id/hr-onboarding", requirePermission("employees", "approve"), async (c) => {
+  const user = c.get("user");
+  const employeeId = c.req.param("id");
+  const body = await c.req.json().catch(() => ({})) as Record<string, any>;
+
+  const result = await db.transaction(async () => {
+    const employee = await db.prepare(
+      `SELECT * FROM employees
+       WHERE id = ? AND organization_id = ? FOR UPDATE`
+    ).get(employeeId, user.organization_id) as any;
+
+    if (!employee) return { error: "Employee not found" };
+
+    if (!(await isOrgWideUser(user)) &&
+        (!employee.branch_id || !(await assertBranchAccess(user, employee.branch_id)))) {
+      return { error: "Forbidden" };
+    }
+
+    if (employee.status !== "draft") {
+      return { error: "Only draft employees can use this onboarding workflow" };
+    }
+
+    const action = String(body.action || "");
+    const notes = String(body.notes || "").trim();
+    const now = nowIso();
+
+    if (action === "profile") {
+      const name = String(body.full_name || "").trim();
+      const phone = String(body.phone || "").trim();
+      const hireDate = String(body.hire_date || "");
+      const employmentType = String(body.employment_type || "");
+
+      if (!name || !phone || !/^\\d{4}-\\d{2}-\\d{2}$/.test(hireDate) ||
+          !["full_time", "contract"].includes(employmentType)) {
+        return { error: "Complete all employment fields" };
+      }
+
+      const parsedDate = new Date(hireDate);
+      if (Number.isNaN(parsedDate.getTime()) ||
+          parsedDate.toISOString().slice(0, 10) !== hireDate) {
+        return { error: "Invalid joining date" };
+      }
+
+      await db.prepare(
+        `UPDATE employees SET full_name = ?, phone = ?,
+         hire_date = ?, employment_type = ? WHERE id = ?`
+      ).run(name, phone, hireDate, employmentType, employeeId);
+
+    } else if (action === "verify") {
+      if (body.confirmed !== true || notes.length < 20) {
+        return { error: "Actual verification evidence and HR confirmation required" };
+      }
+
+      if (employee.verification_status === "verified") {
+        return { error: "Employee already verified" };
+      }
+
+      await db.prepare(
+        `INSERT INTO employee_verifications
+         (id, employee_id, verification_type, status,
+          reviewer_id, reviewed_at, evidence_notes)
+         VALUES (?, ?, ?, 'verified', ?, ?, ?)`
+      ).run(id("ver_"), employeeId, "hr_onboarding_review",
+            user.id, now, notes);
+
+      await db.prepare(
+        `UPDATE employees SET verification_status = 'verified'
+         WHERE id = ?`
+      ).run(employeeId);
+
+    } else if (action === "training") {
+      const title = String(body.title || "").trim();
+
+      if (!title || notes.length < 20 || body.confirmed !== true) {
+        return { error: "Actual training details and completion confirmation required" };
+      }
+
+      if (employee.training_status === "completed") {
+        return { error: "Training already marked completed" };
+      }
+
+      await db.prepare(
+        `INSERT INTO training_records
+         (id, employee_id, title, status, completed_at)
+         VALUES (?, ?, ?, 'completed', ?)`
+      ).run(id("trn_"), employeeId, title, now);
+
+      await db.prepare(
+        `UPDATE employees SET training_status = 'completed'
+         WHERE id = ?`
+      ).run(employeeId);
+
+    } else if (action === "activate") {
+      if (!employee.full_name || !employee.phone || !employee.hire_date ||
+          employee.verification_status !== "verified" ||
+          employee.training_status !== "completed") {
+        return { error: "Complete profile, verification and training first" };
+      }
+
+      if (body.confirmed !== true) {
+        return { error: "HR activation confirmation required" };
+      }
+
+      await db.prepare(
+        `UPDATE employees SET status = 'active',
+         availability_status = 'available'
+         WHERE id = ? AND status = 'draft'`
+      ).run(employeeId);
+
+    } else {
+      return { error: "Invalid onboarding action" };
+    }
+
+    await auditExtended({
+      actorUserId: user.id,
+      action: "employee_hr_" + action,
+      entityType: "employee",
+      entityId: employeeId,
+      organizationId: user.organization_id,
+      newValue: { action, notes: notes || null }
+    });
+
+    return { ok: true };
+  })();
+
+  if ("error" in result) return c.json(result, 400);
+  return c.json(result);
+});
+
 // Documents
 employeeAdminRoutes.get("/documents", requirePermission("employees", "view"), async (c) => {
   const docs = await db

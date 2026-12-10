@@ -212,7 +212,7 @@ export function AddEmployeeWizardPage() {
   );
 }
 
-export function EmployeeDetailPage() {
+function EmployeeDetailReadOnlyPage() {
   const { id } = useParams();
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin-employee-detail", id],
@@ -567,3 +567,224 @@ export function EmployeeExitPage() {
     </div>
   );
 }
+
+
+export function EmployeeDetailPage() {
+  return (
+    <div className="space-y-6">
+      <EmployeeDetailReadOnlyPage />
+      <EmployeeOnboardingActions />
+    </div>
+  );
+}
+
+function EmployeeOnboardingActions() {
+  const params = useParams();
+  const employeeId = params.id || params.employeeId ||
+    Object.values(params)[0] || "";
+
+  const { can } = useAuth();
+  const qc = useQueryClient();
+
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<Record<string, string>>({});
+  const [verificationNotes, setVerificationNotes] = useState("");
+  const [trainingTitle, setTrainingTitle] = useState("");
+  const [trainingNotes, setTrainingNotes] = useState("");
+  const [verified, setVerified] = useState(false);
+  const [trained, setTrained] = useState(false);
+  const [activationConfirmed, setActivationConfirmed] = useState(false);
+
+  const url = `/employees/admin/${employeeId}/hr-onboarding`;
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["employee-hr-onboarding", employeeId],
+    queryFn: () => api<{ employee: any }>(url),
+    enabled: Boolean(employeeId)
+  });
+
+  const mutation = useMutation({
+    mutationFn: (json: Record<string, any>) =>
+      api(url, { method: "POST", json }),
+    onSuccess: () => {
+      toast.success("Employee onboarding updated");
+      setEditing(false);
+      void qc.invalidateQueries();
+    },
+    onError: (err: Error) => toast.error(err.message)
+  });
+
+  if (isLoading) return <Skeleton className="h-40 w-full" />;
+  if (error) return <Card>{(error as Error).message}</Card>;
+
+  const e = data?.employee;
+  if (!e) return null;
+
+  const allowed = can("employees", "approve");
+  const profileReady = Boolean(e.full_name && e.phone && e.hire_date);
+  const verificationReady = e.verification_status === "verified";
+  const trainingReady = e.training_status === "completed";
+  const draft = e.status === "draft";
+  const busy = mutation.isPending;
+
+  return (
+    <Card className="space-y-5">
+      <CardTitle>HR Onboarding & Deployment Eligibility</CardTitle>
+
+      <div className="space-y-3 rounded-lg border p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="font-semibold">1. Employment Details</h3>
+          <StatusBadge status={profileReady ? "completed" : "pending"} />
+        </div>
+
+        {allowed && draft && !editing && (
+          <Button variant="outline" onClick={() => {
+            setForm({
+              full_name: e.full_name || "",
+              phone: e.phone || "",
+              hire_date: String(e.hire_date || "").slice(0, 10),
+              employment_type: e.employment_type || "full_time"
+            });
+            setEditing(true);
+          }}>Edit Profile</Button>
+        )}
+
+        {editing && (
+          <div className="grid gap-3 md:grid-cols-2">
+            {[
+              ["full_name", "Full Name", "text"],
+              ["phone", "Phone", "tel"],
+              ["hire_date", "Joining Date", "date"]
+            ].map(([key, label, type]) => (
+              <label key={key} className="space-y-1 text-sm">
+                <span>{label}</span>
+                <Input type={type} value={form[key] || ""}
+                  onChange={(ev) => setForm(p => ({
+                    ...p, [key]: ev.target.value
+                  }))} />
+              </label>
+            ))}
+
+            <label className="space-y-1 text-sm">
+              <span>Employment Type</span>
+              <select className="h-10 w-full rounded-lg border px-3"
+                value={form.employment_type}
+                onChange={ev => setForm(p => ({
+                  ...p, employment_type: ev.target.value
+                }))}>
+                <option value="full_time">Full Time</option>
+                <option value="contract">Contract</option>
+              </select>
+            </label>
+
+            <div className="flex gap-2">
+              <Button disabled={busy} onClick={() =>
+                mutation.mutate({ ...form, action: "profile" })
+              }>Save Profile</Button>
+              <Button variant="outline" onClick={() =>
+                setEditing(false)
+              }>Cancel</Button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-3 rounded-lg border p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="font-semibold">2. Background Verification</h3>
+          <StatusBadge status={e.verification_status} />
+        </div>
+
+        {allowed && draft && !verificationReady && (
+          <>
+            <textarea className="min-h-24 w-full rounded-lg border p-3 text-sm"
+              placeholder="Record actual identity, address, police/background verification and evidence references"
+              value={verificationNotes}
+              onChange={ev => setVerificationNotes(ev.target.value)} />
+
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={verified}
+                onChange={ev => setVerified(ev.target.checked)} />
+              I confirm all required verification checks are complete.
+            </label>
+
+            <Button disabled={busy || !verified || verificationNotes.trim().length < 20}
+              onClick={() => mutation.mutate({
+                action: "verify",
+                notes: verificationNotes,
+                confirmed: verified
+              })}>Approve Verification</Button>
+          </>
+        )}
+      </div>
+
+      <div className="space-y-3 rounded-lg border p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="font-semibold">3. Training & Certification</h3>
+          <StatusBadge status={e.training_status} />
+        </div>
+
+        {allowed && draft && !trainingReady && (
+          <>
+            <Input placeholder="Completed training program"
+              value={trainingTitle}
+              onChange={ev => setTrainingTitle(ev.target.value)} />
+
+            <textarea className="min-h-20 w-full rounded-lg border p-3 text-sm"
+              placeholder="Actual training date, trainer and completion evidence reference"
+              value={trainingNotes}
+              onChange={ev => setTrainingNotes(ev.target.value)} />
+
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={trained}
+                onChange={ev => setTrained(ev.target.checked)} />
+              I confirm all mandatory training is complete.
+            </label>
+
+            <Button disabled={busy || !trained || !trainingTitle.trim() ||
+              trainingNotes.trim().length < 20}
+              onClick={() => mutation.mutate({
+                action: "training",
+                title: trainingTitle,
+                notes: trainingNotes,
+                confirmed: trained
+              })}>Record Training Completion</Button>
+          </>
+        )}
+      </div>
+
+      <div className="space-y-3 rounded-lg border p-4">
+        <h3 className="font-semibold">4. Employee Activation</h3>
+
+        {e.status === "active" ? (
+          <p className="text-sm text-green-700">
+            Employee is active. Check workforce availability before assignment.
+          </p>
+        ) : (
+          <p className="text-sm">
+            {profileReady && verificationReady && trainingReady
+              ? "Onboarding requirements completed."
+              : "Complete employment details, verification and training first."}
+          </p>
+        )}
+
+        {allowed && draft && (
+          <>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={activationConfirmed}
+                onChange={ev => setActivationConfirmed(ev.target.checked)} />
+              Authorize employee activation for workforce deployment.
+            </label>
+
+            <Button disabled={busy || !profileReady || !verificationReady ||
+              !trainingReady || !activationConfirmed}
+              onClick={() => mutation.mutate({
+                action: "activate", confirmed: true
+              })}>Activate Employee</Button>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
