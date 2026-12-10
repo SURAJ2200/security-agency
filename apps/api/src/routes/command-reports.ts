@@ -54,7 +54,7 @@ SELECT
        FROM scoped_branches b
        LEFT JOIN scoped_employees e ON e.branch_id = b.id AND e.status = 'active'
        LEFT JOIN scoped_deployments d ON d.employee_id = e.id AND d.status = 'active'
-       GROUP BY b.id) q) AS "branchPerformance",
+       GROUP BY b.id, b.name) q) AS "branchPerformance",
     (SELECT COALESCE(json_agg(q), '[]'::json) FROM (SELECT severity, COUNT(*) as count FROM scoped_incidents GROUP BY severity) q) AS "incidentTrends"
   `).get(org, branch, today, tomorrow);
 }

@@ -9,15 +9,15 @@ export function Badge({
   variant?: "default" | "success" | "warning" | "danger";
 }) {
   const styles = {
-    default: "bg-royal/10 text-royal",
-    success: "bg-emerald-500/15 text-emerald-700",
-    warning: "bg-amber-500/15 text-amber-800",
-    danger: "bg-red-500/15 text-red-700",
+    default: "bg-[#8B252B]/10 text-[#8B252B]",
+    success: "bg-[#287A45]/15 text-[#287A45]",
+    warning: "bg-[#B69A58]/20 text-[#6E5922]",
+    danger: "bg-[#B42318]/15 text-[#B42318]",
   } as const;
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold",
+        "inline-flex items-center rounded px-2 py-0.5 text-xs font-semibold",
         styles[variant],
         className,
       )}

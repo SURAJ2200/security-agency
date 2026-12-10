@@ -4,10 +4,13 @@ import {
   resolveScreenTitle,
   type AppNavTab,
 } from "@sentricore/shared";
+import { api } from "@/lib/api";
 import { useAppMode } from "@/lib/app-mode-context";
 import { useAuth } from "@/lib/auth";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  ArrowRight,
   Bell,
   Briefcase,
   CalendarDays,
@@ -18,6 +21,9 @@ import {
   LayoutGrid,
   LifeBuoy,
   LogIn,
+  Mail,
+  MapPin,
+  Phone,
   RefreshCw,
   ShieldCheck,
   User,
@@ -192,7 +198,7 @@ export function InstallAppBanner() {
   );
 }
 
-export function MobileBottomNavigation() {
+export function MobileBottomNavigation({ onMoreClick }: { onMoreClick?: () => void }) {
   const { user } = useAuth();
   const location = useLocation();
 
@@ -209,22 +215,36 @@ export function MobileBottomNavigation() {
       className="fixed bottom-0 left-0 right-0 z-40 border-t border-[#DEDEDA] bg-white"
       style={{ paddingBottom: "var(--app-safe-bottom)" }}
     >
-      <div className="mx-auto grid max-w-xl grid-cols-5">
-        {tabs.map((tab) => (
-          <NavLink
-            key={tab.id}
-            to={tab.to}
-            end={tab.to === "/" || tab.to === "/app/employee" || tab.to.endsWith("/dashboard")}
-            className={({ isActive }) =>
-              `flex min-h-[58px] flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-medium transition-colors duration-150 ${
-                isActive ? "text-[#8B252B]" : "text-[#555555] hover:text-[#222222]"
-              }`
-            }
-          >
-            <TabIcon name={tab.icon} className="h-5 w-5" />
-            <span className="truncate max-w-full">{tab.label}</span>
-          </NavLink>
-        ))}
+      <div
+        className={`mx-auto grid max-w-xl ${tabs.length === 4 ? "grid-cols-4" : "grid-cols-5"}`}
+      >
+        {tabs.map((tab) =>
+          tab.to === "#more" ? (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={onMoreClick}
+              className="flex min-h-[58px] flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-medium text-[#555555] transition-colors duration-150 hover:text-[#222222]"
+            >
+              <TabIcon name={tab.icon} className="h-5 w-5" />
+              <span className="max-w-full truncate">{tab.label}</span>
+            </button>
+          ) : (
+            <NavLink
+              key={tab.id}
+              to={tab.to}
+              end={tab.to === "/" || tab.to === "/app/employee" || tab.to.endsWith("/dashboard")}
+              className={({ isActive }) =>
+                `flex min-h-[58px] flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-medium transition-colors duration-150 ${
+                  isActive ? "text-[#8B252B]" : "text-[#555555] hover:text-[#222222]"
+                }`
+              }
+            >
+              <TabIcon name={tab.icon} className="h-5 w-5" />
+              <span className="max-w-full truncate">{tab.label}</span>
+            </NavLink>
+          ),
+        )}
       </div>
     </nav>
   );
@@ -298,7 +318,38 @@ export function MobileAppHeader({ title }: { title?: string }) {
   );
 }
 
+const PUBLIC_MORE_LINKS = [
+  { label: "About RajForce", to: "/about" },
+  { label: "Industries Served", to: "/industries" },
+  { label: "Why Choose RajForce", to: "/why-choose-us" },
+  { label: "Technology & Operations", to: "/technology" },
+  { label: "Training & Recruitment", to: "/training-recruitment" },
+  { label: "Compliance & Certifications", to: "/compliance" },
+  { label: "Blog & Insights", to: "/blog" },
+  { label: "Frequently Asked Questions", to: "/faq" },
+  { label: "Request a Quote", to: "/request-deployment" },
+  { label: "Portal Sign In", to: "/login" },
+  { label: "Privacy Policy", to: "/privacy" },
+  { label: "Terms & Conditions", to: "/terms" },
+];
+
 export function MobileAppShell({ children, title }: { children: ReactNode; title?: string }) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const { data: brandingData } = useQuery({
+    queryKey: ["public-branding"],
+    queryFn: () =>
+      api<{
+        branding: {
+          name?: string;
+          tagline?: string;
+          phone?: string | null;
+          email?: string | null;
+          address?: string | null;
+        } | null;
+      }>("/public/settings/branding"),
+  });
+  const branding = brandingData?.branding;
+
   return (
     <div className="app-standalone-shell public-site flex flex-col">
       <MobileAppHeader title={title} />
@@ -311,7 +362,72 @@ export function MobileAppShell({ children, title }: { children: ReactNode; title
       >
         {children}
       </main>
-      <MobileBottomNavigation />
+      {moreOpen && (
+        <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/40" role="dialog" aria-modal="true" aria-label="More pages and company information">
+          <button type="button" className="flex-1" aria-label="Close menu" onClick={() => setMoreOpen(false)} />
+          <div
+            className="max-h-[82vh] overflow-y-auto rounded-t-[16px] border-t border-[#DEDEDA] bg-white px-4 pb-6 pt-4"
+            style={{ paddingBottom: "calc(24px + var(--app-safe-bottom))" }}
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-[#DEDEDA] pb-3">
+              <div>
+                <p className="text-[16px] font-semibold text-[#222222]">
+                  {branding?.name || "RajForce Security Services"}
+                </p>
+                <p className="text-[12px] text-[#555555]">
+                  {branding?.tagline || "Protection. Discipline. Trust."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMoreOpen(false)}
+                aria-label="Close More menu"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[8px] text-[#222222] hover:bg-[#F5F4F0]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 divide-y divide-[#DEDEDA] border-b border-[#DEDEDA]">
+              {PUBLIC_MORE_LINKS.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setMoreOpen(false)}
+                  className="flex min-h-[46px] items-center justify-between py-2 text-[14px] font-medium text-[#222222] hover:text-[#8B252B]"
+                >
+                  <span>{item.label}</span>
+                  <ArrowRight className="h-4 w-4 text-[#666666]" aria-hidden="true" />
+                </Link>
+              ))}
+            </div>
+
+            {(branding?.phone || branding?.email || branding?.address) && (
+              <div className="mt-4 space-y-2 rounded-[8px] bg-[#F5F4F0] p-3.5 text-[13px] text-[#555555]">
+                {branding.address && (
+                  <p className="flex items-start gap-2">
+                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                    <span>{branding.address}</span>
+                  </p>
+                )}
+                {branding.phone && (
+                  <a href={`tel:${branding.phone}`} className="flex items-center gap-2 font-medium text-[#222222]">
+                    <Phone className="h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                    <span>{branding.phone}</span>
+                  </a>
+                )}
+                {branding.email && (
+                  <a href={`mailto:${branding.email}`} className="flex items-center gap-2 font-medium text-[#222222]">
+                    <Mail className="h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                    <span>{branding.email}</span>
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      <MobileBottomNavigation onMoreClick={() => setMoreOpen(true)} />
     </div>
   );
 }

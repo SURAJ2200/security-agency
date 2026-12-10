@@ -206,9 +206,11 @@ export function AdminLayout() {
               className="h-8 w-8 shrink-0 rounded-lg bg-white object-contain p-0.5 shadow-sm"
             />
           ) : (
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-royal text-white shadow-sm">
-              <Shield className="h-4 w-4" />
-            </div>
+            <img
+              src="/branding/rajforce-symbol.svg"
+              alt={brandName}
+              className="h-8 w-auto shrink-0"
+            />
           )}
           {(!collapsed || isMobile) && (
             <div className="min-w-0 leading-tight">
@@ -326,7 +328,7 @@ export function AdminLayout() {
   );
 
   return (
-    <div className={cn("flex min-h-screen", dark ? "dark bg-slate-950 text-slate-100" : "bg-cloud text-navy")}>
+    <div className={cn("rajforce-portal flex min-h-screen", dark ? "dark bg-slate-950 text-slate-100" : "bg-[#F7F8FA] text-[#222222]")}>
       {/* Desktop Sidebar */}
       {!isMobileApp && (
         <aside
@@ -508,7 +510,7 @@ export function AdminLayout() {
           </div>
         </header>
 
-        <main className={cn("w-full flex-1 p-3 sm:p-4 md:p-6", isMobileApp && "pb-[84px]")}>
+        <main className={cn("w-full flex-1 p-4 sm:p-6 lg:p-8", isMobileApp && "pb-[84px]")}>
           {isMobileApp && (
             <>
               <AppOfflineState />
@@ -518,7 +520,7 @@ export function AdminLayout() {
           <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
         </main>
       </div>
-      {isMobileApp && <MobileBottomNavigation />}
+      {isMobileApp && <MobileBottomNavigation onMoreClick={() => setMobileOpen(true)} />}
     </div>
   );
 }

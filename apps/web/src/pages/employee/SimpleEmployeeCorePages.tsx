@@ -136,8 +136,8 @@ export function SimpleEmployeeHomePage() {
         {/* Left / Main Column */}
         <div className="space-y-4 lg:col-span-7">
           {/* Employee Identity Card Summary */}
-          <Card className="flex items-center gap-4 bg-navy p-4 text-white md:p-5">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-royal text-xl font-bold">
+          <Card className="flex items-center gap-4 border-[#E2E5E9] bg-[#1E242B] p-4 text-white md:p-5">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#8B252B] text-xl font-bold ring-2 ring-[#B69A58]/50">
               {emp.photo_url ? (
                 <img src={emp.photo_url} alt={emp.full_name} className="h-full w-full object-cover" />
               ) : (

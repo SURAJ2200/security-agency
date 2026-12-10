@@ -18,7 +18,11 @@ export function Card({ className, onClick, role, tabIndex, onKeyDown, ...props }
       tabIndex={tabIndex ?? (onClick ? 0 : undefined)}
       onClick={onClick}
       onKeyDown={handleKeyDown}
-      className={cn("rounded-2xl border border-navy/10 bg-white p-4 shadow-sm sm:p-6", onClick && "cursor-pointer", className)}
+      className={cn(
+        "rounded-lg border border-[#E2E5E9] bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-6",
+        onClick && "cursor-pointer transition-colors hover:border-[#8B252B]/40",
+        className,
+      )}
       {...props}
     />
   );

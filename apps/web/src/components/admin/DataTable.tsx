@@ -81,7 +81,7 @@ export function DataTable<T extends object>({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="relative w-full sm:max-w-xs">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slategray" />
+          <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[#6B7280]" />
           <Input
             value={globalFilter}
             onChange={(e) => setGlobalFilter(e.target.value)}
@@ -96,7 +96,7 @@ export function DataTable<T extends object>({
               <Columns3 className="h-4 w-4" /> Columns
             </Button>
             {showCols && (
-              <div className="absolute left-0 z-30 mt-1 w-48 max-w-[calc(100vw-2rem)] rounded-lg border border-navy/15 bg-white p-2 shadow-lg sm:left-auto sm:right-0">
+              <div className="absolute left-0 z-30 mt-1 w-48 max-w-[calc(100vw-2rem)] rounded-lg border border-[#E2E5E9] bg-white p-2 shadow-lg sm:left-auto sm:right-0">
                 {table
                   .getAllLeafColumns()
                   .filter((col) => col.getCanHide())

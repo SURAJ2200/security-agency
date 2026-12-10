@@ -49,6 +49,9 @@ describe("Phase 3 PWA display-mode & role navigation helpers", () => {
     expect(resolveScreenTitle("/request-deployment")).toBe("Request a Quote");
     expect(resolveScreenTitle("/login/employee")).toBe("Sign In");
     expect(resolveScreenTitle("/contact")).toBe("Support");
+    expect(resolveScreenTitle("/blog/security-audit")).toBe("Blog & Insights");
+    expect(resolveScreenTitle("/compliance")).toBe("Compliance");
+    expect(resolveScreenTitle("/privacy")).toBe("Privacy Policy");
   });
 
   it("exposes RajForce Security Services brand constants", () => {
@@ -57,30 +60,26 @@ describe("Phase 3 PWA display-mode & role navigation helpers", () => {
     expect(BRAND.tagline).toBe("Protection. Discipline. Trust.");
   });
 
-  it("provides 5-item bottom navigation for public and authenticated roles", () => {
+  it("provides role-specific bottom navigation for public (5) and authenticated roles (4)", () => {
     const publicNav = getRoleBottomNav(null);
-    expect(publicNav.map((t) => t.to)).toEqual([
-      "/",
-      "/services",
-      "/careers",
-      "/contact",
-      "/login",
+    expect(publicNav.map((t) => t.label)).toEqual([
+      "Home",
+      "Services",
+      "Careers",
+      "Contact",
+      "More",
     ]);
 
     const empNav = getRoleBottomNav("security_guard");
-    expect(empNav).toHaveLength(5);
-    expect(empNav[0].to).toBe("/app/employee");
+    expect(empNav.map((t) => t.label)).toEqual(["Home", "Duty", "Attendance", "Profile"]);
 
     const clientNav = getRoleBottomNav("client_org_admin");
-    expect(clientNav).toHaveLength(5);
-    expect(clientNav[0].to).toBe("/app/client/dashboard");
+    expect(clientNav.map((t) => t.label)).toEqual(["Home", "Services", "Reports", "More"]);
 
     const supNav = getRoleBottomNav("field_supervisor");
-    expect(supNav).toHaveLength(5);
-    expect(supNav[0].to).toBe("/app/supervisor/dashboard");
+    expect(supNav.map((t) => t.label)).toEqual(["Home", "Team", "Sites", "More"]);
 
     const adminNav = getRoleBottomNav("super_admin");
-    expect(adminNav).toHaveLength(5);
-    expect(adminNav[0].to).toBe("/app/admin/dashboard");
+    expect(adminNav.map((t) => t.label)).toEqual(["Home", "Workforce", "Operations", "More"]);
   });
 });

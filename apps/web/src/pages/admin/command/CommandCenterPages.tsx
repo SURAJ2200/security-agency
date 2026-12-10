@@ -81,8 +81,8 @@ export function CommandOverviewPage() {
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="employees" name="Employees" fill="#2563EB" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="deployments" name="Deployments" fill="#D4AF37" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="employees" name="Employees" fill="#8B252B" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="deployments" name="Deployments" fill="#B69A58" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -97,7 +97,7 @@ export function CommandOverviewPage() {
                 <XAxis dataKey="severity" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="count" name="Incidents" fill="#081426" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="count" name="Incidents" fill="#1E242B" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

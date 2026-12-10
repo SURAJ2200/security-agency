@@ -257,9 +257,7 @@ export function SupervisorLayout() {
           className="flex min-w-0 items-center gap-2.5"
           onClick={() => setDrawerOpen(false)}
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-royal text-white shadow-sm">
-            <Shield className="h-4 w-4 text-gold" />
-          </div>
+          <img src="/branding/rajforce-symbol.svg" alt="RajForce" className="h-8 w-auto shrink-0" />
           {(!collapsed || isDrawer) && (
             <div className="min-w-0 leading-tight">
               <span className="block truncate font-display text-sm font-bold text-white">RajForce</span>
@@ -372,7 +370,7 @@ export function SupervisorLayout() {
         refetchSession: () => void refetchSession(),
       }}
     >
-      <div className={cn("min-h-screen w-full", dark ? "dark bg-slate-950 text-slate-100" : "bg-cloud text-navy")}>
+      <div className={cn("rajforce-portal min-h-screen w-full", dark ? "dark bg-slate-950 text-slate-100" : "bg-[#F7F8FA] text-[#222222]")}>
         <div className="flex min-h-screen w-full">
           {/* Desktop Full-Height Sidebar (1024px+) */}
           {!isMobileApp && (

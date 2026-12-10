@@ -5,7 +5,7 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
   return (
     <input
       className={cn(
-        "flex h-11 w-full rounded-md border border-navy/15 bg-white px-3 text-sm outline-none ring-royal/40 placeholder:text-slategray focus:ring-2",
+        "flex h-11 w-full rounded-md border border-[#E2E5E9] bg-white px-3 text-sm text-[#222222] outline-none placeholder:text-[#6B7280] focus:border-[#8B252B] focus:ring-2 focus:ring-[#8B252B]/20",
         className,
       )}
       {...props}

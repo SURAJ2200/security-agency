@@ -222,18 +222,18 @@ export function ClientDashboardPage() {
         }
       />
 
-      <Card className="border-royal/25 bg-gradient-to-r from-navy to-slate-900 text-white">
+      <Card className="border-[#E2E5E9] bg-[#F5F4F0] text-[#222222]">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-gold">
-              {isProspect ? "Welcome to SentriCore" : "Expand Security Coverage"}
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#8B252B]">
+              {isProspect ? "Welcome to RajForce" : "Expand Security Coverage"}
             </p>
-            <h2 className="font-display text-lg font-bold">
+            <h2 className="font-display text-lg font-semibold text-[#222222]">
               {isProspect
                 ? "Ready to deploy trained security personnel at your site?"
                 : "Need security personnel for a new site or additional deployment?"}
             </h2>
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-[#555555]">
               Submit your security requirement. Our sales &amp; operations team will review, schedule a site survey, and share a formal quotation.
             </p>
           </div>
@@ -243,7 +243,7 @@ export function ClientDashboardPage() {
               setSubmittedRef(null);
               setShowRequestForm((v) => !v);
             }}
-            className="shrink-0 bg-gold text-navy hover:bg-gold/90"
+            className="shrink-0"
           >
             + Request Security Services
           </Button>
@@ -561,7 +561,7 @@ export function ClientDashboardPage() {
                   <XAxis dataKey="day" tick={{ fontSize: 11 }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                   <Tooltip />
-                  <Bar dataKey="present" fill="#1d4ed8" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="present" fill="#8B252B" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             ) : (

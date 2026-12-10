@@ -87,8 +87,8 @@ export function getRoleBottomNav(role?: Role | null): AppNavTab[] {
       { id: "home", label: "Home", to: "/", icon: "home" },
       { id: "services", label: "Services", to: "/services", icon: "services", matchPrefix: "/services" },
       { id: "careers", label: "Careers", to: "/careers", icon: "careers", matchPrefix: "/careers" },
-      { id: "support", label: "Support", to: "/contact", icon: "support", matchPrefix: "/contact" },
-      { id: "login", label: "Login", to: "/login", icon: "login", matchPrefix: "/login" },
+      { id: "contact", label: "Contact", to: "/contact", icon: "support", matchPrefix: "/contact" },
+      { id: "more", label: "More", to: "#more", icon: "more" },
     ];
   }
 
@@ -96,9 +96,8 @@ export function getRoleBottomNav(role?: Role | null): AppNavTab[] {
   if (portal === "employee") {
     return [
       { id: "home", label: "Home", to: "/app/employee", icon: "home" },
-      { id: "attendance", label: "Attendance", to: "/app/employee/attendance", icon: "attendance", matchPrefix: "/app/employee/attendance" },
       { id: "duty", label: "Duty", to: "/app/employee/duty", icon: "duty", matchPrefix: "/app/employee/duty" },
-      { id: "notifications", label: "Alerts", to: "/app/employee/messages", icon: "notifications", matchPrefix: "/app/employee/messages" },
+      { id: "attendance", label: "Attendance", to: "/app/employee/attendance", icon: "attendance", matchPrefix: "/app/employee/attendance" },
       { id: "profile", label: "Profile", to: "/app/employee/profile", icon: "profile", matchPrefix: "/app/employee/profile" },
     ];
   }
@@ -106,10 +105,9 @@ export function getRoleBottomNav(role?: Role | null): AppNavTab[] {
   if (portal === "client") {
     return [
       { id: "home", label: "Home", to: "/app/client/dashboard", icon: "home" },
-      { id: "services", label: "Requests", to: "/app/client/deployment-requests", icon: "services", matchPrefix: "/app/client/deployment-requests" },
+      { id: "services", label: "Services", to: "/app/client/deployment-requests", icon: "services", matchPrefix: "/app/client/deployment-requests" },
       { id: "reports", label: "Reports", to: "/app/client/reports", icon: "reports", matchPrefix: "/app/client/reports" },
-      { id: "support", label: "Support", to: "/app/client/support", icon: "support", matchPrefix: "/app/client/support" },
-      { id: "profile", label: "Alerts", to: "/app/client/notifications", icon: "notifications", matchPrefix: "/app/client/notifications" },
+      { id: "more", label: "More", to: "#more", icon: "more" },
     ];
   }
 
@@ -117,18 +115,16 @@ export function getRoleBottomNav(role?: Role | null): AppNavTab[] {
     return [
       { id: "home", label: "Home", to: "/app/supervisor/dashboard", icon: "home" },
       { id: "team", label: "Team", to: "/app/supervisor/workforce", icon: "workforce", matchPrefix: "/app/supervisor/workforce" },
-      { id: "ops", label: "Operations", to: "/app/supervisor/operations", icon: "operations", matchPrefix: "/app/supervisor/operations" },
-      { id: "notifications", label: "Alerts", to: "/app/supervisor/notifications", icon: "notifications", matchPrefix: "/app/supervisor/notifications" },
-      { id: "profile", label: "Sites", to: "/app/supervisor/sites", icon: "services", matchPrefix: "/app/supervisor/sites" },
+      { id: "sites", label: "Sites", to: "/app/supervisor/sites", icon: "services", matchPrefix: "/app/supervisor/sites" },
+      { id: "more", label: "More", to: "#more", icon: "more" },
     ];
   }
 
   return [
-    { id: "overview", label: "Overview", to: "/app/admin/dashboard", icon: "home" },
-    { id: "people", label: "People", to: "/app/admin/employees", icon: "workforce", matchPrefix: "/app/admin/employees" },
+    { id: "home", label: "Home", to: "/app/admin/dashboard", icon: "home" },
+    { id: "workforce", label: "Workforce", to: "/app/admin/employees", icon: "workforce", matchPrefix: "/app/admin/employees" },
     { id: "operations", label: "Operations", to: "/app/admin/operations", icon: "operations", matchPrefix: "/app/admin/operations" },
-    { id: "notifications", label: "Alerts", to: "/app/admin/communications", icon: "notifications", matchPrefix: "/app/admin/communications" },
-    { id: "more", label: "CMS", to: "/app/admin/cms", icon: "more", matchPrefix: "/app/admin/cms" },
+    { id: "more", label: "More", to: "#more", icon: "more" },
   ];
 }
 
@@ -142,6 +138,13 @@ export function resolveScreenTitle(pathname: string): string {
   if (pathname.startsWith("/login")) return "Sign In";
   if (pathname.startsWith("/signup")) return "Create Account";
   if (pathname.startsWith("/about")) return "About Us";
+  if (pathname.startsWith("/why-choose-us")) return "Why Choose RajForce";
+  if (pathname.startsWith("/technology")) return "Technology";
+  if (pathname.startsWith("/training-recruitment")) return "Training & Recruitment";
+  if (pathname.startsWith("/compliance")) return "Compliance";
+  if (pathname.startsWith("/blog")) return "Blog & Insights";
   if (pathname.startsWith("/faq")) return "FAQ";
+  if (pathname.startsWith("/privacy")) return "Privacy Policy";
+  if (pathname.startsWith("/terms")) return "Terms & Conditions";
   return "RajForce";
 }

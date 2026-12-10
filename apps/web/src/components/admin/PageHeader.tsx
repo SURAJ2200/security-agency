@@ -19,7 +19,7 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 border-b border-navy/10 pb-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mb-6 flex flex-col gap-3 border-b border-[#E2E5E9] pb-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
         {breadcrumbs && breadcrumbs.length > 0 && (
           <nav aria-label="Breadcrumb" className="mb-1 flex flex-wrap items-center gap-1 text-xs text-slategray">
@@ -40,8 +40,8 @@ export function PageHeader({
             ))}
           </nav>
         )}
-        <h1 className="font-display text-2xl font-bold tracking-tight">{title}</h1>
-        {description && <p className="mt-1 text-sm text-slategray">{description}</p>}
+        <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#222222] sm:text-[26px]">{title}</h1>
+        {description && <p className="mt-1 text-sm text-[#555555]">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

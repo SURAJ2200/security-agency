@@ -211,3 +211,113 @@
   line-height: 1.3;
   color: var(--color-heading);
 }
+
+/* Phase 4 — Unified RajForce Internal Portal Design System */
+.rajforce-portal {
+  --color-navy: #1E242B;
+  --color-royal: #8B252B;
+  --color-gold: #B69A58;
+  --color-cloud: #F7F8FA;
+  --color-slategray: #6B7280;
+  --font-display: "Public Sans", Arial, sans-serif;
+  --font-sans: "Public Sans", Arial, sans-serif;
+
+  --rf-primary: #8B252B;
+  --rf-primary-hover: #722026;
+  --rf-gold: #B69A58;
+  --rf-bg: #F7F8FA;
+  --rf-surface: #FFFFFF;
+  --rf-bg-alt: #F5F4F0;
+  --rf-heading: #222222;
+  --rf-body: #555555;
+  --rf-muted: #6B7280;
+  --rf-border: #E2E5E9;
+
+  background-color: var(--rf-bg);
+  color: var(--rf-body);
+  font-family: "Public Sans", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.rajforce-portal h1 {
+  font-family: "Public Sans", Arial, sans-serif;
+  color: var(--rf-heading);
+  letter-spacing: -0.015em;
+}
+
+.rajforce-portal h2,
+.rajforce-portal h3,
+.rajforce-portal h4 {
+  font-family: "Public Sans", Arial, sans-serif;
+  color: var(--rf-heading);
+  letter-spacing: -0.01em;
+}
+
+.rajforce-portal table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.rajforce-portal thead th {
+  background-color: #F5F4F0;
+  color: #555555;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid #E2E5E9;
+  padding: 12px 14px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.rajforce-portal tbody td {
+  border-bottom: 1px solid #E2E5E9;
+  padding: 12px 14px;
+  vertical-align: middle;
+  min-height: 48px;
+}
+
+.rajforce-portal tbody tr:hover {
+  background-color: #F7F8FA;
+}
+
+.rajforce-portal select {
+  min-height: 44px;
+  border-radius: 6px;
+  border-color: #E2E5E9;
+  font-size: 14px;
+}
+
+.rajforce-portal.dark {
+  --rf-bg: #0f172a;
+  --rf-surface: #1e293b;
+  --rf-heading: #f8fafc;
+  --rf-body: #cbd5e1;
+  --rf-border: #334155;
+  background-color: #0f172a;
+  color: #e2e8f0;
+}
+
+.rajforce-portal.dark h1,
+.rajforce-portal.dark h2,
+.rajforce-portal.dark h3,
+.rajforce-portal.dark h4 {
+  color: #f8fafc;
+}
+
+.rajforce-portal.dark thead th {
+  background-color: #1e293b;
+  color: #cbd5e1;
+  border-bottom-color: #334155;
+}
+
+.rajforce-portal.dark tbody td {
+  border-bottom-color: #334155;
+}
+
+.rajforce-portal.dark tbody tr:hover {
+  background-color: rgba(255, 255, 255, 0.04);
+}

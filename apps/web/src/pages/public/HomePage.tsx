@@ -8,7 +8,6 @@ import { api } from "@/lib/api";
 import { getRoleHomePath } from "@sentricore/shared";
 import { useAppMode } from "@/lib/app-mode-context";
 import { useAuth } from "@/lib/auth";
-import { MobilePublicHome } from "@/components/pwa/MobilePublicHome";
 
 const FEATURED_SERVICES = [
   {
@@ -161,11 +160,8 @@ export function HomePage() {
   const seoItem = (sections.seo || []).find((i) => i.slug === "default-seo");
   useDocumentSeo(seoItem?.title, seoItem?.summary || undefined);
 
-  if (isMobileApp) {
-    if (user?.role) {
-      return <Navigate to={getRoleHomePath(user.role)} replace />;
-    }
-    return <MobilePublicHome />;
+  if (isMobileApp && user?.role) {
+    return <Navigate to={getRoleHomePath(user.role)} replace />;
   }
 
   const dynamicServices = (sections.service || [])

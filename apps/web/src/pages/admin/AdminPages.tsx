@@ -55,7 +55,7 @@ export function AdminDashboard() {
                   <XAxis dataKey="day" hide />
                   <YAxis allowDecimals={false} />
                   <Tooltip />
-                  <Line type="monotone" dataKey="checkins" stroke="#2563EB" strokeWidth={2} />
+                  <Line type="monotone" dataKey="checkins" stroke="#8B252B" strokeWidth={2} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -69,7 +69,7 @@ export function AdminDashboard() {
                   <XAxis dataKey="month" />
                   <YAxis />
                   <Tooltip />
-                  <Bar dataKey="total" fill="#D4AF37" />
+                  <Bar dataKey="total" fill="#B69A58" />
                 </BarChart>
               </ResponsiveContainer>
             </div>

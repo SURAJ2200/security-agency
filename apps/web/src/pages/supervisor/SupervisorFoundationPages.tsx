@@ -195,7 +195,7 @@ export function SupervisorDashboardPage() {
       )}
 
       {/* Database-Driven Operational KPI Grid */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
         {kpis.map((k) => (
           <Link key={k.label} to={k.to}>
             <Card className="h-full p-3 transition-colors hover:border-royal">
@@ -223,7 +223,7 @@ export function SupervisorDashboardPage() {
                 <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                 <Tooltip />
                 <Bar dataKey="Assigned" fill="#64748B" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="OnDuty" fill="#2563EB" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="OnDuty" fill="#8B252B" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
