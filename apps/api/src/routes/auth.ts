@@ -511,15 +511,24 @@ authRoutes.post("/login", async (c) => {
     return c.json({ error: "Email verification is required before signing in." }, 403);
   }
 
-  await db.prepare(
-    `UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = ? WHERE id = ?`,
-  ).run(nowIso(), user.id);
-
   const token = randomBytes(32).toString("hex");
   const expires = new Date(Date.now() + 1000 * 60 * 60 * 12).toISOString();
-  await db.prepare(
-    `INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`,
-  ).run(id("ses_"), user.id, hashToken(token), expires);
+
+  await db.prepare(`
+    WITH updated_user AS (
+      UPDATE users
+      SET failed_login_attempts = 0,
+          locked_until = NULL,
+          last_login_at = ?
+      WHERE id = ?
+      RETURNING id
+    )
+    INSERT INTO sessions (id, user_id, token_hash, expires_at)
+    SELECT ?, id, ?, ? FROM updated_user
+  `).run(
+    nowIso(), user.id,
+    id("ses_"), hashToken(token), expires
+  );
 
   await auditExtended({
     actorUserId: user.id,

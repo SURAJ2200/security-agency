@@ -222,9 +222,9 @@ export function SiteAssignmentsPage() {
   const [open, setOpen] = useState(false);
 
   const { data, isLoading, error } = useQuery({ queryKey: ["deployment-assignments"], queryFn: () => api<{ assignments: any[] }>("/deployments/assignments") });
-  const { data: ctrData } = useQuery({ queryKey: ["admin-contracts"], queryFn: () => api<{ contracts: any[] }>("/clients/admin/contracts") });
-  const { data: siteData } = useQuery({ queryKey: ["admin-client-sites"], queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites") });
-  const { data: empData } = useQuery({ queryKey: ["admin-employees", "active"], queryFn: () => api<{ employees: any[] }>("/employees/admin?status=active") });
+  const { data: ctrData } = useQuery({ enabled: open, queryKey: ["admin-contracts"], queryFn: () => api<{ contracts: any[] }>("/clients/admin/contracts") });
+  const { data: siteData } = useQuery({ enabled: open, queryKey: ["admin-client-sites"], queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites") });
+  const { data: empData } = useQuery({ enabled: open, queryKey: ["admin-employees", "active"], queryFn: () => api<{ employees: any[] }>("/employees/admin?status=active") });
 
   const assignMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => api("/deployments/assignments", { method: "POST", json: body }),

@@ -38,7 +38,7 @@ export function InvoicesPage() {
   const [open, setOpen] = useState(false);
 
   const { data, isLoading, error } = useQuery({ queryKey: ["finance-invoices"], queryFn: () => api<{ invoices: any[] }>("/finance/admin/invoices") });
-  const { data: clientsData } = useQuery({ queryKey: ["admin-clients"], queryFn: () => api<{ clients: any[] }>("/clients/admin") });
+  const { data: clientsData } = useQuery({ enabled: open, queryKey: ["admin-clients"], queryFn: () => api<{ clients: any[] }>("/clients/admin") });
 
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => api("/finance/invoices", { method: "POST", json: body }),
@@ -110,7 +110,7 @@ export function PaymentsPage() {
   const [open, setOpen] = useState(false);
 
   const { data, isLoading, error } = useQuery({ queryKey: ["finance-payments"], queryFn: () => api<{ payments: any[] }>("/finance/admin/payments") });
-  const { data: invData } = useQuery({ queryKey: ["finance-invoices"], queryFn: () => api<{ invoices: any[] }>("/finance/admin/invoices") });
+  const { data: invData } = useQuery({ enabled: open, queryKey: ["finance-invoices"], queryFn: () => api<{ invoices: any[] }>("/finance/admin/invoices") });
 
   const allocateMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => api("/finance/admin/payments/allocate", { method: "POST", json: body }),
@@ -205,7 +205,7 @@ export function CreditNotesPage() {
   const [open, setOpen] = useState(false);
 
   const { data, isLoading, error } = useQuery({ queryKey: ["finance-credit-notes"], queryFn: () => api<{ creditNotes: any[] }>("/finance/admin/credit-notes") });
-  const { data: invData } = useQuery({ queryKey: ["finance-invoices"], queryFn: () => api<{ invoices: any[] }>("/finance/admin/invoices") });
+  const { data: invData } = useQuery({ enabled: open, queryKey: ["finance-invoices"], queryFn: () => api<{ invoices: any[] }>("/finance/admin/invoices") });
 
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => api("/finance/admin/credit-notes", { method: "POST", json: body }),

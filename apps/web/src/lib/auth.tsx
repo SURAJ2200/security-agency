@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   hasModulePermission,
   PORTAL_BY_ROLE,
@@ -53,11 +54,14 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
     if (!getToken()) {
+      void queryClient.cancelQueries();
+      queryClient.clear();
       setUser(null);
       setLoading(false);
       return;
@@ -68,10 +72,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       setToken(null);
       setUser(null);
+      void queryClient.cancelQueries();
+      queryClient.clear();
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [queryClient]);
 
   useEffect(() => {
     void refresh();
@@ -82,16 +88,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       method: "POST",
       json: { email, password },
     });
+    await queryClient.cancelQueries();
+    queryClient.clear();
     setToken(data.token);
     setUser(data.user);
     return data.user;
-  }, []);
+  }, [queryClient]);
 
   const setSession = useCallback((token: string, nextUser: AuthUser) => {
+    void queryClient.cancelQueries();
+    queryClient.clear();
     setToken(token);
     setUser(nextUser);
     return nextUser;
-  }, []);
+  }, [queryClient]);
 
   const logout = useCallback(async () => {
     try {
@@ -99,8 +109,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setToken(null);
       setUser(null);
+      await queryClient.cancelQueries();
+      queryClient.clear();
     }
-  }, []);
+  }, [queryClient]);
 
   const portalPath = useMemo(() => {
     if (!user) return "/login/client";

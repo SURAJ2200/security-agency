@@ -44,6 +44,26 @@ const adminLeadSchema = z.object({
 leadRoutes.post("/", async (c) => {
   const parsed = contactLeadSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+
+  const configuredOrg = process.env.SENTRICORE_PUBLIC_ORGANIZATION_ID;
+
+  const publicOrgs = configuredOrg
+    ? await db.prepare(
+        "SELECT id FROM organizations WHERE id = ?"
+      ).all(configuredOrg)
+    : await db.prepare(
+        "SELECT id FROM organizations LIMIT 2"
+      ).all();
+
+  if (publicOrgs.length !== 1) {
+    return c.json({
+      error: "Public inquiry routing is not configured"
+    }, 503);
+  }
+
+  const publicNotificationOrg =
+    (publicOrgs[0] as {id: string}).id;
+
   const leadId = id("lead_");
   const leadCode = `LD-${id("").slice(0, 6).toUpperCase()}`;
   await db.prepare(
@@ -66,7 +86,7 @@ leadRoutes.post("/", async (c) => {
     body: `${parsed.data.name} submitted a ${parsed.data.source} inquiry.`,
     category: "lead",
     meta: { leadId },
-  });
+  }, publicNotificationOrg);
   return c.json({ id: leadId, leadCode, status: "new" }, 201);
 });
 

@@ -834,6 +834,15 @@ CREATE TABLE IF NOT EXISTS attendance_corrections (
   created_at TEXT NOT NULL DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 );
 
+
+-- Compatibility with the original attendance corrections table.
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS shift_date TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS original_status TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS proposed_status TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS reviewer_id TEXT REFERENCES users(id);
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS reviewed_at TEXT;
+ALTER TABLE attendance_corrections ADD COLUMN IF NOT EXISTS created_at TEXT DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'));
+
 CREATE TABLE IF NOT EXISTS overtime_requests (
   id TEXT PRIMARY KEY,
   employee_id TEXT NOT NULL REFERENCES employees(id),
@@ -1815,3 +1824,47 @@ CREATE INDEX IF NOT EXISTS idx_deployment_requests_lead_id ON deployment_request
 -- Attendance submission concurrency is controlled by API transactions.
 CREATE INDEX IF NOT EXISTS idx_attendance_employee_site_type_day
 ON attendance (employee_id, site_id, type, substr(recorded_at, 1, 10));
+
+
+-- Link each new checkout to its originating check-in.
+ALTER TABLE attendance
+  ADD COLUMN IF NOT EXISTS check_in_id TEXT REFERENCES attendance(id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_checkout_checkin
+  ON attendance(check_in_id)
+  WHERE type = 'check_out' AND check_in_id IS NOT NULL;
+
+
+-- SentriCore performance indexes
+CREATE INDEX IF NOT EXISTS idx_perf_employees_org_created
+  ON employees (organization_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_perf_employees_org_branch
+  ON employees (organization_id, branch_id);
+
+CREATE INDEX IF NOT EXISTS idx_perf_deployments_employee_status
+  ON deployments (employee_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_perf_deployments_contract
+  ON deployments (contract_id);
+
+CREATE INDEX IF NOT EXISTS idx_perf_deployments_supervisor_site
+  ON deployments (supervisor_id, site_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_perf_attendance_employee_site_time
+  ON attendance (employee_id, site_id, recorded_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_perf_attendance_site_time
+  ON attendance (site_id, recorded_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_perf_clients_org
+  ON clients (organization_id);
+
+CREATE INDEX IF NOT EXISTS idx_perf_client_sites_client_branch
+  ON client_sites (client_id, branch_id);
+
+CREATE INDEX IF NOT EXISTS idx_perf_contracts_client_status
+  ON contracts (client_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_perf_sessions_user
+  ON sessions (user_id);

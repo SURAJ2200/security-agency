@@ -46,7 +46,7 @@ replacementRoutes.post(
       body: body.reason || "Missed shift coverage needed",
       category: "replacement",
       meta: { replacementId },
-    });
+    }, c.get("user").organization_id);
     return c.json({ id: replacementId }, 201);
   },
 );

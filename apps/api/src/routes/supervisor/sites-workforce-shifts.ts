@@ -248,7 +248,7 @@ supervisorWorkforceShiftRoutes.post(
       body: `${site?.name || siteId}: ${parsed.data.issueType.replace(/_/g, " ")} — ${parsed.data.description}`,
       category: "operations",
       meta: { issueId, siteId, issueType: parsed.data.issueType },
-    });
+    }, c.get("supervisorCtx").user.organization_id);
 
     await auditExtended({
       actorUserId: ctx.user.id,
@@ -474,13 +474,13 @@ supervisorWorkforceShiftRoutes.post(
         body: `${parsed.data.category}: ${parsed.data.description}`,
         category: "operations",
         meta: { observationId: obsId, employeeId: empId, siteId: parsed.data.siteId },
-      });
+      }, c.get("supervisorCtx").user.organization_id);
       await notifyRole("hr_manager", {
         title: "Workforce conduct observation for review",
         body: `${parsed.data.category}: ${parsed.data.description}`,
         category: "hr",
         meta: { observationId: obsId, employeeId: empId },
-      });
+      }, c.get("supervisorCtx").user.organization_id);
     }
 
     await auditExtended({
@@ -655,7 +655,7 @@ supervisorWorkforceShiftRoutes.post(
       body: `${parsed.data.changeType.replace(/_/g, " ")} requested for ${parsed.data.effectiveDate}: ${parsed.data.reason}`,
       category: "roster",
       meta: { shiftChangeRequestId: reqId, siteId: parsed.data.siteId },
-    });
+    }, c.get("supervisorCtx").user.organization_id);
 
     await auditExtended({
       actorUserId: ctx.user.id,

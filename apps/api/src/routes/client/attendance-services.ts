@@ -379,7 +379,7 @@ clientAttendanceServiceRoutes.post("/service-requests", async (c) => {
     body: `${requestCode} from ${d.companyName} (${d.city}) — Lead ${leadCode} created`,
     category: "lead",
     meta: { serviceRequestId: srId, requestCode, leadId, leadCode },
-  });
+  }, c.get("user").organization_id);
 
   return c.json(
     {

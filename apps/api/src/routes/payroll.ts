@@ -15,76 +15,102 @@ payrollRoutes.post(
   async (c) => {
     const body = await c.req.json();
     const period = body.periodMonth || new Date().toISOString().slice(0, 7);
-    const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
+    const user = c.get("user");
+
+    if (!user.organization_id) {
+      return c.json({ error: "Organization required" }, 403);
+    }
+
+    if (typeof period !== "string" ||
+        !/^\\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+      return c.json({ error: "Invalid payroll period" }, 400);
+    }
+
     const runId = id("pay_");
-
-    const employees = await db
-      .prepare(`SELECT * FROM employees WHERE status = 'active'`)
-      .all() as Array<{ id: string }>;
-
-    let total = 0;
     const baseSalary = 18000;
-    const insertPayslip = db.prepare(
-      `INSERT INTO payslips (id, payroll_run_id, employee_id, gross, deductions, net, epf, esi, details, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
+    let total = 0;
 
-    const tx = db.transaction(async () => {
-      await db.prepare(
-        `INSERT INTO payroll_runs (id, organization_id, period_month, status, total_amount, created_at)
-         VALUES (?, ?, ?, 'draft', 0, ?)`,
-      ).run(runId, org.id, period, nowIso());
+    await db.transaction(async () => {
+      const employees = await db.prepare(`
+        SELECT e.id,
+          COUNT(DISTINCT CASE
+            WHEN a.type = 'check_in'
+              AND a.validation_status = 'validated'
+            THEN substr(a.recorded_at, 1, 10)
+          END) AS attendance_days,
+          COALESCE(SUM(a.overtime_minutes), 0) AS overtime_minutes
+        FROM employees e
+        LEFT JOIN attendance a
+          ON a.employee_id = e.id
+          AND substr(a.recorded_at, 1, 7) = ?
+        WHERE e.status = 'active'
+          AND e.organization_id = ?
+        GROUP BY e.id
+      `).all(period, user.organization_id) as Array<{
+        id: string;
+        attendance_days: number;
+        overtime_minutes: number;
+      }>;
+
+      await db.prepare(`
+        INSERT INTO payroll_runs
+          (id, organization_id, period_month, status, total_amount, created_at)
+        VALUES (?, ?, ?, 'draft', 0, ?)
+      `).run(runId, user.organization_id, period, nowIso());
+
+      const rows: any[][] = [];
 
       for (const emp of employees) {
-        const attendanceDays = (await db
-          .prepare(
-            `SELECT COUNT(DISTINCT substr(recorded_at, 1, 10)) as c FROM attendance
-             WHERE employee_id = ? AND type = 'check_in' AND validation_status = 'validated'
-               AND substr(recorded_at, 1, 7) = ?`,
-          )
-          .get(emp.id, period)) as { c: number };
-        const overtime = await db
-          .prepare(
-            `SELECT COALESCE(SUM(overtime_minutes),0) as m FROM attendance
-             WHERE employee_id = ? AND substr(recorded_at, 1, 7) = ?`,
-          )
-          .get(emp.id, period) as { m: number };
-
-        const presentFactor = Math.min(1, (attendanceDays.c || 0) / 26);
-        const gross = Math.round(baseSalary * Math.max(presentFactor, 0.5) + overtime.m * 2);
+        const days = Number(emp.attendance_days || 0);
+        const overtime = Number(emp.overtime_minutes || 0);
+        const presentFactor = Math.min(1, days / 26);
+        const gross = Math.round(
+          baseSalary * Math.max(presentFactor, 0.5) + overtime * 2
+        );
         const epf = Math.round(gross * 0.12);
         const esi = Math.round(gross * 0.0075);
         const deductions = epf + esi;
         const net = gross - deductions;
+
         total += net;
-        await insertPayslip.run(
-          id("ps_"),
-          runId,
-          emp.id,
-          gross,
-          deductions,
-          net,
-          epf,
-          esi,
+
+        rows.push([
+          id("ps_"), runId, emp.id, gross,
+          deductions, net, epf, esi,
           JSON.stringify({
             baseSalary,
-            attendanceDays: attendanceDays.c,
-            overtimeMinutes: overtime.m,
+            attendanceDays: days,
+            overtimeMinutes: overtime
           }),
-          nowIso(),
-        );
+          nowIso()
+        ]);
       }
 
-      await db.prepare(`UPDATE payroll_runs SET total_amount = ? WHERE id = ?`).run(total, runId);
-    });
-    await tx();
+      for (let i = 0; i < rows.length; i += 1000) {
+        const batch = rows.slice(i, i + 1000);
+        const placeholders = batch
+          .map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .join(", ");
+
+        await db.prepare(`
+          INSERT INTO payslips
+            (id, payroll_run_id, employee_id, gross,
+             deductions, net, epf, esi, details, created_at)
+          VALUES ${placeholders}
+        `).run(...batch.flat());
+      }
+
+      await db.prepare(`
+        UPDATE payroll_runs SET total_amount = ? WHERE id = ?
+      `).run(total, runId);
+    })();
 
     await notifyRole("finance_manager", {
       title: "Payroll draft ready",
       body: `Payroll ${period} awaiting finance review`,
       category: "payroll",
       meta: { runId },
-    });
+    }, c.get("user").organization_id);
     await audit(c.get("user").id, "create_draft", "payroll_run", runId);
     return c.json({ runId, period, total, status: "draft" }, 201);
   },

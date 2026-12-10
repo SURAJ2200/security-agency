@@ -10,55 +10,56 @@ reportsAdminRoutes.use("*", requireAuth, requireAdmin);
 
 commandRoutes.get("/overview", requirePermission("command_center", "view"), async (c) => {
   const today = new Date().toISOString().slice(0, 10);
-  const totalEmployees = (await db.prepare(`SELECT COUNT(*) as c FROM employees`).get() as { c: number }).c;
-  const activeEmployees = (await db.prepare(`SELECT COUNT(*) as c FROM employees WHERE status = 'active'`).get() as { c: number }).c;
-  const deployedWorkforce = (await db.prepare(`SELECT COUNT(DISTINCT employee_id) as c FROM deployments WHERE status = 'active'`).get() as { c: number }).c;
-  const activeClients = (await db.prepare(`SELECT COUNT(*) as c FROM clients WHERE status = 'active'`).get() as { c: number }).c;
-  const activeContracts = (await db.prepare(`SELECT COUNT(*) as c FROM contracts WHERE status IN ('approved','active')`).get() as { c: number }).c;
-  const activeSites = (await db.prepare(`SELECT COUNT(*) as c FROM client_sites`).get() as { c: number }).c;
-  const guardsOnDuty = (
-    await db.prepare(`SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE substr(recorded_at, 1, 10) = ? AND type = 'check_in'`).get(today) as { c: number }
-  ).c;
-  const uncoveredShifts = (
-    await db.prepare(`SELECT COUNT(*) as c FROM shifts WHERE uncovered = 1`).get() as { c: number }
-  ).c;
-  const pendingLeave = (
-    await db.prepare(`SELECT COUNT(*) as c FROM leave_requests WHERE status = 'pending'`).get() as { c: number }
-  ).c;
-  const pendingReplacements = (
-    await db.prepare(`SELECT COUNT(*) as c FROM replacement_requests WHERE status = 'open'`).get() as { c: number }
-  ).c;
-  const openIncidents = (
-    await db.prepare(`SELECT COUNT(*) as c FROM incidents WHERE status NOT IN ('resolved','closed')`).get() as { c: number }
-  ).c;
-  const criticalIncidents = (
-    await db.prepare(`SELECT COUNT(*) as c FROM incidents WHERE severity = 'critical' AND status NOT IN ('resolved','closed')`).get() as { c: number }
-  ).c;
-  const totalInvoiced = (await db.prepare(`SELECT COALESCE(SUM(amount + gst_amount), 0) as v FROM invoices`).get() as { v: number }).v;
-  const paymentsReceived = (await db.prepare(`SELECT COALESCE(SUM(amount), 0) as v FROM payments`).get() as { v: number }).v;
-  const payrollCosts = (await db.prepare(`SELECT COALESCE(SUM(total_amount), 0) as v FROM payroll_runs WHERE status IN ('approved','finalized')`).get() as { v: number }).v;
-  const upcomingRenewals = (
-    await db.prepare(`SELECT COUNT(*) as c FROM contracts WHERE end_date <= date('now','+60 days') AND status IN ('approved','active')`).get() as { c: number }
-  ).c;
-  const expiringCompliance = (
-    await db.prepare(`SELECT COUNT(*) as c FROM compliance_records WHERE expires_at IS NOT NULL AND expires_at <= date('now','+90 days')`).get() as { c: number }
-  ).c;
-
-  const branchPerformance = await db
-    .prepare(
-      `SELECT b.name,
+  const overview = await db.prepare(`
+SELECT
+    (SELECT COUNT(*) as c FROM employees) AS "totalEmployees",
+    (SELECT COUNT(*) as c FROM employees WHERE status = 'active') AS "activeEmployees",
+    (SELECT COUNT(DISTINCT employee_id) as c FROM deployments WHERE status = 'active') AS "deployedWorkforce",
+    (SELECT COUNT(*) as c FROM clients WHERE status = 'active') AS "activeClients",
+    (SELECT COUNT(*) as c FROM contracts WHERE status IN ('approved','active')) AS "activeContracts",
+    (SELECT COUNT(*) as c FROM client_sites) AS "activeSites",
+    (SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE substr(recorded_at, 1, 10) = ? AND type = 'check_in') AS "guardsOnDuty",
+    (SELECT COUNT(*) as c FROM shifts WHERE uncovered = 1) AS "uncoveredShifts",
+    (SELECT COUNT(*) as c FROM leave_requests WHERE status = 'pending') AS "pendingLeave",
+    (SELECT COUNT(*) as c FROM replacement_requests WHERE status = 'open') AS "pendingReplacements",
+    (SELECT COUNT(*) as c FROM incidents WHERE status NOT IN ('resolved','closed')) AS "openIncidents",
+    (SELECT COUNT(*) as c FROM incidents WHERE severity = 'critical' AND status NOT IN ('resolved','closed')) AS "criticalIncidents",
+    (SELECT COALESCE(SUM(amount + gst_amount), 0) as v FROM invoices) AS "totalInvoiced",
+    (SELECT COALESCE(SUM(amount), 0) as v FROM payments) AS "paymentsReceived",
+    (SELECT COALESCE(SUM(total_amount), 0) as v FROM payroll_runs WHERE status IN ('approved','finalized')) AS "payrollCosts",
+    (SELECT COUNT(*) as c FROM contracts WHERE end_date <= date('now','+60 days') AND status IN ('approved','active')) AS "upcomingRenewals",
+    (SELECT COUNT(*) as c FROM compliance_records WHERE expires_at IS NOT NULL AND expires_at <= date('now','+90 days')) AS "expiringCompliance",
+    (SELECT COALESCE(json_agg(q), '[]'::json) FROM (SELECT b.name,
          COUNT(DISTINCT e.id) as employees,
          COUNT(DISTINCT d.id) as deployments
        FROM branches b
        LEFT JOIN employees e ON e.branch_id = b.id AND e.status = 'active'
        LEFT JOIN deployments d ON d.employee_id = e.id AND d.status = 'active'
-       GROUP BY b.id`,
-    )
-    .all();
+       GROUP BY b.id) q) AS "branchPerformance",
+    (SELECT COALESCE(json_agg(q), '[]'::json) FROM (SELECT severity, COUNT(*) as count FROM incidents GROUP BY severity) q) AS "incidentTrends"
+  `).get(today);
 
-  const incidentTrends = await db
-    .prepare(`SELECT severity, COUNT(*) as count FROM incidents GROUP BY severity`)
-    .all();
+  if (!overview) throw new Error("Overview unavailable");
+
+  const totalEmployees = Number(overview.totalEmployees ?? 0);
+  const activeEmployees = Number(overview.activeEmployees ?? 0);
+  const deployedWorkforce = Number(overview.deployedWorkforce ?? 0);
+  const activeClients = Number(overview.activeClients ?? 0);
+  const activeContracts = Number(overview.activeContracts ?? 0);
+  const activeSites = Number(overview.activeSites ?? 0);
+  const guardsOnDuty = Number(overview.guardsOnDuty ?? 0);
+  const uncoveredShifts = Number(overview.uncoveredShifts ?? 0);
+  const pendingLeave = Number(overview.pendingLeave ?? 0);
+  const pendingReplacements = Number(overview.pendingReplacements ?? 0);
+  const openIncidents = Number(overview.openIncidents ?? 0);
+  const criticalIncidents = Number(overview.criticalIncidents ?? 0);
+  const totalInvoiced = Number(overview.totalInvoiced ?? 0);
+  const paymentsReceived = Number(overview.paymentsReceived ?? 0);
+  const payrollCosts = Number(overview.payrollCosts ?? 0);
+  const upcomingRenewals = Number(overview.upcomingRenewals ?? 0);
+  const expiringCompliance = Number(overview.expiringCompliance ?? 0);
+  const branchPerformance = overview.branchPerformance ?? [];
+  const incidentTrends = overview.incidentTrends ?? [];
 
   return c.json({
     kpis: {

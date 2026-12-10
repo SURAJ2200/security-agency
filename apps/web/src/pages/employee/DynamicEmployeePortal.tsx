@@ -41,7 +41,8 @@ export function DynamicEmployeeDashboard() {
     queryKey: ["employee", "my-assignments", bootstrap?.user?.id],
     queryFn: () => api<{ assignments: any[] }>("/employee/my-assignments"),
     enabled: Boolean(bootstrap?.user?.id),
-    refetchOnMount: "always",
+    staleTime: 30_000,
+    refetchOnMount: true,
     refetchOnWindowFocus: true,
   });
 

@@ -809,7 +809,7 @@ crmRoutes.post(
         body: `${contractCode} for ${q.organization_name} awaiting approval.`,
         category: "contract",
         meta: { contractId },
-      });
+      }, c.get("user").organization_id);
     }
 
     await auditExtended({
@@ -923,7 +923,7 @@ crmRoutes.post(
       body: `${contractCode} ready for workforce assignment`,
       category: "contract",
       meta: { contractId, siteId },
-    });
+    }, c.get("user").organization_id);
     await audit(c.get("user").id, "approve", "contract", contractId);
     return c.json({ contractId, contractCode, clientId: client.id, siteId }, 201);
   },
@@ -1227,7 +1227,7 @@ crmRoutes.patch(
         body: `Survey findings submitted and awaiting review.`,
         category: "site_survey",
         meta: { surveyId },
-      });
+      }, c.get("user").organization_id);
     }
 
     await audit(c.get("user").id, isComplete ? "complete" : "update", "site_survey", surveyId);
@@ -1507,17 +1507,31 @@ crmRoutes.post(
 );
 
 crmRoutes.get("/pipeline", requireAuth, async (c) => {
-  const leadsByStatus = await db
-    .prepare(`SELECT status, COUNT(*) as count FROM leads GROUP BY status`)
-    .all() as Array<{ status: string; count: number }>;
-  const requestsByStatus = await db
-    .prepare(`SELECT status, COUNT(*) as count FROM deployment_requests GROUP BY status`)
-    .all() as Array<{ status: string; count: number }>;
-  const quoteSummary = await db
-    .prepare(
-      `SELECT status, COUNT(*) as count, COALESCE(SUM(amount), 0) as value FROM quotations GROUP BY status`,
-    )
-    .all() as Array<{ status: string; count: number; value: number }>;
+  const result = await db.prepare(`
+    SELECT
+      (SELECT COALESCE(json_agg(q), '[]'::json)
+       FROM (
+         SELECT status, COUNT(*) AS count
+         FROM leads GROUP BY status
+       ) q) AS leads,
+      (SELECT COALESCE(json_agg(q), '[]'::json)
+       FROM (
+         SELECT status, COUNT(*) AS count
+         FROM deployment_requests GROUP BY status
+       ) q) AS requests,
+      (SELECT COALESCE(json_agg(q), '[]'::json)
+       FROM (
+         SELECT status, COUNT(*) AS count,
+                COALESCE(SUM(amount), 0) AS value
+         FROM quotations GROUP BY status
+       ) q) AS quotes
+  `).get();
+
+  if (!result) throw new Error("Pipeline unavailable");
+
+  const leadsByStatus = result.leads ?? [];
+  const requestsByStatus = result.requests ?? [];
+  const quoteSummary = result.quotes ?? [];
 
   return c.json({ leadsByStatus, requestsByStatus, quoteSummary });
 });

@@ -26,21 +26,68 @@ export async function resolveClientContext(c: Context): Promise<ClientContext | 
     return { error: "Account is inactive", status: 403 };
   }
 
+  const cachedContext = c.get("clientCtx") as ClientContext | undefined;
+  if (cachedContext) return cachedContext;
+
   const isAdminPreview = ADMIN_PREVIEW_ROLES.includes(user.role);
   const requestedClientId = c.req.header("x-client-id") || c.req.query("clientId") || null;
 
   if (isAdminPreview) {
-    const cid =
-      requestedClientId ||
-      user.client_id ||
-      ((await db.prepare(`SELECT id FROM clients ORDER BY created_at ASC LIMIT 1`).get()) as { id: string } | undefined)?.id;
-    if (!cid) return { error: "No client organization found", status: 400 };
+    if (!user.organization_id) {
+      return { error: "Organization required", status: 403 };
+    }
+
+    const branchRestricted = user.role === "branch_admin";
+
+    if (branchRestricted && !user.branch_id) {
+      return { error: "Branch access required", status: 403 };
+    }
+
+    const candidateId = requestedClientId || user.client_id || null;
+
+    const client = await db.prepare(`
+      SELECT clients.id FROM clients
+      WHERE organization_id = ?
+        AND (CAST(? AS TEXT) IS NULL OR clients.id = ?)
+        ${branchRestricted ? `
+          AND EXISTS (
+            SELECT 1 FROM client_sites s
+            WHERE s.client_id = clients.id
+              AND s.branch_id = ?
+          )
+        ` : ""}
+      ORDER BY created_at ASC
+      LIMIT 1
+    `).get(
+      user.organization_id,
+      candidateId,
+      candidateId,
+      ...(branchRestricted ? [user.branch_id] : [])
+    ) as { id: string } | undefined;
+
+    if (!client) {
+      return {
+        error: "No authorized client organization found",
+        status: 403
+      };
+    }
+
+    const cid = client.id;
+
+    const previewSiteIds = branchRestricted
+      ? (await db.prepare(`
+          SELECT id FROM client_sites
+          WHERE client_id = ? AND branch_id = ?
+        `).all(cid, user.branch_id) as Array<{ id: string }>)
+          .map(site => site.id)
+      : null;
+
     return {
       clientId: cid,
       isProspect: false,
       role: user.role,
       isAdminPreview: true,
-      allowedSiteIds: null,
+      allowedSiteIds: previewSiteIds,
       delegatedPermissions: [],
     };
   }

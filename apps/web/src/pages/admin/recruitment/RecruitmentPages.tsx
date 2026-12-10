@@ -121,7 +121,7 @@ export function ApplicationsPage() {
     queryKey: ["recruitment-applications"],
     queryFn: () => api<{ applications: any[] }>("/recruitment/applications"),
   });
-  const { data: jobsData } = useQuery({
+  const { data: jobsData } = useQuery({ enabled: open,
     queryKey: ["recruitment-jobs"],
     queryFn: () => api<{ jobs: any[] }>("/recruitment/jobs"),
   });
@@ -282,7 +282,7 @@ export function InterviewsPage() {
     queryKey: ["recruitment-interviews"],
     queryFn: () => api<{ interviews: any[] }>("/recruitment/interviews"),
   });
-  const { data: appsData } = useQuery({
+  const { data: appsData } = useQuery({ enabled: open,
     queryKey: ["recruitment-applications"],
     queryFn: () => api<{ applications: any[] }>("/recruitment/applications"),
   });

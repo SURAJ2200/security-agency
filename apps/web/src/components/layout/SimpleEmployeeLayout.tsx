@@ -1,3 +1,4 @@
+import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -500,7 +501,7 @@ export function SimpleEmployeeLayout() {
               data-testid="employee-page-content"
               className="w-full flex-1 p-3 pb-24 sm:p-4 sm:pb-24 md:p-6 md:pb-8"
             >
-              <Outlet />
+              <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
             </main>
           </div>
         </div>

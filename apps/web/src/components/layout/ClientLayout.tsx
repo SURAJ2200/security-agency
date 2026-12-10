@@ -1,3 +1,4 @@
+import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import {
   CLIENT_NAV_ITEMS,
   hasClientPermission,
@@ -152,7 +153,7 @@ export function ClientLayout() {
   });
 
   const { data: notifData } = useQuery({
-    queryKey: ["client-notifications-count", sessionData?.activeClientId],
+    queryKey: ["user-notifications"],
     queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>("/notifications"),
     enabled: Boolean(user),
   });
@@ -419,7 +420,7 @@ export function ClientLayout() {
                   </p>
                 </div>
               ) : (
-                <Outlet />
+                <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
               )}
             </main>
           </div>

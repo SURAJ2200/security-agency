@@ -38,7 +38,7 @@ leaveRoutes.post("/", requireAuth, async (c) => {
     body: `${user.full_name} requested leave`,
     category: "leave",
     meta: { leaveId },
-  });
+  }, c.get("user").organization_id);
   return c.json({ id: leaveId, status: "pending" }, 201);
 });
 
@@ -152,7 +152,7 @@ leaveRoutes.post(
           body: "Approved leave flagged uncovered shifts",
           category: "replacement",
           meta: { replacementId },
-        });
+        }, c.get("user").organization_id);
       }
     }
 

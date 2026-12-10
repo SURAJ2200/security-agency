@@ -1,6 +1,8 @@
+import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import { ROLE_LABELS, type Role } from "@sentricore/shared";
 import { Bell, LogOut, Menu, Moon, Sun } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
@@ -22,13 +24,13 @@ export function PortalShell({
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [dark, setDark] = useState(false);
-  const [unread, setUnread] = useState(0);
+  const { data: notificationData } = useQuery({
+    queryKey: ["user-notifications"],
+    queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>("/notifications"),
+    enabled: Boolean(user),
+  });
 
-  useEffect(() => {
-    void api<{ notifications: Array<{ read_at: string | null }> }>("/notifications")
-      .then((d) => setUnread(d.notifications.filter((n) => !n.read_at).length))
-      .catch(() => undefined);
-  }, []);
+  const unread = notificationData?.notifications.filter((n) => !n.read_at).length ?? 0;
 
   return (
     <div className={cn("min-h-screen", dark ? "dark-shell bg-slate-950 text-cloud" : "bg-cloud")}>
@@ -121,7 +123,7 @@ export function PortalShell({
           )}
 
           <main className="p-4 md:p-6">
-            <Outlet />
+            <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
           </main>
         </div>
       </div>

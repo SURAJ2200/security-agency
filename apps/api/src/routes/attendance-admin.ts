@@ -1,3 +1,4 @@
+import { validateManualAttendance } from "../services/attendance-integrity.js";
 import { Hono } from "hono";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAdmin, requirePermission, isOrgWideUser, assertBranchAccess } from "../middleware/auth.js";
@@ -21,40 +22,51 @@ attendanceAdminRoutes.get("/live", requirePermission("attendance", "view"), asyn
     ? [user.organization_id]
     : [user.organization_id, user.branch_id ?? null];
 
-  const scheduled = await db.prepare(`
-    SELECT COUNT(*) AS c
-    FROM shifts sh
-    JOIN employees e ON e.id = sh.employee_id
-    WHERE sh.shift_date = ? AND ${scope}
-  `).get(today, ...params) as any;
-
-  const summary = await db.prepare(`
+  const result = await db.prepare(`
     SELECT
-      COUNT(DISTINCT CASE WHEN a.type = 'check_in'
-        THEN a.employee_id END) AS checked_in,
-      COUNT(CASE WHEN a.validation_status IN
-        ('pending', 'needs_review', 'pending_verification')
-        THEN 1 END) AS pending_verification,
-      COUNT(CASE WHEN a.source = 'admin_manual'
-        THEN 1 END) AS manual_entries
-    FROM attendance a
-    JOIN employees e ON e.id = a.employee_id
-    WHERE ${scope}
-      AND to_char(a.recorded_at::timestamptz
-        AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') = ?
-  `).get(...params, today) as any;
+      (
+        SELECT COUNT(*)
+        FROM shifts sh
+        JOIN employees e ON e.id = sh.employee_id
+        WHERE sh.shift_date = ? AND ${scope}
+      ) AS scheduled,
+      (
+        SELECT row_to_json(q)
+        FROM (
+          SELECT
+            COUNT(DISTINCT CASE WHEN a.type = 'check_in'
+              THEN a.employee_id END) AS checked_in,
+            COUNT(CASE WHEN a.validation_status IN
+              ('pending', 'needs_review', 'pending_verification')
+              THEN 1 END) AS pending_verification,
+            COUNT(CASE WHEN a.source = 'admin_manual'
+              THEN 1 END) AS manual_entries
+          FROM attendance a
+          JOIN employees e ON e.id = a.employee_id
+          WHERE ${scope}
+            AND to_char(a.recorded_at::timestamptz
+              AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') = ?
+        ) q
+      ) AS summary,
+      (
+        SELECT COALESCE(json_agg(q ORDER BY q.recorded_at DESC), '[]'::json)
+        FROM (
+          SELECT a.*, e.full_name, e.employee_code,
+            s.name AS site_name,
+            u.full_name AS verified_by_name
+          FROM attendance a
+          JOIN employees e ON e.id = a.employee_id
+          JOIN client_sites s ON s.id = a.site_id
+          LEFT JOIN users u ON u.id = a.verified_by
+          WHERE ${scope}
+          ORDER BY a.recorded_at DESC LIMIT 50
+        ) q
+      ) AS records
+  `).get(today, ...params, ...params, today, ...params) as any;
 
-  const records = await db.prepare(`
-    SELECT a.*, e.full_name, e.employee_code,
-      s.name AS site_name,
-      u.full_name AS verified_by_name
-    FROM attendance a
-    JOIN employees e ON e.id = a.employee_id
-    JOIN client_sites s ON s.id = a.site_id
-    LEFT JOIN users u ON u.id = a.verified_by
-    WHERE ${scope}
-    ORDER BY a.recorded_at DESC LIMIT 50
-  `).all(...params);
+  const scheduled = { c: result?.scheduled ?? 0 };
+  const summary = result?.summary;
+  const records = result?.records ?? [];
 
   return c.json({
     summary: {
@@ -226,14 +238,44 @@ attendanceAdminRoutes.post("/manual", requirePermission("attendance", "create"),
     return c.json({ error: `Attendance period ${periodMonth} is finalized and locked.` }, 409);
   }
 
-  const recordedAt = `${body.date}T${body.time}:00.000Z`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date) ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)) {
+    return c.json({ error: "Invalid date or time" }, 400);
+  }
+
+  const timestamp = new Date(`${body.date}T${body.time}:00+05:30`);
+
+  if (!Number.isFinite(timestamp.getTime()) ||
+      timestamp.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) !== body.date) {
+    return c.json({ error: "Invalid attendance date" }, 400);
+  }
+
+  const recordedAt = timestamp.toISOString();
   const attId = id("att_");
+
+  const result = await db.transaction(async () => {
+    const employee = await db.prepare(`
+      SELECT branch_id FROM employees
+      WHERE id = ? AND organization_id = ?
+    `).get(body.employeeId, user.organization_id) as any;
+
+    if (!employee || !(await assertBranchAccess(user, employee.branch_id))) {
+      return { error: "Employee outside authorized scope" };
+    }
+
+    const validation = await validateManualAttendance(
+      body.employeeId, body.siteId, body.type,
+      recordedAt, user.organization_id
+    );
+
+    if (validation.error) return { error: validation.error };
+
   await db.prepare(
     `INSERT INTO attendance (
        id, employee_id, site_id, type, recorded_at, server_validated, validation_status,
-       qr_verified, source, manual_reason, entered_by
-     ) VALUES (?, ?, ?, ?, ?, 1, 'admin_manual_verified', 0, 'admin_manual', ?, ?)`,
-  ).run(attId, body.employeeId, body.siteId, body.type, recordedAt, body.reason.trim(), user.id);
+       qr_verified, source, manual_reason, entered_by, check_in_id
+     ) VALUES (?, ?, ?, ?, ?, 1, 'validated', 0, 'admin_manual', ?, ?, ?)`,
+  ).run(attId, body.employeeId, body.siteId, body.type, recordedAt, body.reason.trim(), user.id, validation.checkInId ?? null);
 
   await auditExtended({
     actorUserId: user.id,
@@ -244,24 +286,36 @@ attendanceAdminRoutes.post("/manual", requirePermission("attendance", "create"),
     reason: body.reason.trim(),
     newValue: { source: "admin_manual", employeeId: body.employeeId, siteId: body.siteId, type: body.type },
   });
+    return { ok: true };
+  })();
+
+  if ("error" in result) return c.json(result, 409);
+
   return c.json({ id: attId, source: "admin_manual" }, 201);
 });
 
 attendanceAdminRoutes.get("/monthly", requirePermission("attendance", "view"), async (c) => {
+  const user = c.get("user");
   const month = c.req.query("month") || new Date().toISOString().slice(0, 7);
   const rows = await db
     .prepare(
-      `SELECT e.id as employee_id, e.employee_code, e.full_name, e.designation,
+      `SELECT e.branch_id, e.id as employee_id, e.employee_code, e.full_name, e.designation,
          COUNT(DISTINCT CASE WHEN a.type = 'check_in' THEN substr(a.recorded_at, 1, 10) END) as present_days,
          COALESCE(SUM(a.overtime_minutes), 0) as overtime_minutes
        FROM employees e
        LEFT JOIN attendance a ON a.employee_id = e.id AND substr(a.recorded_at, 1, 7) = ?
-       WHERE e.status = 'active'
+       WHERE e.status = 'active' AND e.organization_id = ?
        GROUP BY e.id
        ORDER BY e.full_name`,
     )
-    .all(month);
-  return c.json({ month, summary: rows });
+    .all(month, user.organization_id);
+  const scopedRows = [];
+  for (const row of rows as any[]) {
+    if (await assertBranchAccess(user, row.branch_id)) {
+      scopedRows.push(row);
+    }
+  }
+  return c.json({ month, summary: scopedRows });
 });
 
 // Corrections
@@ -271,7 +325,7 @@ attendanceAdminRoutes.get("/corrections", requirePermission("attendance", "view"
       `SELECT ac.*, e.full_name, e.employee_code
        FROM attendance_corrections ac
        JOIN employees e ON e.id = ac.employee_id
-       ORDER BY ac.created_at DESC`,
+       ORDER BY COALESCE(ac.created_at, ac.requested_at) DESC`,
     )
     .all();
   return c.json({ corrections: rows });
@@ -299,34 +353,71 @@ attendanceAdminRoutes.post("/corrections", requirePermission("attendance", "crea
 attendanceAdminRoutes.post("/corrections/:id/review", requirePermission("attendance", "approve"), async (c) => {
   const user = c.get("user");
   const cId = c.req.param("id");
-  const { status } = (await c.req.json().catch(() => ({}))) as { status: "approved" | "rejected" };
-  const corr = await db.prepare(`SELECT * FROM attendance_corrections WHERE id = ?`).get(cId) as
-    | { shift_date: string }
-    | undefined;
-  if (!corr) return c.json({ error: "Correction not found" }, 404);
+  const { status } = await c.req.json().catch(() => ({}));
 
-  const periodMonth = corr.shift_date.slice(0, 7);
-  const period = await db
-    .prepare(`SELECT status FROM attendance_periods WHERE period_month = ?`)
-    .get(periodMonth) as { status: string } | undefined;
-  if (period?.status === "finalized") {
-    return c.json({ error: "Cannot approve correction for a finalized attendance period" }, 409);
+  if (!["approved", "rejected"].includes(status)) {
+    return c.json({ error: "Invalid review status" }, 400);
   }
 
-  await db.prepare(`UPDATE attendance_corrections SET status = ?, reviewer_id = ?, reviewed_at = ? WHERE id = ?`).run(
-    status,
-    user.id,
-    nowIso(),
-    cId,
-  );
-  await auditExtended({
-    actorUserId: user.id,
-    action: `attendance_correction_${status}`,
-    entityType: "attendance_correction",
-    entityId: cId,
-    organizationId: user.organization_id,
-  });
-  return c.json({ ok: true });
+  const result = await db.transaction(async () => {
+    const corr = await db.prepare(`
+      SELECT ac.*, e.branch_id, a.recorded_at
+      FROM attendance_corrections ac
+      JOIN employees e ON e.id = ac.employee_id
+      LEFT JOIN attendance a ON a.id = ac.attendance_id
+      WHERE ac.id = ? AND e.organization_id = ?
+      FOR UPDATE OF ac
+    `).get(cId, user.organization_id) as any;
+
+    if (!corr || !(await assertBranchAccess(user, corr.branch_id))) {
+      return { error: "Correction outside authorized scope" };
+    }
+
+    if (corr.status !== "pending") {
+      return { error: "Correction already reviewed" };
+    }
+
+    const date = corr.shift_date || (
+      corr.recorded_at
+        ? new Date(corr.recorded_at).toLocaleDateString("en-CA", {
+            timeZone: "Asia/Kolkata"
+          })
+        : null
+    );
+
+    if (!date) return { error: "Correction has no identifiable attendance date" };
+
+    const period = await db.prepare(`
+      SELECT status FROM attendance_periods WHERE period_month = ?
+    `).get(date.slice(0, 7)) as any;
+
+    if (period?.status === "finalized") {
+      return { error: "Attendance period is finalized" };
+    }
+
+    const updated = await db.prepare(`
+      UPDATE attendance_corrections
+      SET status = ?, reviewer_id = ?, reviewed_at = ?
+      WHERE id = ? AND status = 'pending'
+    `).run(status, user.id, nowIso(), cId);
+
+    if (updated.changes !== 1) {
+      return { error: "Correction already reviewed" };
+    }
+
+    await auditExtended({
+      actorUserId: user.id,
+      organizationId: user.organization_id,
+      action: `attendance_correction_${status}`,
+      entityType: "attendance_correction",
+      entityId: cId
+    });
+
+    return { ok: true };
+  })();
+
+  if ("error" in result) return c.json(result, 409);
+  return c.json(result);
 });
 
 // Overtime

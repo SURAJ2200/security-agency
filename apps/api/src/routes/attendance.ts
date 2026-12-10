@@ -1,10 +1,9 @@
 import { Hono } from "hono";
 import { attendanceCheckSchema } from "@sentricore/shared";
-import { db, id, nowIso } from "../db/index.js";
-import { haversineMeters } from "../lib/geo.js";
+import { db, id } from "../db/index.js";
+import { attendanceActionSchema, performAttendanceCheck } from "./employee-self-service.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
-import { audit } from "../services/audit.js";
-import { notify, notifyRole } from "../services/notifications.js";
+import { notifyRole } from "../services/notifications.js";
 import { attendanceAdminRoutes } from "./attendance-admin.js";
 
 export const attendanceRoutes = new Hono();
@@ -12,141 +11,51 @@ attendanceRoutes.route("/admin", attendanceAdminRoutes);
 
 attendanceRoutes.post("/check", requireAuth, async (c) => {
   const user = c.get("user");
-  if (!user.employee_id) return c.json({ error: "Employee account required" }, 403);
-  const parsed = attendanceCheckSchema.safeParse(await c.req.json());
-  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
 
-  const site = await db
-    .prepare(`SELECT * FROM client_sites WHERE id = ?`)
-    .get(parsed.data.siteId) as
-    | {
-        id: string;
-        latitude: number | null;
-        longitude: number | null;
-        geofence_radius_m: number;
-        qr_token: string;
-        client_id: string;
-      }
-    | undefined;
-  if (!site) return c.json({ error: "Site not found" }, 404);
+  if (!user.employee_id || !user.organization_id) {
+    return c.json({ error: "Employee account required" }, 403);
+  }
 
-  const deployment = await db
-    .prepare(
-      `SELECT * FROM deployments WHERE employee_id = ? AND site_id = ? AND status = 'active'`,
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = attendanceCheckSchema.safeParse(body);
+
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.flatten() }, 400);
+  }
+
+  const action = attendanceActionSchema.safeParse(parsed.data);
+
+  if (!action.success) {
+    return c.json({ error: action.error.flatten() }, 400);
+  }
+
+  const employee = await db.prepare(`
+    SELECT id FROM employees
+    WHERE id = ? AND user_id = ?
+      AND organization_id = ? AND status = 'active'
+  `).get(user.employee_id, user.id, user.organization_id);
+
+  if (!employee) {
+    return c.json({ error: "Active employee account required" }, 403);
+  }
+
+  const result = await db.transaction(async () =>
+    performAttendanceCheck(
+      user.id,
+      user.employee_id!,
+      parsed.data.type,
+      action.data
     )
-    .get(user.employee_id, site.id);
-  if (!deployment) return c.json({ error: "Not assigned to this site" }, 403);
+  )();
 
-  const today = new Date().toISOString().slice(0, 10);
-  const duplicate = await db
-    .prepare(
-      `SELECT id FROM attendance WHERE employee_id = ? AND site_id = ? AND type = ? AND substr(recorded_at, 1, 10) = ?`,
-    )
-    .get(user.employee_id, site.id, parsed.data.type, today);
-  if (duplicate) {
-    return c.json({ error: "Duplicate attendance prevented for this type today" }, 409);
+  if (result.status !== 201) {
+    return c.json(result.body, result.status);
   }
 
-  let validationStatus = "validated";
-  const notes: string[] = [];
-  let qrVerified = 0;
-
-  if (parsed.data.qrToken) {
-    if (parsed.data.qrToken !== site.qr_token) {
-      validationStatus = "rejected";
-      notes.push("QR token mismatch");
-    } else {
-      qrVerified = 1;
-    }
-  }
-
-  if (
-    site.latitude != null &&
-    site.longitude != null &&
-    parsed.data.latitude != null &&
-    parsed.data.longitude != null
-  ) {
-    const distance = haversineMeters(
-      site.latitude,
-      site.longitude,
-      parsed.data.latitude,
-      parsed.data.longitude,
-    );
-    if (distance > site.geofence_radius_m) {
-      validationStatus = "rejected";
-      notes.push(`Outside geofence (${Math.round(distance)}m)`);
-    }
-    if (parsed.data.accuracyMeters != null && parsed.data.accuracyMeters > 100) {
-      validationStatus = validationStatus === "rejected" ? "rejected" : "needs_review";
-      notes.push("GPS accuracy poor");
-    }
-  } else if (!parsed.data.qrToken) {
-    validationStatus = "needs_review";
-    notes.push("Missing GPS and QR — manual review required");
-  }
-
-  const recordedAt = nowIso();
-  let lateMinutes = 0;
-  const shift = await db
-    .prepare(`SELECT * FROM shifts WHERE employee_id = ? AND shift_date = ? LIMIT 1`)
-    .get(user.employee_id, today) as { id: string; start_time: string } | undefined;
-  if (parsed.data.type === "check_in" && shift) {
-    const [h, m] = shift.start_time.split(":").map(Number);
-    const shiftStart = new Date();
-    shiftStart.setHours(h, m, 0, 0);
-    const diff = Math.floor((Date.now() - shiftStart.getTime()) / 60000);
-    if (diff > 5) lateMinutes = diff;
-  }
-
-  const attendanceId = id("att_");
-  await db.prepare(
-    `INSERT INTO attendance (
-      id, employee_id, site_id, shift_id, type, recorded_at, server_validated, validation_status,
-      latitude, longitude, accuracy_meters, qr_verified, late_minutes, notes, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    attendanceId,
-    user.employee_id,
-    site.id,
-    shift?.id || null,
-    parsed.data.type,
-    recordedAt,
-    validationStatus,
-    parsed.data.latitude ?? null,
-    parsed.data.longitude ?? null,
-    parsed.data.accuracyMeters ?? null,
-    qrVerified,
-    lateMinutes,
-    notes.join("; ") || null,
-    recordedAt,
-  );
-
-  if (validationStatus === "validated") {
-    await notifyRole("field_supervisor", {
-      title: `Attendance ${parsed.data.type.replace("_", " ")}`,
-      body: `${user.full_name} ${parsed.data.type} validated`,
-      category: "attendance",
-      meta: { attendanceId, siteId: site.id },
-    });
-    if (lateMinutes > 0) {
-      await notifyRole("operations_manager", {
-        title: "Late attendance",
-        body: `${user.full_name} checked in ${lateMinutes} minutes late`,
-        category: "attendance",
-        meta: { attendanceId },
-      });
-    }
-  }
-
-  await audit(user.id, parsed.data.type, "attendance", attendanceId, { validationStatus });
   return c.json({
-    id: attendanceId,
-    validationStatus,
-    recordedAt,
-    lateMinutes,
-    notes,
-    unverifiedUntilServerOk: false,
-  });
+    ...result.body,
+    unverifiedUntilServerOk: false
+  }, 200);
 });
 
 attendanceRoutes.get("/mine", requireAuth, async (c) => {
@@ -168,7 +77,21 @@ attendanceRoutes.post(
   async (c) => {
     const user = c.get("user");
     if (!user.employee_id) return c.json({ error: "Forbidden" }, 403);
-    const body = await c.req.json();
+    const body = await c.req.json().catch(() => ({}));
+
+    if (typeof body.reason !== "string" || !body.reason.trim()) {
+      return c.json({ error: "Correction reason required" }, 400);
+    }
+
+    if (body.attendanceId) {
+      const owned = await db.prepare(`
+        SELECT id FROM attendance
+        WHERE id = ? AND employee_id = ?
+      `).get(body.attendanceId, user.employee_id);
+
+      if (!owned) return c.json({ error: "Attendance not found" }, 404);
+    }
+
     const correctionId = id("ac_");
     await db.prepare(
       `INSERT INTO attendance_corrections (id, attendance_id, employee_id, reason, status)
@@ -179,7 +102,7 @@ attendanceRoutes.post(
       body: user.full_name,
       category: "attendance_correction",
       meta: { correctionId },
-    });
+    }, c.get("user").organization_id);
     return c.json({ id: correctionId }, 201);
   },
 );
@@ -189,12 +112,62 @@ attendanceRoutes.post(
   requireAuth,
   requireRoles("field_supervisor", "operations_manager", "hr_manager", "super_admin"),
   async (c) => {
-    const body = await c.req.json();
-    const status = body.status === "approved" ? "approved" : "rejected";
-    await db.prepare(
-      `UPDATE attendance_corrections SET status = ?, reviewed_by = ? WHERE id = ?`,
-    ).run(status, c.get("user").id, c.req.param("id"));
-    return c.json({ ok: true, status });
+    const user = c.get("user");
+    const body = await c.req.json().catch(() => ({}));
+
+    if (!["approved", "rejected"].includes(body.status)) {
+      return c.json({ error: "Invalid review status" }, 400);
+    }
+
+    const result = await db.transaction(async () => {
+      const corr = await db.prepare(`
+        SELECT ac.*, e.reporting_manager_id, e.branch_id, a.recorded_at
+        FROM attendance_corrections ac
+        JOIN employees e ON e.id = ac.employee_id
+        LEFT JOIN attendance a ON a.id = ac.attendance_id
+        WHERE ac.id = ? AND e.organization_id = ?
+        FOR UPDATE OF ac
+      `).get(c.req.param("id"), user.organization_id) as any;
+
+      if (!corr) return false;
+
+      if (user.role === "field_supervisor" &&
+          corr.reporting_manager_id !== user.id) return false;
+
+      if (user.branch_id && user.role !== "super_admin" &&
+          corr.branch_id !== user.branch_id) return false;
+
+      const date = corr.shift_date || (
+        corr.recorded_at
+          ? new Date(corr.recorded_at).toLocaleDateString("en-CA", {
+              timeZone: "Asia/Kolkata"
+            })
+          : null
+      );
+
+      if (!date) return false;
+
+      const period = await db.prepare(`
+        SELECT status FROM attendance_periods WHERE period_month = ?
+      `).get(date.slice(0, 7)) as any;
+
+      if (period?.status === "finalized") return false;
+
+      const updated = await db.prepare(`
+        UPDATE attendance_corrections
+        SET status = ?, reviewed_by = ?, reviewer_id = ?, reviewed_at = ?
+        WHERE id = ? AND status = 'pending'
+      `).run(body.status, user.id, user.id,
+             new Date().toISOString(), c.req.param("id"));
+
+      return updated.changes === 1;
+    })();
+
+    if (!result) {
+      return c.json({ error: "Correction unavailable, reviewed or locked" }, 409);
+    }
+
+    return c.json({ ok: true, status: body.status });
   },
 );
 
@@ -203,7 +176,10 @@ attendanceRoutes.get(
   requireAuth,
   requireRoles("field_supervisor", "operations_manager", "super_admin"),
   async (c) => {
-    const today = new Date().toISOString().slice(0, 10);
+    const user = c.get("user");
+    const today = new Date().toLocaleDateString("en-CA", {
+      timeZone: "Asia/Kolkata"
+    });
     const missed = await db
       .prepare(
         `SELECT sh.*, e.full_name, e.id as employee_id, s.name as site_name
@@ -211,6 +187,9 @@ attendanceRoutes.get(
          JOIN employees e ON e.id = sh.employee_id
          JOIN client_sites s ON s.id = sh.site_id
          WHERE sh.shift_date = ? AND sh.status = 'scheduled'
+         AND e.organization_id = ?
+         AND (? IS NULL OR e.branch_id = ?)
+         AND (? <> 'field_supervisor' OR e.reporting_manager_id = ?)
          AND NOT EXISTS (
            SELECT 1 FROM attendance a
            WHERE a.employee_id = sh.employee_id AND a.site_id = sh.site_id
@@ -218,7 +197,10 @@ attendanceRoutes.get(
              AND a.validation_status = 'validated'
          )`,
       )
-      .all(today);
+      .all(today, user.organization_id,
+        user.role === "super_admin" ? null : user.branch_id,
+        user.role === "super_admin" ? null : user.branch_id,
+        user.role, user.id);
     return c.json({ missed });
   },
 );

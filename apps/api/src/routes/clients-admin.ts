@@ -830,7 +830,7 @@ clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "
     body: `${ctr.contract_code} (${companyName}) is active (${ctr.guards_count || 0}G / ${ctr.supervisors_count || 0}S).`,
     category: "contract",
     meta: { contractId, clientId },
-  });
+  }, c.get("user").organization_id);
   await auditExtended({
     actorUserId: actor.id,
     action: "contract_activated",
@@ -875,7 +875,7 @@ clientAdminRoutes.get("/renewals", requirePermission("clients", "view"), async (
   const expiringContracts = await db
     .prepare(
       `SELECT ctr.*, c.name as client_name,
-         CAST(julianday(ctr.end_date) - julianday('now') AS INTEGER) as days_remaining
+         (NULLIF(ctr.end_date, '')::date - CURRENT_DATE) as days_remaining
        FROM contracts ctr
        JOIN clients c ON c.id = ctr.client_id
        WHERE ctr.status IN ('approved', 'active')

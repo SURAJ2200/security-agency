@@ -1,3 +1,4 @@
+import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import {
   ADMIN_NAV_GROUPS,
   ROLE_LABELS,
@@ -83,6 +84,17 @@ export function AdminLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [navSearch, setNavSearch] = useState("");
   const [globalQuery, setGlobalQuery] = useState("");
+
+  const [debouncedGlobalQuery, setDebouncedGlobalQuery] = useState("");
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedGlobalQuery(globalQuery.trim());
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [globalQuery]);
+
   const [selectedBranch, setSelectedBranch] = useState<string>(() => localStorage.getItem("sc_admin_branch") || "all");
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
@@ -126,18 +138,20 @@ export function AdminLayout() {
   });
 
   const { data: notifData } = useQuery({
-    queryKey: ["admin-notifications-count"],
+    queryKey: ["user-notifications"],
     queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>("/notifications"),
     enabled: Boolean(user),
   });
 
   const { data: searchData } = useQuery({
-    queryKey: ["admin-global-search", globalQuery],
+    queryKey: ["admin-global-search", user?.id, debouncedGlobalQuery],
     queryFn: () =>
       api<{ results: Array<{ type: string; id: string; title: string; subtitle: string; to: string }> }>(
-        `/admin/search?q=${encodeURIComponent(globalQuery)}`,
+        `/admin/search?q=${encodeURIComponent(debouncedGlobalQuery)}`,
       ),
-    enabled: globalQuery.trim().length >= 2,
+    enabled: Boolean(user)
+      && debouncedGlobalQuery.length >= 2
+      && globalQuery.trim() === debouncedGlobalQuery,
   });
 
   const unreadCount = useMemo(
@@ -353,7 +367,7 @@ export function AdminLayout() {
                 placeholder="Global search (branches, employees, clients)..."
                 className="h-9 pl-8 text-xs"
               />
-              {globalQuery.trim().length >= 2 && searchData?.results && (
+              {globalQuery.trim().length >= 2 && globalQuery.trim() === debouncedGlobalQuery && searchData?.results && (
                 <div className="absolute left-0 right-0 z-40 mt-1 max-h-72 overflow-y-auto rounded-lg border border-navy/15 bg-white p-1.5 text-navy shadow-xl">
                   {searchData.results.length === 0 ? (
                     <p className="px-3 py-2 text-xs text-slategray">No authorized records matched.</p>
@@ -486,7 +500,7 @@ export function AdminLayout() {
         </header>
 
         <main className="w-full flex-1 p-3 sm:p-4 md:p-6">
-          <Outlet />
+          <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
         </main>
       </div>
     </div>

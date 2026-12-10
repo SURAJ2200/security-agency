@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
-import { initSchema, pool } from "./db/index.js";
+import { initSchema, pool, verifyDatabasePrepared } from "./db/index.js";
 import { seedIfEmpty } from "./db/seed.js";
 import { seedFoundationData } from "./db/seed-foundation.js";
 import { rateLimit } from "./middleware/rate-limit.js";
@@ -42,6 +42,14 @@ let initPromise: Promise<void> | null = null;
 async function ensureAppInitialized(): Promise<void> {
   if (!initPromise) {
     initPromise = (async () => {
+      if (process.env.SENTRICORE_DB_INIT_MODE === "external") {
+        // Verify database preparation before serving requests.
+        await verifyDatabasePrepared();
+        return;
+      }
+
+      // Preserve existing initialization for local development
+      // and deployments that have not migrated yet.
       await initSchema();
       await seedIfEmpty();
       await seedFoundationData();
@@ -65,7 +73,9 @@ const allowedOrigins = new Set(
 
 export const app = new Hono().basePath("/api");
 
-app.use("*", logger());
+if (process.env.NODE_ENV !== "test") {
+  app.use("*", logger());
+}
 app.use(
   "*",
   cors({
@@ -84,8 +94,61 @@ app.use("*", async (_c, next) => {
   await ensureAppInitialized();
   await next();
 });
-app.use("*", rateLimit({ limit: 300, windowMs: 60_000 }));
-app.use("*", requireAuthByDefault);
+const publicRateLimit = rateLimit({
+  limit: 300,
+  windowMs: 60_000,
+  scope: "ip",
+});
+
+const authenticatedUserRateLimit = rateLimit({
+  limit: 300,
+  windowMs: 60_000,
+  scope: "user",
+});
+
+const invalidSessionRateLimit = rateLimit({
+  limit: 300,
+  windowMs: 60_000,
+  scope: "ip",
+});
+
+app.use("*", async (c, next) => {
+  const sensitive = c.req.path.startsWith("/api/auth/");
+  const authorization = c.req.header("Authorization");
+
+  if (sensitive || !authorization) {
+    return publicRateLimit(c, next);
+  }
+
+  await next();
+});
+
+app.use("*", async (c, next) => {
+  const response = await requireAuthByDefault(c, next);
+
+  if (response instanceof Response && response.status === 401) {
+    return invalidSessionRateLimit(c, async () => {
+      c.res = response;
+    });
+  }
+
+  return response;
+});
+
+app.use("*", async (c, next) => {
+  if (c.get("user")?.id) {
+    return authenticatedUserRateLimit(c, next);
+  }
+
+  if (
+    c.req.header("Authorization") &&
+    !c.req.path.startsWith("/api/auth/")
+  ) {
+    return publicRateLimit(c, next);
+  }
+
+  await next();
+});
 
 app.get("/health", async (c) => {
   await pool.query("SELECT 1");

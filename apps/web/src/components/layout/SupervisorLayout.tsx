@@ -1,3 +1,4 @@
+import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import {
   ROLE_LABELS,
   SUPERVISOR_NAV_ITEMS,
@@ -160,7 +161,8 @@ export function SupervisorLayout() {
     queryKey: ["supervisor", "session", user?.id],
     queryFn: () => api<SupervisorSession>("/supervisor/session"),
     enabled: Boolean(user),
-    refetchInterval: online ? 30_000 : false,
+    refetchInterval: online ? 60_000 : false,
+    refetchIntervalInBackground: false,
   });
 
   const { data: notifData } = useQuery({
@@ -178,7 +180,8 @@ export function SupervisorLayout() {
         }>;
       }>("/supervisor/notifications"),
     enabled: Boolean(user),
-    refetchInterval: online ? 15_000 : false,
+    refetchInterval: online ? 30_000 : false,
+    refetchIntervalInBackground: false,
   });
 
   const prefMut = useMutation({
@@ -564,7 +567,7 @@ export function SupervisorLayout() {
             )}
 
             <main className="w-full flex-1 p-3 pb-24 sm:p-4 sm:pb-24 md:p-6 md:pb-8">
-              <Outlet />
+              <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
             </main>
           </div>
         </div>

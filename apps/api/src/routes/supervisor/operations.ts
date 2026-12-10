@@ -123,7 +123,7 @@ supervisorOperationRoutes.post("/patrols/:id/flag", requireSupervisorPerm("super
       body: body.reason.trim(),
       category: "operations",
       meta: { flagId, siteId: cp.site_id, checkpointId: cp.id },
-    });
+    }, c.get("supervisorCtx").user.organization_id);
   }
 
   await auditExtended({
@@ -366,7 +366,7 @@ supervisorOperationRoutes.post("/inspections", requireSupervisorPerm("supervisor
       body: `${overallResult === "action_required" ? `${failedItems.length} failed item(s) raised corrective actions.` : "Inspection satisfactory."}`,
       category: "operations",
       meta: { inspectionId: inspId, siteId: body.siteId },
-    });
+    }, c.get("supervisorCtx").user.organization_id);
   }
 
   await auditExtended({
@@ -437,7 +437,7 @@ supervisorOperationRoutes.post(
       body: insp.findings,
       category: "operations",
       meta: { inspectionId: inspId, siteId: insp.site_id },
-    });
+    }, c.get("supervisorCtx").user.organization_id);
 
     await auditExtended({
       actorUserId: ctx.user.id,
@@ -507,7 +507,7 @@ supervisorOperationRoutes.post(
       body: `Status: ${nextStatus} — ${body.resolutionNotes || body.evidenceNotes || ca.issue}`,
       category: "operations",
       meta: { correctiveActionId: caId, siteId: ca.site_id },
-    });
+    }, c.get("supervisorCtx").user.organization_id);
 
     await auditExtended({
       actorUserId: ctx.user.id,

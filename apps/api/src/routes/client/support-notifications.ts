@@ -12,26 +12,32 @@ clientSupportNotificationRoutes.get("/support", requireClientPerm("client.suppor
   const ctx = c.get("clientCtx");
   const filter = siteFilterSql(ctx, "c.site_id");
 
-  const complaints = await db
-    .prepare(
-      `SELECT c.*, s.name as site_name, u.full_name as raised_by_name
-       FROM complaints c
-       LEFT JOIN client_sites s ON s.id = c.site_id
-       LEFT JOIN users u ON u.id = c.raised_by
-       WHERE c.client_id = ?${filter.clause}
-       ORDER BY c.created_at DESC`,
-    )
-    .all(ctx.clientId, ...filter.params);
+  const result = await db.prepare(`
+    SELECT
+      (
+        SELECT COALESCE(json_agg(q ORDER BY q.created_at DESC), '[]'::json)
+        FROM (
+          SELECT c.*, s.name AS site_name,
+            u.full_name AS raised_by_name
+          FROM complaints c
+          LEFT JOIN client_sites s ON s.id = c.site_id
+          LEFT JOIN users u ON u.id = c.raised_by
+          WHERE c.client_id = ?${filter.clause}
+        ) q
+      ) AS complaints,
+      (
+        SELECT COALESCE(json_agg(q ORDER BY q.created_at DESC), '[]'::json)
+        FROM (
+          SELECT t.*, u.full_name AS raised_by_name
+          FROM support_tickets t
+          LEFT JOIN users u ON u.id = t.raised_by
+          WHERE t.client_id = ?
+        ) q
+      ) AS tickets
+  `).get(ctx.clientId, ...filter.params, ctx.clientId) as any;
 
-  const tickets = await db
-    .prepare(
-      `SELECT t.*, u.full_name as raised_by_name
-       FROM support_tickets t
-       LEFT JOIN users u ON u.id = t.raised_by
-       WHERE t.client_id = ?
-       ORDER BY t.created_at DESC`,
-    )
-    .all(ctx.clientId);
+  const complaints = result?.complaints ?? [];
+  const tickets = result?.tickets ?? [];
 
   return c.json({ complaints, tickets });
 });

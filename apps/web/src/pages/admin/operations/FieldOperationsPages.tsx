@@ -36,7 +36,7 @@ export function PatrolCheckpointsPage() {
   const [open, setOpen] = useState(false);
 
   const { data, isLoading, error } = useQuery({ queryKey: ["ops-checkpoints"], queryFn: () => api<{ checkpoints: any[] }>("/operations/admin/checkpoints") });
-  const { data: siteData } = useQuery({ queryKey: ["admin-client-sites"], queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites") });
+  const { data: siteData } = useQuery({ enabled: open, queryKey: ["admin-client-sites"], queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites") });
 
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => api("/operations/admin/checkpoints", { method: "POST", json: body }),
@@ -110,7 +110,7 @@ export function SiteInspectionsPage() {
   const [open, setOpen] = useState(false);
 
   const { data, isLoading, error } = useQuery({ queryKey: ["ops-inspections"], queryFn: () => api<{ inspections: any[] }>("/operations/admin/inspections") });
-  const { data: siteData } = useQuery({ queryKey: ["admin-client-sites"], queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites") });
+  const { data: siteData } = useQuery({ enabled: open, queryKey: ["admin-client-sites"], queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites") });
 
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => api("/operations/admin/inspections", { method: "POST", json: body }),

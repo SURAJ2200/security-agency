@@ -60,6 +60,7 @@ export function SupervisorDashboardPage() {
         opsManagers: any[];
       }>(`/supervisor/dashboard?siteId=${encodeURIComponent(selectedSiteId)}`),
     refetchInterval: online ? 15_000 : false,
+    refetchIntervalInBackground: false,
   });
 
   if (isLoading) return <Skeleton className="h-96 w-full rounded-xl" />;

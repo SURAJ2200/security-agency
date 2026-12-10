@@ -61,13 +61,13 @@ deploymentRequestRoutes.post("/", requireAuth, async (c) => {
     body: `${code} from ${d.organizationName}`,
     category: "deployment_request",
     meta: { id: rowId, code },
-  });
+  }, c.get("user").organization_id);
   await notifyRole("operations_manager", {
     title: "Deployment request submitted",
     body: `${code} awaiting review`,
     category: "deployment_request",
     meta: { id: rowId, code },
-  });
+  }, c.get("user").organization_id);
 
   return c.json({ id: rowId, requestCode: code, status: "submitted" }, 201);
 });

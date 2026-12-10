@@ -18,7 +18,7 @@ export function AllIncidentsPage() {
   const [open, setOpen] = useState(false);
 
   const { data, isLoading, error } = useQuery({ queryKey: ["admin-incidents"], queryFn: () => api<{ incidents: any[] }>("/operations/admin/incidents") });
-  const { data: siteData } = useQuery({ queryKey: ["admin-client-sites"], queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites") });
+  const { data: siteData } = useQuery({ enabled: open, queryKey: ["admin-client-sites"], queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites") });
 
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => api("/incidents", { method: "POST", json: body }),

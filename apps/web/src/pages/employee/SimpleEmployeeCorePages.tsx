@@ -1,3 +1,4 @@
+import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 import { useSubmissionLock } from "@/lib/submission-lock";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,18 +37,19 @@ type OfflineAttempt = {
   offlineRecordedAt: string;
   latitude?: number;
   longitude?: number;
+  accuracyMeters?: number;
 };
 
-function readOfflineQueue(): OfflineAttempt[] {
+function readOfflineQueue(accountId: string): OfflineAttempt[] {
   try {
-    return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || "[]");
+    return JSON.parse(localStorage.getItem(`${OFFLINE_QUEUE_KEY}:${accountId}`) || "[]");
   } catch {
     return [];
   }
 }
 
-function writeOfflineQueue(items: OfflineAttempt[]) {
-  localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(items));
+function writeOfflineQueue(accountId: string, items: OfflineAttempt[]) {
+  localStorage.setItem(`${OFFLINE_QUEUE_KEY}:${accountId}`, JSON.stringify(items));
 }
 
 // ─── MODULE 01: DASHBOARD / HOME ──────────────────────────────────────────────
@@ -329,6 +331,13 @@ export function SimpleEmployeeHomePage() {
 // ─── MODULE 02: ATTENDANCE ────────────────────────────────────────────────────
 
 export function SimpleEmployeeAttendancePage() {
+  const { user } = useAuth();
+  return user?.id
+    ? <EmployeeAttendanceContent key={user.id} accountId={user.id} />
+    : null;
+}
+
+function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
   const { lang, t, speak, homeData, refetchHome, online } = useSimpleEmployee();
   const qc = useQueryClient();
   const {
@@ -338,7 +347,7 @@ export function SimpleEmployeeAttendancePage() {
   const { locked: syncBusy, run: runSync } = useSubmissionLock();
   const [qrToken, setQrToken] = useState("");
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [offlineQueue, setOfflineQueue] = useState<OfflineAttempt[]>(readOfflineQueue);
+  const [offlineQueue, setOfflineQueue] = useState<OfflineAttempt[]>(() => readOfflineQueue(accountId));
   const [showProblem, setShowProblem] = useState(false);
   const [probDate, setProbDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [probReasonIdx, setProbReasonIdx] = useState(0);
@@ -360,7 +369,7 @@ export function SimpleEmployeeAttendancePage() {
             accuracyMeters: pos.coords.accuracy,
           }),
         () => resolve({}),
-        { enableHighAccuracy: true, timeout: 7000 },
+        { enableHighAccuracy: true, timeout: 7000, maximumAge: 10000 },
       );
     });
   }
@@ -372,10 +381,28 @@ export function SimpleEmployeeAttendancePage() {
       setStatusMsg({ ok: false, text: t.noDutyToday });
       return;
     }
+    if (online && navigator.onLine &&
+        readOfflineQueue(accountId).length > 0) {
+      setStatusMsg({
+        ok: false,
+        text: "Synchronize pending attendance before continuing"
+      });
+      return;
+    }
+
+    const gpsStarted = performance.now();
     const gps = await getGps();
 
-    if (!online) {
-      const queued = readOfflineQueue();
+    if (import.meta.env.DEV) {
+      console.info(
+        "[SentriCore GPS]",
+        Math.round(performance.now() - gpsStarted) + "ms",
+        gps.latitude !== undefined ? "Location acquired" : "Location unavailable"
+      );
+    }
+
+    if (!online || !navigator.onLine) {
+      const queued = readOfflineQueue(accountId);
       const last = queued.filter(
         item => item.siteId === duty.site_id
       ).at(-1);
@@ -396,7 +423,7 @@ export function SimpleEmployeeAttendancePage() {
         ...gps,
       };
       const next = [...queued, attempt];
-      writeOfflineQueue(next);
+      writeOfflineQueue(accountId, next);
       setOfflineQueue(next);
       setStatusMsg({ ok: true, text: t.offlineSavedMsg });
       speak(t.offlineSavedMsg);
@@ -420,8 +447,12 @@ export function SimpleEmployeeAttendancePage() {
       setStatusMsg({ ok: true, text: msg });
       speak(msg);
       setQrToken("");
-      await refetchHome();
-      await qc.invalidateQueries({ queryKey: ["employee", "attendance", "history"] });
+      await Promise.allSettled([
+        refetchHome(),
+        qc.invalidateQueries({
+          queryKey: ["employee", "attendance", "history"],
+        }),
+      ]);
     } catch (e: any) {
       const errText =
         String(e.message).includes("duty location")
@@ -436,18 +467,33 @@ export function SimpleEmployeeAttendancePage() {
   const syncMut = useMutation({
     mutationFn: async () => runSync(async () => {
       const remaining: OfflineAttempt[] = [];
-      for (const item of offlineQueue) {
+      const queued = readOfflineQueue(accountId).sort(
+        (a, b) => Date.parse(a.offlineRecordedAt) -
+                  Date.parse(b.offlineRecordedAt)
+      );
+
+      for (let i = 0; i < queued.length; i++) {
         try {
-          await api("/employee/attendance/sync", { method: "POST", json: item });
+          await api("/employee/attendance/sync", {
+            method: "POST",
+            json: queued[i]
+          });
         } catch {
-          remaining.push(item);
+          remaining.push(...queued.slice(i));
+          break;
         }
       }
-      writeOfflineQueue(remaining);
+      writeOfflineQueue(accountId, remaining);
       setOfflineQueue(remaining);
+      return remaining.length;
     }),
-    onSuccess: () => {
-      toast.success(t.successSaved);
+    onSuccess: (remainingCount) => {
+      if (remainingCount === undefined) return;
+      if (remainingCount > 0) {
+        toast.error(`${remainingCount} attendance records pending synchronization`);
+      } else {
+        toast.success(t.successSaved);
+      }
       refetchHome();
       qc.invalidateQueries({ queryKey: ["employee", "attendance", "history"] });
     },
@@ -467,7 +513,15 @@ export function SimpleEmployeeAttendancePage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const dutyState = homeData?.dutyState;
+  const queuedDuty = offlineQueue.filter(
+    item => item.siteId === homeData?.duty?.site_id
+  ).at(-1);
+
+  const dutyState = queuedDuty
+    ? queuedDuty.type === "check_in"
+      ? "checked_in"
+      : "completed"
+    : homeData?.dutyState;
   const records = histData?.records || [];
   const corrections = histData?.corrections || [];
   const validatedCount = records.filter((r) => r.validation_status === "validated").length;
@@ -555,7 +609,7 @@ export function SimpleEmployeeAttendancePage() {
                 <span className="font-semibold text-amber-900">
                   {offlineQueue.length} {t.pendingOffline}
                 </span>
-                <Button size="sm" className="min-h-[40px]" disabled={!online || syncBusy || syncMut.isPending} isLoading={syncBusy || syncMut.isPending} loadingText={t.syncNow} onClick={() => syncMut.mutate()}>
+                <Button size="sm" className="min-h-[40px]" disabled={!online || attendanceBusy || syncBusy || syncMut.isPending} isLoading={syncBusy || syncMut.isPending} loadingText={t.syncNow} onClick={() => syncMut.mutate()}>
                   <RefreshCw className="h-4 w-4" />
                   {t.syncNow}
                 </Button>

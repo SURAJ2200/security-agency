@@ -1,3 +1,4 @@
+import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import type { DashboardWidgetKey, DataAccessScope, EmployeeModuleKey, RbacAction } from "@sentricore/shared";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -199,7 +200,7 @@ function EmployeeLayoutInner() {
                 </div>
               </div>
             </header>
-            <main className="flex-1 p-3 pb-20 sm:p-4 sm:pb-20 md:p-6 md:pb-6 xl:p-8"><div className="mx-auto max-w-[1500px]"><Outlet /></div></main>
+            <main className="flex-1 p-3 pb-20 sm:p-4 sm:pb-20 md:p-6 md:pb-6 xl:p-8"><div className="mx-auto max-w-[1500px]"><PageLoadingBoundary><Outlet /></PageLoadingBoundary></div></main>
           </div>
 
           <nav className="fixed bottom-0 left-0 right-0 z-40 grid h-[64px] grid-cols-5 border-t border-navy/10 bg-white md:hidden dark:border-white/10 dark:bg-slate-900">

@@ -33,11 +33,44 @@ function applyReactClickCursor(root: ParentNode = document) {
 
 applyReactClickCursor(document);
 
+// Remove the retired API cache without touching offline app assets.
+if ("caches" in window) {
+  void window.caches.delete("cms-cache").catch(() => {});
+}
+
+
+// Defer offline asset installation until initial page load.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  const registerOfflineApp = () => {
+    window.setTimeout(() => {
+      void navigator.serviceWorker.register(
+        `${import.meta.env.BASE_URL}sw.js`
+      ).catch((error) => {
+        console.warn("[PWA] Registration failed", error);
+      });
+    }, 1500);
+  };
+
+  if (document.readyState === "complete") {
+    registerOfflineApp();
+  } else {
+    window.addEventListener("load", registerOfflineApp, {
+      once: true
+    });
+  }
+}
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
-      retry: 1,
+      gcTime: 5 * 60_000,
+      refetchIntervalInBackground: false,
+      retry: (failureCount, error) => {
+        const status = (error as { status?: number })?.status;
+        if (status && status >= 400 && status < 500) return false;
+        return failureCount < 1;
+      },
       refetchOnWindowFocus: false,
     },
   },

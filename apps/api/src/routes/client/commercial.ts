@@ -474,7 +474,7 @@ clientCommercialRoutes.post("/deployment-requests", requireClientPerm("client.re
     body: `${reqCode} from ${orgName} (${d.city.trim()}, ${d.state.trim()})`,
     category: "deployment_request",
     meta: { deploymentRequestId: reqId, requestCode: reqCode, leadId, leadCode },
-  });
+  }, c.get("user").organization_id);
 
   if (!isProspectSubmission) {
     await notifyRole("operations_manager", {
@@ -482,7 +482,7 @@ clientCommercialRoutes.post("/deployment-requests", requireClientPerm("client.re
       body: `${reqCode} from ${orgName} awaiting operational review`,
       category: "deployment_request",
       meta: { deploymentRequestId: reqId, requestCode: reqCode },
-    });
+    }, c.get("user").organization_id);
   }
 
   await auditExtended({

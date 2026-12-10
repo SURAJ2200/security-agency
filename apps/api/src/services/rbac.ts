@@ -57,10 +57,25 @@ const BUILTIN_ROLE_META: Array<{
 ];
 
 export async function ensureDefaultRbacRoles() {
+  const existingRoles = await db.prepare(`
+    SELECT r.id, r.code, r.employee_modules_json,
+           dc.id AS dashboard_id
+    FROM roles r
+    LEFT JOIN role_dashboard_configs dc
+      ON dc.role_code = r.code
+  `).all() as Array<{
+    id: string;
+    code: string;
+    employee_modules_json: string | null;
+    dashboard_id: string | null;
+  }>;
+
+  const roleMap = new Map(
+    existingRoles.map(role => [role.code, role])
+  );
+
   for (const meta of BUILTIN_ROLE_META) {
-    const existing = (await db.prepare(`SELECT id, employee_modules_json FROM roles WHERE code = ?`).get(meta.code)) as
-      | { id: string; employee_modules_json: string | null }
-      | undefined;
+    const existing = roleMap.get(meta.code);
     const adminPerms = JSON.stringify(DEFAULT_ROLE_PERMISSIONS[meta.code as Role] ?? {});
     const empMods = JSON.stringify(DEFAULT_EMPLOYEE_ROLE_MODULES[meta.code] ?? {});
     const dash = JSON.stringify({ widgets: DEFAULT_ROLE_DASHBOARDS[meta.code] ?? [] });
@@ -95,7 +110,7 @@ export async function ensureDefaultRbacRoles() {
       ).run(empMods, dash, meta.dataScope, meta.portalAccess, existing.id);
     }
 
-    const hasDash = await db.prepare(`SELECT id FROM role_dashboard_configs WHERE role_code = ?`).get(meta.code);
+    const hasDash = existing?.dashboard_id;
     if (!hasDash) {
       await db.prepare(
         `INSERT INTO role_dashboard_configs (id, role_code, widgets_json) VALUES (?, ?, ?) ON CONFLICT (role_code) DO NOTHING`,
@@ -104,8 +119,23 @@ export async function ensureDefaultRbacRoles() {
   }
 }
 
-export async function computeEffectiveAccess(userId: string): Promise<EffectiveAccess | null> {
-  const user = (await db
+type AccessUser = {
+  id: string;
+  role: string;
+  branch_id: string | null;
+  department_id?: string | null;
+  employee_id: string | null;
+  portal_access?: string | null;
+  is_active: number;
+};
+
+export async function computeEffectiveAccess(
+  userId: string,
+  authenticatedUser?: AccessUser,
+): Promise<EffectiveAccess | null> {
+  const user = authenticatedUser?.id === userId
+    ? authenticatedUser
+    : (await db
     .prepare(
       `SELECT id, role, branch_id, department_id, employee_id, portal_access, is_active
        FROM users WHERE id = ?`,
@@ -124,19 +154,30 @@ export async function computeEffectiveAccess(userId: string): Promise<EffectiveA
 
   if (!user || user.is_active !== 1) return null;
 
-  const extraRoles = (await db
-    .prepare(`SELECT role_code FROM user_roles WHERE user_id = ?`)
-    .all(userId)) as Array<{ role_code: string }>;
-
-  const candidateCodes = Array.from(new Set([user.role, ...extraRoles.map((r) => r.role_code)].filter(Boolean)));
-
-  const activeRoleRows = (await db
-    .prepare(
-      `SELECT code, scope, portal_access, is_active, data_scope, permissions_json, employee_modules_json, dashboard_config_json
-       FROM roles WHERE code IN (${candidateCodes.map(() => "?").join(",")})`,
-    )
-    .all(...candidateCodes)) as Array<{
-    code: string;
+  // Fetch assigned roles and their configuration together.
+  const assignedRoles = (await db.prepare(`
+    SELECT
+      assigned.role_code,
+      r.code,
+      r.scope,
+      r.portal_access,
+      r.is_active,
+      r.data_scope,
+      r.permissions_json,
+      r.employee_modules_json,
+      r.dashboard_config_json,
+      dc.widgets_json
+    FROM (
+      SELECT ? AS role_code
+      UNION
+      SELECT role_code FROM user_roles WHERE user_id = ?
+    ) assigned
+    LEFT JOIN roles r ON r.code = assigned.role_code
+    LEFT JOIN role_dashboard_configs dc
+      ON dc.role_code = assigned.role_code
+  `).all(user.role, userId)) as Array<{
+    role_code: string;
+    code: string | null;
     scope: string;
     portal_access: string | null;
     is_active: number;
@@ -144,7 +185,20 @@ export async function computeEffectiveAccess(userId: string): Promise<EffectiveA
     permissions_json: string;
     employee_modules_json: string | null;
     dashboard_config_json: string | null;
+    widgets_json: string | null;
   }>;
+
+  const candidateCodes = Array.from(new Set(
+    [user.role, ...assignedRoles.map(r => r.role_code)].filter(Boolean)
+  ));
+
+  const activeRoleRows = assignedRoles.filter(
+    (r): r is typeof r & { code: string } => r.code !== null
+  );
+
+  const dashboardMap = new Map(
+    assignedRoles.map(r => [r.role_code, r.widgets_json])
+  );
 
   const roleMap = new Map(activeRoleRows.map((r) => [r.code, r]));
   const activeRoles: string[] = [];
@@ -208,9 +262,7 @@ export async function computeEffectiveAccess(userId: string): Promise<EffectiveA
     }
 
     // 3. Dashboard widgets
-    const dashRow = (await db
-      .prepare(`SELECT widgets_json FROM role_dashboard_configs WHERE role_code = ?`)
-      .get(code)) as { widgets_json: string } | undefined;
+    const dashRow = { widgets_json: dashboardMap.get(code) };
     let widgets: DashboardWidgetKey[] = DEFAULT_ROLE_DASHBOARDS[code] ?? [];
     if (dashRow?.widgets_json) {
       try {
@@ -331,7 +383,7 @@ export function buildScopeFilter(
     if (cols.branchCol && access.branchId) {
       return { clause: ` AND ${cols.branchCol} = ?`, params: [access.branchId] };
     }
-    return { clause: "", params: [] };
+    return { clause: " AND 1 = 0", params: [] };
   }
 
   if (scope === "department") {
@@ -341,7 +393,7 @@ export function buildScopeFilter(
     if (cols.branchCol && access.branchId) {
       return { clause: ` AND ${cols.branchCol} = ?`, params: [access.branchId] };
     }
-    return { clause: "", params: [] };
+    return { clause: " AND 1 = 0", params: [] };
   }
 
   if (scope === "assigned") {

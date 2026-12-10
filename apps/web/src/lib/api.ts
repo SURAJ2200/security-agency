@@ -28,6 +28,7 @@ export async function api<T = unknown>(
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
+  const started = performance.now();
   const res = await fetch(`/api${path}`, {
     ...options,
     headers,
@@ -35,8 +36,36 @@ export async function api<T = unknown>(
   });
 
   const data = await res.json().catch(() => ({}));
+
+  if (import.meta.env.DEV) {
+    const duration = Math.round(performance.now() - started);
+    const method = options.method || "GET";
+    console.info(
+      `[SentriCore API] ${method} ${path.split("?")[0]} | ${res.status} | ${duration}ms`
+    );
+  }
+
   if (!res.ok) {
+    if (res.status === 429) {
+      const raw = Number(
+        res.headers.get("Retry-After") ||
+        data.retryAfter || 60
+      );
+
+      const seconds = Number.isFinite(raw)
+        ? Math.max(1, Math.ceil(raw))
+        : 60;
+
+      throw new ApiError(
+        `Too many requests. Please retry after ${seconds} seconds.`,
+        429,
+        { ...data, retryAfter: seconds }
+      );
+    }
     if (res.status === 401 && !path.startsWith("/auth/login") && !path.startsWith("/auth/session")) {
+      if (getToken() !== token) {
+        throw new ApiError("Session changed", 401);
+      }
       setToken(null);
       if (typeof window !== "undefined" && window.location.pathname.startsWith("/app/")) {
         window.location.assign("/login");

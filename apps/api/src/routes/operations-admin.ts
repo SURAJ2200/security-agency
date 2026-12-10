@@ -1,3 +1,4 @@
+import { validateManualAttendance } from "../services/attendance-integrity.js";
 import { Hono } from "hono";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAdmin, requireAuth, requirePermission } from "../middleware/auth.js";
@@ -428,15 +429,46 @@ operationsAdminRoutes.post("/manual-attendance/:id/review", requirePermission("a
   if (!row) return c.json({ error: "Manual request not found" }, 404);
   if (row.status !== "pending") return c.json({ error: "Already reviewed" }, 409);
 
+  if (!["approved", "rejected"].includes(body.status)) {
+    return c.json({ error: "Invalid review status" }, 400);
+  }
+
+  let validationError: string | undefined;
   let attId: string | null = null;
-  await db.transaction(async () => {
+  const applied = await db.transaction(async () => {
+    const locked = await db.prepare(`
+      SELECT amr.id
+      FROM attendance_manual_requests amr
+      JOIN employees e ON e.id = amr.employee_id
+      WHERE amr.id = ?
+        AND e.organization_id = ?
+        AND amr.status = 'pending'
+      FOR UPDATE OF amr
+    `).get(reqId, user.organization_id);
+
+    if (!locked) return false;
+
+    await db.prepare(`
+      SELECT id FROM employees WHERE id = ? FOR UPDATE
+    `).get(row.employee_id);
+
     if (body.status === "approved") {
+      const validation = await validateManualAttendance(
+        row.employee_id, row.site_id, row.type,
+        row.reported_at, user.organization_id
+      );
+
+      if (validation.error) {
+        validationError = validation.error;
+        return false;
+      }
+
       attId = id("att_");
       await db.prepare(
         `INSERT INTO attendance (
            id, employee_id, site_id, shift_id, type, recorded_at, server_validated, validation_status,
-           source, manual_reason, entered_by, verified_by, verified_at, notes
-         ) VALUES (?, ?, ?, ?, ?, ?, 1, 'validated', 'supervisor_manual_approved', ?, ?, ?, ?, ?)`,
+           source, manual_reason, entered_by, verified_by, verified_at, notes, check_in_id
+         ) VALUES (?, ?, ?, ?, ?, ?, 1, 'validated', 'supervisor_manual_approved', ?, ?, ?, ?, ?, ?)`,
       ).run(
         attId,
         row.employee_id,
@@ -449,12 +481,19 @@ operationsAdminRoutes.post("/manual-attendance/:id/review", requirePermission("a
         user.id,
         nowIso(),
         row.notes,
+        validation.checkInId ?? null,
       );
     }
     await db.prepare(
       `UPDATE attendance_manual_requests SET status = ?, reviewed_by = ?, reviewed_at = ?, review_notes = ?, attendance_id = ? WHERE id = ?`,
     ).run(body.status, user.id, nowIso(), body.notes || null, attId, reqId);
+    return true;
   })();
+
+  if (!applied) {
+    return c.json({ error: validationError || "Request already reviewed or outside authorized organization" }, 409);
+  }
+
   return c.json({ ok: true, status: body.status, attendanceId: attId });
 });
 

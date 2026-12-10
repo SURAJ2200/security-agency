@@ -11,45 +11,120 @@ export type NotifyInput = {
 
 export async function notify(input: NotifyInput) {
   const notificationId = id("ntf_");
-  await db.prepare(
-    `INSERT INTO notifications (id, user_id, title, body, category, meta, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    notificationId,
-    input.userId,
-    input.title,
-    input.body,
-    input.category,
-    JSON.stringify(input.meta || {}),
-    nowIso(),
-  );
-
   const channels = input.channels || ["in_app", "email"];
-  for (const channel of channels) {
-    const status = channel === "in_app" ? "delivered" : "queued_demo";
+
+  await db.transaction(async () => {
     await db.prepare(
-      `INSERT INTO notification_deliveries (id, notification_id, channel, status, provider, attempts)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO notifications
+       (id, user_id, title, body, category, meta, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).run(
-      id("ndl_"),
       notificationId,
-      channel,
-      status,
-      channel === "in_app" ? "app" : "demo_adapter",
-      channel === "in_app" ? 1 : 0,
+      input.userId,
+      input.title,
+      input.body,
+      input.category,
+      JSON.stringify(input.meta || {}),
+      nowIso(),
     );
-  }
+
+    if (channels.length > 0) {
+      const rows = channels.map(channel => [
+        id("ndl_"),
+        notificationId,
+        channel,
+        channel === "in_app" ? "delivered" : "queued_demo",
+        channel === "in_app" ? "app" : "demo_adapter",
+        channel === "in_app" ? 1 : 0,
+      ]);
+
+      const placeholders = rows
+        .map(() => "(?, ?, ?, ?, ?, ?)")
+        .join(", ");
+
+      await db.prepare(`
+        INSERT INTO notification_deliveries
+          (id, notification_id, channel, status, provider, attempts)
+        VALUES ${placeholders}
+      `).run(...rows.flat());
+    }
+  })();
 
   return notificationId;
 }
 
-export async function notifyRole(role: string, payload: Omit<NotifyInput, "userId">) {
-  const users = (await db
-    .prepare(`SELECT id FROM users WHERE role = ? AND is_active = 1`)
-    .all(role)) as Array<{ id: string }>;
-  const ids: string[] = [];
-  for (const u of users) {
-    ids.push(await notify({ ...payload, userId: u.id }));
+export async function notifyRole(
+  role: string,
+  payload: Omit<NotifyInput, "userId">,
+  organizationId: string | null
+) {
+  if (!organizationId?.trim()) {
+    console.error("[notifications] Missing organization scope", { role });
+    return [];
   }
+
+  const users = await db.prepare(`
+    SELECT id FROM users
+    WHERE role = ?
+      AND is_active = 1
+      AND organization_id = ?
+  `).all(role, organizationId) as Array<{ id: string }>;
+
+  if (!users.length) return [];
+
+  const channels = payload.channels || ["in_app", "email"];
+  const ids: string[] = [];
+  const notifications: unknown[][] = [];
+  const deliveries: unknown[][] = [];
+  const createdAt = nowIso();
+  const meta = JSON.stringify(payload.meta || {});
+
+  for (const user of users) {
+    const notificationId = id("ntf_");
+    ids.push(notificationId);
+
+    notifications.push([
+      notificationId, user.id, payload.title,
+      payload.body, payload.category, meta, createdAt
+    ]);
+
+    for (const channel of channels) {
+      deliveries.push([
+        id("ndl_"), notificationId, channel,
+        channel === "in_app" ? "delivered" : "queued_demo",
+        channel === "in_app" ? "app" : "demo_adapter",
+        channel === "in_app" ? 1 : 0
+      ]);
+    }
+  }
+
+  await db.transaction(async () => {
+    for (let i = 0; i < notifications.length; i += 1000) {
+      const batch = notifications.slice(i, i + 1000);
+      const values = batch.map(() =>
+        "(?, ?, ?, ?, ?, ?, ?)"
+      ).join(", ");
+
+      await db.prepare(`
+        INSERT INTO notifications
+          (id, user_id, title, body, category, meta, created_at)
+        VALUES ${values}
+      `).run(...batch.flat());
+    }
+
+    for (let i = 0; i < deliveries.length; i += 1000) {
+      const batch = deliveries.slice(i, i + 1000);
+      const values = batch.map(() =>
+        "(?, ?, ?, ?, ?, ?)"
+      ).join(", ");
+
+      await db.prepare(`
+        INSERT INTO notification_deliveries
+          (id, notification_id, channel, status, provider, attempts)
+        VALUES ${values}
+      `).run(...batch.flat());
+    }
+  })();
+
   return ids;
 }

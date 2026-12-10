@@ -132,7 +132,7 @@ supervisorReplacementRoutes.post("/replacements", requireSupervisorPerm("supervi
     body: `${body.requiredDesignation || "Guard"} needed (${body.shiftDate || "Today"}): ${body.reason.trim()}`,
     category: "replacement",
     meta: { replacementId: reqId, siteId: body.siteId },
-  });
+  }, c.get("supervisorCtx").user.organization_id);
 
   await auditExtended({
     actorUserId: ctx.user.id,
@@ -242,7 +242,7 @@ supervisorReplacementRoutes.post(
       body: `Supervisor recommended ${emp.full_name} for replacement ${repId}`,
       category: "replacement",
       meta: { replacementId: repId, suggestedEmployeeId: emp.id },
-    });
+    }, c.get("supervisorCtx").user.organization_id);
 
     await auditExtended({
       actorUserId: ctx.user.id,

@@ -30,6 +30,9 @@ function createPool(): Pool {
       connectionString: process.env.DATABASE_URL,
       ssl: { rejectUnauthorized: false },
       max: process.env.VERCEL === "1" ? 5 : 15,
+      connectionTimeoutMillis: 10000,
+      idleTimeoutMillis: 30000,
+      keepAlive: true,
     });
   }
 
@@ -286,6 +289,43 @@ export async function queryOne<T extends Record<string, any> = Record<string, an
 }
 
 let schemaReadyPromise: Promise<void> | null = null;
+
+export function databaseSchemaFingerprint(): string {
+  return createHash("sha256")
+    .update(readFileSync(resolveSchemaPath(), "utf8"))
+    .digest("hex");
+}
+
+export async function markDatabasePrepared(): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS sentricore_schema_readiness (
+      id TEXT PRIMARY KEY,
+      fingerprint TEXT NOT NULL,
+      prepared_at TEXT NOT NULL
+    )
+  `);
+
+  await pool.query(`
+    INSERT INTO sentricore_schema_readiness
+      (id, fingerprint, prepared_at)
+    VALUES ('current', $1, $2)
+    ON CONFLICT (id) DO UPDATE SET
+      fingerprint = excluded.fingerprint,
+      prepared_at = excluded.prepared_at
+  `, [databaseSchemaFingerprint(), nowIso()]);
+}
+
+export async function verifyDatabasePrepared(): Promise<void> {
+  const result = await pool.query<{ fingerprint: string }>(`
+    SELECT fingerprint
+    FROM sentricore_schema_readiness
+    WHERE id = 'current'
+  `);
+
+  if (result.rows[0]?.fingerprint !== databaseSchemaFingerprint()) {
+    throw new Error("Database migration required");
+  }
+}
 
 export async function initSchema(): Promise<void> {
   if (!schemaReadyPromise) {

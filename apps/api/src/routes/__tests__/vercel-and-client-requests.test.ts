@@ -21,6 +21,7 @@ vi.mock("../../db/index.js", () => {
       transaction: (fn: (tx: any) => Promise<any>) => () => fn({ prepare }),
     },
     initDb: vi.fn(async () => {}),
+    verifyDatabasePrepared: vi.fn(async () => {}),
     initSchema: vi.fn(async () => {}),
     id: (prefix = "") => `${prefix}test123456`,
     nowIso: () => "2026-12-08T10:00:00.000Z",
@@ -107,7 +108,7 @@ describe("Vercel nested API routing & public/auth endpoints", () => {
 
     await handleVercelRequest(stream, res);
     // Route is matched inside Hono via dist/vercel.js (never 404)
-    expect(statusCode || (res as any).statusCode).not.toBe(404);
+    expect(statusCode || (res as any).statusCode).toBe(200);
   });
 });
 
@@ -157,6 +158,7 @@ describe("Client Service Requests schema, permissions, and 12-stage status sync"
     testApp.use("*", async (c, next) => {
       c.set("user" as any, {
         id: "user_prospect_1",
+        organization_id: "org_test_1",
         role: "client_org_admin",
         email: "prospect@test.com",
         full_name: "Prospect User",
@@ -193,6 +195,7 @@ describe("Client Service Requests schema, permissions, and 12-stage status sync"
     mounted.use("*", async (c, next) => {
       c.set("user" as any, {
         id: "user_prospect_1",
+        organization_id: "org_test_1",
         role: "client_org_admin",
         email: "prospect@test.com",
         full_name: "Prospect User",

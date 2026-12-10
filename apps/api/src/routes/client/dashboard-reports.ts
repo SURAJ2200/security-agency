@@ -127,74 +127,74 @@ clientDashboardReportRoutes.get("/dashboard", async (c) => {
   const iExtra = effectiveSiteId ? " AND i.site_id = ?" : "";
   const rrExtra = effectiveSiteId ? " AND rr.site_id = ?" : "";
 
-  const activeSites = (
-    await db
-      .prepare(`SELECT COUNT(*) as c FROM client_sites WHERE client_id = ? AND status = 'active'${sFilter.clause}${sExtra}`)
-      .get(ctx.clientId, ...sFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
-  ).c;
-
-  const assigned = (
-    await db
-      .prepare(`SELECT COUNT(*) as c FROM deployments d WHERE d.client_id = ? AND d.status = 'active'${dFilter.clause}${dExtra}`)
-      .get(ctx.clientId, ...dFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
-  ).c;
-
   const today = new Date().toISOString().slice(0, 10);
-  const present = (
-    await db
-      .prepare(
-        `SELECT COUNT(DISTINCT a.employee_id) as c FROM attendance a
+  const canViewFinancials =
+    ctx.role === "client_org_admin" || ctx.isAdminPreview;
+
+  const dashboard = await db.prepare(`
+SELECT
+    (SELECT COUNT(*) as c FROM client_sites WHERE client_id = ? AND status = 'active'${sFilter.clause}${sExtra}) AS "activeSites",
+    (SELECT COUNT(*) as c FROM deployments d WHERE d.client_id = ? AND d.status = 'active'${dFilter.clause}${dExtra}) AS "assigned",
+    (SELECT COUNT(DISTINCT a.employee_id) as c FROM attendance a
          JOIN client_sites s ON s.id = a.site_id
-         WHERE s.client_id = ? AND substr(a.recorded_at, 1, 10) = ? AND a.type = 'check_in' AND a.validation_status = 'validated'${aFilter.clause}${aExtra}`,
-      )
-      .get(ctx.clientId, today, ...aFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
-  ).c;
-
-  const openIncidents = (
-    await db
-      .prepare(
-        `SELECT COUNT(*) as c FROM incidents i
+         WHERE s.client_id = ? AND substr(a.recorded_at, 1, 10) = ? AND a.type = 'check_in' AND a.validation_status = 'validated'${aFilter.clause}${aExtra}) AS "present",
+    (SELECT COUNT(*) as c FROM incidents i
          JOIN client_sites s ON s.id = i.site_id
-         WHERE s.client_id = ? AND COALESCE(i.client_visible, 1) = 1 AND i.status NOT IN ('resolved', 'closed')${iFilter.clause}${iExtra}`,
-      )
-      .get(ctx.clientId, ...iFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
-  ).c;
-
-  const pendingReplacements = (
-    await db
-      .prepare(
-        `SELECT COUNT(*) as c FROM replacement_requests rr
+         WHERE s.client_id = ? AND COALESCE(i.client_visible, 1) = 1 AND i.status NOT IN ('resolved', 'closed')${iFilter.clause}${iExtra}) AS "openIncidents",
+    (SELECT COUNT(*) as c FROM replacement_requests rr
          JOIN client_sites s ON s.id = rr.site_id
-         WHERE s.client_id = ? AND rr.status = 'open'${rrFilter.clause}${rrExtra}`,
-      )
-      .get(ctx.clientId, ...rrFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])) as { c: number }
-  ).c;
-
-  const pendingQuotations =
-    ctx.role === "client_org_admin" || ctx.isAdminPreview
-      ? (
-          await db
-            .prepare(
-              `SELECT COUNT(*) as c FROM quotations q
+         WHERE s.client_id = ? AND rr.status = 'open'${rrFilter.clause}${rrExtra}) AS "pendingReplacements",
+    (SELECT CASE WHEN CAST(? AS INTEGER) = 1 THEN (SELECT COUNT(*) as c FROM quotations q
                JOIN deployment_requests dr ON dr.id = q.deployment_request_id
-               WHERE dr.client_id = ? AND q.status = 'sent' AND q.approval_status = 'approved'`,
-            )
-            .get(ctx.clientId) as { c: number }
-        ).c
-      : 0;
+               WHERE dr.client_id = ? AND q.status = 'sent' AND q.approval_status = 'approved') ELSE 0 END) AS "pendingQuotations",
+    (SELECT COALESCE(json_agg(q), '[]'::json) FROM (SELECT i.id, i.amount, i.gst_amount, i.status,
+                COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_id = i.id), 0) as paid
+         FROM invoices i WHERE CAST(? AS INTEGER) = 1 AND i.client_id = ? AND i.status != 'draft') q) AS "invoices",
+    (SELECT COALESCE(json_agg(q ORDER BY q.day ASC), '[]'::json) FROM (SELECT substr(a.recorded_at, 1, 10) as day, COUNT(DISTINCT a.employee_id) as present
+       FROM attendance a
+       JOIN client_sites s ON s.id = a.site_id
+       WHERE s.client_id = ? AND a.type = 'check_in' AND substr(a.recorded_at, 1, 10) >= date('now', '-6 days')${aFilter.clause}${aExtra}
+       GROUP BY substr(a.recorded_at, 1, 10)
+       ORDER BY day ASC) q) AS "attendanceTrend",
+    (SELECT COALESCE(json_agg(q ORDER BY q.created_at DESC), '[]'::json) FROM (SELECT i.id, i.incident_code, i.category, i.severity, i.status, i.created_at, s.name as site_name
+       FROM incidents i
+       JOIN client_sites s ON s.id = i.site_id
+       WHERE s.client_id = ? AND COALESCE(i.client_visible, 1) = 1${iFilter.clause}${iExtra}
+       ORDER BY i.created_at DESC
+       LIMIT 5) q) AS "recentIncidents"
+  `).get(
+    ctx.clientId, ...sFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []),
+    ctx.clientId, ...dFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []),
+    ctx.clientId, today, ...aFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []),
+    ctx.clientId, ...iFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []),
+    ctx.clientId, ...rrFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []),
+    canViewFinancials, ctx.clientId,
+    canViewFinancials, ctx.clientId,
+    ctx.clientId, ...aFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []),
+    ctx.clientId, ...iFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : [])
+  );
+
+  if (!dashboard) throw new Error("Client dashboard unavailable");
+
+  const activeSites = Number(dashboard.activeSites ?? 0);
+  const assigned = Number(dashboard.assigned ?? 0);
+  const present = Number(dashboard.present ?? 0);
+  const openIncidents = Number(dashboard.openIncidents ?? 0);
+  const pendingReplacements = Number(dashboard.pendingReplacements ?? 0);
+  const pendingQuotations = Number(dashboard.pendingQuotations ?? 0);
 
   let outstandingAmount = 0;
   let unpaidInvoicesCount = 0;
-  if (ctx.role === "client_org_admin" || ctx.isAdminPreview) {
-    const invs = await db
-      .prepare(
-        `SELECT i.id, i.amount, i.gst_amount, i.status,
-                COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_id = i.id), 0) as paid
-         FROM invoices i WHERE i.client_id = ? AND i.status != 'draft'`,
-      )
-      .all(ctx.clientId) as any[];
-    for (const inv of invs) {
-      const due = Math.max(0, Number(inv.amount || 0) + Number(inv.gst_amount || 0) - Number(inv.paid || 0));
+
+  if (canViewFinancials) {
+    for (const inv of (dashboard.invoices ?? [])) {
+      const due = Math.max(
+        0,
+        Number(inv.amount || 0) +
+        Number(inv.gst_amount || 0) -
+        Number(inv.paid || 0)
+      );
+
       if (due > 0) {
         outstandingAmount += due;
         unpaidInvoicesCount += 1;
@@ -202,27 +202,8 @@ clientDashboardReportRoutes.get("/dashboard", async (c) => {
     }
   }
 
-  const attendanceTrend = await db
-    .prepare(
-      `SELECT substr(a.recorded_at, 1, 10) as day, COUNT(DISTINCT a.employee_id) as present
-       FROM attendance a
-       JOIN client_sites s ON s.id = a.site_id
-       WHERE s.client_id = ? AND a.type = 'check_in' AND substr(a.recorded_at, 1, 10) >= date('now', '-6 days')${aFilter.clause}${aExtra}
-       GROUP BY substr(a.recorded_at, 1, 10)
-       ORDER BY day ASC`,
-    )
-    .all(ctx.clientId, ...aFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
-
-  const recentIncidents = await db
-    .prepare(
-      `SELECT i.id, i.incident_code, i.category, i.severity, i.status, i.created_at, s.name as site_name
-       FROM incidents i
-       JOIN client_sites s ON s.id = i.site_id
-       WHERE s.client_id = ? AND COALESCE(i.client_visible, 1) = 1${iFilter.clause}${iExtra}
-       ORDER BY i.created_at DESC
-       LIMIT 5`,
-    )
-    .all(ctx.clientId, ...iFilter.params, ...(effectiveSiteId ? [effectiveSiteId] : []));
+  const attendanceTrend = dashboard.attendanceTrend ?? [];
+  const recentIncidents = dashboard.recentIncidents ?? [];
 
   return c.json({
     metrics: {

@@ -473,7 +473,7 @@ export function EmployeeExitPage() {
     queryKey: ["employee-exits"],
     queryFn: () => api<{ exits: any[] }>("/employees/admin/exits"),
   });
-  const { data: empData } = useQuery({
+  const { data: empData } = useQuery({ enabled: open,
     queryKey: ["admin-employees", "active"],
     queryFn: () => api<{ employees: any[] }>("/employees/admin?status=active"),
   });
@@ -609,7 +609,20 @@ function EmployeeOnboardingActions() {
     onSuccess: () => {
       toast.success("Employee onboarding updated");
       setEditing(false);
-      void qc.invalidateQueries();
+      const affectedKeys = [
+        ["employee-hr-onboarding", employeeId],
+        ["admin-employee-detail", employeeId],
+        ["admin-employees"],
+        ["employee-verifications"],
+        ["employee-training"],
+        ["workforce-availability"],
+        ["deployment-assignments"],
+        ["deployment-plans"],
+      ];
+
+      for (const queryKey of affectedKeys) {
+        void qc.invalidateQueries({ queryKey });
+      }
     },
     onError: (err: Error) => toast.error(err.message)
   });

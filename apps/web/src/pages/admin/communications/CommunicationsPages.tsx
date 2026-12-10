@@ -14,13 +14,12 @@ import { useAuth } from "@/lib/auth";
 
 export function NotificationsPage() {
   const qc = useQueryClient();
-  const { data, isLoading, error } = useQuery({ queryKey: ["comm-notifications"], queryFn: () => api<{ notifications: any[] }>("/notifications") });
+  const { data, isLoading, error } = useQuery({ queryKey: ["user-notifications"], queryFn: () => api<{ notifications: any[] }>("/notifications") });
   const markAllMutation = useMutation({
     mutationFn: () => api("/notifications/mark-all-read", { method: "POST" }),
     onSuccess: () => {
       toast.success("All notifications marked read");
-      void qc.invalidateQueries({ queryKey: ["comm-notifications"] });
-      void qc.invalidateQueries({ queryKey: ["admin-notifications-count"] });
+      void qc.invalidateQueries({ queryKey: ["user-notifications"] });
     },
   });
 

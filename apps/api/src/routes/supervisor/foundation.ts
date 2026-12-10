@@ -9,30 +9,42 @@ export const supervisorFoundationRoutes = new Hono();
 supervisorFoundationRoutes.get("/session", async (c) => {
   const ctx = c.get("supervisorCtx");
   const { clause, params } = sqlInClause(ctx.authorizedSiteIds);
-  const sites =
-    ctx.authorizedSiteIds.length > 0
-      ? await db
-          .prepare(
-            `SELECT s.id, s.site_code, s.name, s.city, s.state, s.status, cl.name as client_name
-             FROM client_sites s
-             JOIN clients cl ON cl.id = s.client_id
-             WHERE s.id IN ${clause}
-             ORDER BY s.name`,
-          )
-          .all(...params)
-      : [];
+  const siteSql = ctx.authorizedSiteIds.length > 0
+    ? `(SELECT COALESCE(json_agg(q ORDER BY q.name), '[]'::json)
+        FROM (
+          SELECT s.id, s.site_code, s.name, s.city, s.state,
+                 s.status, cl.name as client_name
+          FROM client_sites s
+          JOIN clients cl ON cl.id = s.client_id
+          WHERE s.id IN ${clause}
+        ) q)`
+    : "'[]'::json";
 
-  const emp = ctx.supervisorEmployeeId
-    ? await db
-        .prepare(
-          `SELECT e.id, e.employee_code, e.full_name, e.designation, e.photo_url, e.phone, e.status,
-                  b.name as branch_name, b.phone as branch_phone
-           FROM employees e
-           LEFT JOIN branches b ON b.id = COALESCE(e.branch_id, ?)
-           WHERE e.id = ?`,
-        )
-        .get(ctx.user.branch_id || null, ctx.supervisorEmployeeId)
-    : null;
+  const session = await db.prepare(`
+    SELECT
+      ${siteSql} AS sites,
+      (
+        SELECT row_to_json(q)
+        FROM (
+          SELECT e.id, e.employee_code, e.full_name,
+                 e.designation, e.photo_url, e.phone, e.status,
+                 b.name as branch_name, b.phone as branch_phone
+          FROM employees e
+          LEFT JOIN branches b
+            ON b.id = COALESCE(e.branch_id, ?)
+          WHERE e.id = ?
+        ) q
+      ) AS employee
+  `).get(
+    ...(ctx.authorizedSiteIds.length > 0 ? params : []),
+    ctx.user.branch_id || null,
+    ctx.supervisorEmployeeId || null
+  );
+
+  if (!session) throw new Error("Supervisor session unavailable");
+
+  const sites = session.sites ?? [];
+  const emp = session.employee ?? null;
 
   return c.json({
     user: {
@@ -53,7 +65,7 @@ supervisorFoundationRoutes.get("/session", async (c) => {
 supervisorFoundationRoutes.get("/dashboard", async (c) => {
   const ctx = c.get("supervisorCtx");
   const requestedSite = c.req.query("siteId");
-  if (requestedSite && requestedSite !== "all" && !ctx.isOpsOrAdmin && !ctx.authorizedSiteIds.includes(requestedSite)) {
+  if (requestedSite && requestedSite !== "all" && !ctx.authorizedSiteIds.includes(requestedSite)) {
     return c.json({ error: "Forbidden: site outside assigned supervisor scope" }, 403);
   }
 
@@ -62,11 +74,8 @@ supervisorFoundationRoutes.get("/dashboard", async (c) => {
   const metrics = await computeSiteOperationalMetrics(scopedSiteIds, today);
   const { clause, params } = sqlInClause(scopedSiteIds);
 
-  const sites =
-    scopedSiteIds.length > 0
-      ? (await db
-          .prepare(
-            `SELECT s.id, s.site_code, s.name, s.address, s.city, s.state, s.status,
+  const sitesSql = scopedSiteIds.length > 0
+    ? `(SELECT COALESCE(json_agg(q ORDER BY q.name), '[]'::json) FROM (SELECT s.id, s.site_code, s.name, s.address, s.city, s.state, s.status,
                     s.required_guards, cl.name as client_name,
                     (SELECT COUNT(DISTINCT d.employee_id) FROM deployments d WHERE d.site_id = s.id AND d.status = 'active') as assigned_count,
                     (SELECT COUNT(DISTINCT a.employee_id) FROM attendance a WHERE a.site_id = s.id AND substr(a.recorded_at, 1, 10) = ? AND a.type = 'check_in'
@@ -76,60 +85,60 @@ supervisorFoundationRoutes.get("/dashboard", async (c) => {
              FROM client_sites s
              JOIN clients cl ON cl.id = s.client_id
              WHERE s.id IN ${clause}
-             ORDER BY s.name`,
-          )
-          .all(today, ...params) as any[])
-      : [];
+             ORDER BY s.name) q)`
+    : "'[]'::json";
 
-  const upcomingShifts =
-    scopedSiteIds.length > 0
-      ? await db
-          .prepare(
-            `SELECT sh.id, sh.shift_date, sh.start_time, sh.end_time, sh.status, sh.uncovered,
+  const upcomingShiftsSql = scopedSiteIds.length > 0
+    ? `(SELECT COALESCE(json_agg(q ORDER BY q.shift_date ASC, q.start_time ASC), '[]'::json) FROM (SELECT sh.id, sh.shift_date, sh.start_time, sh.end_time, sh.status, sh.uncovered,
                     s.id as site_id, s.name as site_name,
                     e.id as employee_id, e.full_name as employee_name, e.employee_code
              FROM shifts sh
              JOIN client_sites s ON s.id = sh.site_id
              LEFT JOIN employees e ON e.id = sh.employee_id
              WHERE sh.site_id IN ${clause} AND sh.shift_date >= ? AND sh.status != 'cancelled'
-             ORDER BY sh.shift_date ASC, sh.start_time ASC LIMIT 10`,
-          )
-          .all(...params, today)
-      : [];
+             ORDER BY sh.shift_date ASC, sh.start_time ASC LIMIT 10) q)`
+    : "'[]'::json";
 
-  const recentIncidents =
-    scopedSiteIds.length > 0
-      ? await db
-          .prepare(
-            `SELECT i.id, i.incident_code, i.site_id, s.name as site_name, i.category, i.severity, i.status, i.is_emergency, i.acknowledged_at, i.created_at
+  const recentIncidentsSql = scopedSiteIds.length > 0
+    ? `(SELECT COALESCE(json_agg(q ORDER BY q.created_at DESC), '[]'::json) FROM (SELECT i.id, i.incident_code, i.site_id, s.name as site_name, i.category, i.severity, i.status, i.is_emergency, i.acknowledged_at, i.created_at
              FROM incidents i
              JOIN client_sites s ON s.id = i.site_id
              WHERE i.site_id IN ${clause}
-             ORDER BY i.created_at DESC LIMIT 8`,
-          )
-          .all(...params)
-      : [];
+             ORDER BY i.created_at DESC LIMIT 8) q)`
+    : "'[]'::json";
 
-  const dailyReportStatus =
-    scopedSiteIds.length > 0
-      ? await db
-          .prepare(
-            `SELECT dsr.site_id, s.name as site_name, dsr.id as report_id, dsr.status, dsr.submitted_at
+  const dailyReportStatusSql = scopedSiteIds.length > 0
+    ? `(SELECT COALESCE(json_agg(q ORDER BY q.site_name), '[]'::json) FROM (SELECT dsr.site_id, s.name as site_name, dsr.id as report_id, dsr.status, dsr.submitted_at
              FROM client_sites s
              LEFT JOIN daily_site_reports dsr ON dsr.site_id = s.id AND dsr.report_date = ? AND dsr.supervisor_user_id = ?
              WHERE s.id IN ${clause}
-             ORDER BY s.name`,
-          )
-          .all(today, ctx.user.id, ...params)
-      : [];
+             ORDER BY s.name) q)`
+    : "'[]'::json";
 
-  const notifications = await db
-    .prepare(`SELECT id, title, body, category, read_at, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 6`)
-    .all(ctx.user.id);
+  const dashboard = await db.prepare(`
+  SELECT
+    ${sitesSql} AS "sites",
+    ${upcomingShiftsSql} AS "upcomingShifts",
+    ${recentIncidentsSql} AS "recentIncidents",
+    ${dailyReportStatusSql} AS "dailyReportStatus",
+    (SELECT COALESCE(json_agg(q ORDER BY q.created_at DESC), '[]'::json) FROM (SELECT id, title, body, category, read_at, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 6) q) AS "notifications",
+    (SELECT COALESCE(json_agg(q ORDER BY q.full_name), '[]'::json) FROM (SELECT id, full_name, email, phone, role FROM users WHERE role IN ('operations_manager', 'branch_admin') AND is_active = 1 ORDER BY full_name LIMIT 5) q) AS "opsManagers"
+  `).get(
+    ...(scopedSiteIds.length > 0 ? [today, ...params] : []),
+    ...(scopedSiteIds.length > 0 ? [...params, today] : []),
+    ...(scopedSiteIds.length > 0 ? [...params] : []),
+    ...(scopedSiteIds.length > 0 ? [today, ctx.user.id, ...params] : []),
+    ctx.user.id
+  );
 
-  const opsManagers = await db
-    .prepare(`SELECT id, full_name, email, phone, role FROM users WHERE role IN ('operations_manager', 'branch_admin') AND is_active = 1 ORDER BY full_name LIMIT 5`)
-    .all();
+  if (!dashboard) throw new Error("Supervisor dashboard unavailable");
+
+  const sites = dashboard.sites ?? [];
+  const upcomingShifts = dashboard.upcomingShifts ?? [];
+  const recentIncidents = dashboard.recentIncidents ?? [];
+  const dailyReportStatus = dashboard.dailyReportStatus ?? [];
+  const notifications = dashboard.notifications ?? [];
+  const opsManagers = dashboard.opsManagers ?? [];
 
   return c.json({
     today,

@@ -95,8 +95,8 @@ export function EquipmentIssuancePage() {
   const [open, setOpen] = useState(false);
 
   const { data, isLoading, error } = useQuery({ queryKey: ["inv-issuances"], queryFn: () => api<{ issuances: any[] }>("/inventory/admin/issuances") });
-  const { data: itemsData } = useQuery({ queryKey: ["inv-items"], queryFn: () => api<{ items: any[] }>("/inventory/admin/items") });
-  const { data: empData } = useQuery({ queryKey: ["admin-employees", "active"], queryFn: () => api<{ employees: any[] }>("/employees/admin?status=active") });
+  const { data: itemsData } = useQuery({ enabled: open, queryKey: ["inv-items"], queryFn: () => api<{ items: any[] }>("/inventory/admin/items") });
+  const { data: empData } = useQuery({ enabled: open, queryKey: ["admin-employees", "active"], queryFn: () => api<{ employees: any[] }>("/employees/admin?status=active") });
 
   const issueMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => api("/inventory/admin/issuances", { method: "POST", json: body }),

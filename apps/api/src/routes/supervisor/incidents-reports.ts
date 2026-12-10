@@ -86,7 +86,7 @@ supervisorIncidentReportRoutes.post("/incidents", requireSupervisorPerm("supervi
     category: "incident",
     meta: { id: rowId, siteId: parsed.data.siteId, emergency: parsed.data.isEmergency },
     channels: parsed.data.isEmergency ? ["in_app", "email", "sms", "whatsapp"] : ["in_app", "email"],
-  });
+  }, c.get("supervisorCtx").user.organization_id);
 
   await auditExtended({
     actorUserId: ctx.user.id,
@@ -253,7 +253,7 @@ supervisorIncidentReportRoutes.post("/incidents/:id/updates", requireSupervisorP
         body: body.notes.trim(),
         category: "incident",
         meta: { incidentId: incId },
-      });
+      }, c.get("supervisorCtx").user.organization_id);
     } else if (body.status === "closed") {
       await db.prepare(`UPDATE incidents SET status = 'closed', resolution_notes = ?, updated_at = ? WHERE id = ?`).run(
         body.notes.trim(),
@@ -299,7 +299,7 @@ supervisorIncidentReportRoutes.post("/incidents/:id/escalate", requireSupervisor
     body: reason,
     category: "incident",
     meta: { incidentId: incId, siteId: inc.site_id },
-  });
+  }, c.get("supervisorCtx").user.organization_id);
 
   await auditExtended({
     actorUserId: ctx.user.id,
@@ -550,7 +550,7 @@ supervisorIncidentReportRoutes.post("/daily-reports/:id/submit", requireSupervis
     body: `Daily report for ${existing.report_date} awaiting review.`,
     category: "report",
     meta: { reportId, siteId: existing.site_id },
-  });
+  }, c.get("supervisorCtx").user.organization_id);
 
   await auditExtended({
     actorUserId: ctx.user.id,

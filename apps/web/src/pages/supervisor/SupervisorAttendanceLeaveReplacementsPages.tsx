@@ -52,17 +52,20 @@ export function SupervisorAttendancePage() {
         missingCheckins: any[];
         missingCheckouts: any[];
       }>(`/supervisor/attendance?siteId=${encodeURIComponent(selectedSiteId)}&date=${encodeURIComponent(date)}`),
-    refetchInterval: online ? 15_000 : false,
+    refetchInterval: online && tab === "daily" ? 15_000 : false,
+    refetchIntervalInBackground: false,
   });
 
   const { data: corrData } = useQuery({
     queryKey: ["supervisor", "attendance-corrections"],
     queryFn: () => api<{ corrections: any[] }>("/supervisor/attendance-corrections"),
+    enabled: tab === "corrections",
   });
 
   const { data: manualData } = useQuery({
     queryKey: ["supervisor", "manual-attendance"],
     queryFn: () => api<{ requests: any[] }>("/supervisor/attendance/manual-requests"),
+    enabled: tab === "manual",
   });
 
   const { data: monthlyData } = useQuery({
@@ -94,7 +97,9 @@ export function SupervisorAttendancePage() {
       }),
     onSuccess: () => {
       toast.success("Attendance rejected");
-      void qc.invalidateQueries();
+      void qc.invalidateQueries({ queryKey: ["supervisor", "attendance"] });
+      void qc.invalidateQueries({ queryKey: ["supervisor", "attendance-monthly"] });
+      void qc.invalidateQueries({ queryKey: ["supervisor", "dashboard"] });
     },
     onError: (err: Error) => toast.error(err.message),
   });

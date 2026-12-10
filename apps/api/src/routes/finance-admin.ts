@@ -8,11 +8,21 @@ export const financeAdminRoutes = new Hono();
 financeAdminRoutes.use("*", requireAdmin);
 
 financeAdminRoutes.get("/overview", requirePermission("finance", "view"), async (c) => {
-  const invoiced = (await db.prepare(`SELECT COALESCE(SUM(amount + gst_amount), 0) as v FROM invoices`).get() as { v: number }).v;
-  const received = (await db.prepare(`SELECT COALESCE(SUM(amount), 0) as v FROM payments`).get() as { v: number }).v;
-  const creditNotes = (await db.prepare(`SELECT COALESCE(SUM(total_amount), 0) as v FROM credit_notes`).get() as { v: number }).v;
-  const payrollCost = (await db.prepare(`SELECT COALESCE(SUM(total_amount), 0) as v FROM payroll_runs WHERE status IN ('approved','finalized')`).get() as { v: number }).v;
-  const expenses = (await db.prepare(`SELECT COALESCE(SUM(amount), 0) as v FROM expenses`).get() as { v: number }).v;
+  const totals = await db.prepare(`
+  SELECT
+    (SELECT COALESCE(SUM(amount + gst_amount), 0) as v FROM invoices) AS "invoiced",
+    (SELECT COALESCE(SUM(amount), 0) as v FROM payments) AS "received",
+    (SELECT COALESCE(SUM(total_amount), 0) as v FROM credit_notes) AS "creditNotes",
+    (SELECT COALESCE(SUM(total_amount), 0) as v FROM payroll_runs WHERE status IN ('approved','finalized')) AS "payrollCost",
+    (SELECT COALESCE(SUM(amount), 0) as v FROM expenses) AS "expenses"
+  `).get();
+  if (!totals) throw new Error("Finance totals unavailable");
+  const invoiced = Number(totals.invoiced ?? 0);
+  const received = Number(totals.received ?? 0);
+  const creditNotes = Number(totals.creditNotes ?? 0);
+  const payrollCost = Number(totals.payrollCost ?? 0);
+  const expenses = Number(totals.expenses ?? 0);
+
   const outstanding = Math.max(0, invoiced - received - creditNotes);
 
   return c.json({

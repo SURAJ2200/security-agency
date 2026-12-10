@@ -46,13 +46,13 @@ incidentRoutes.post("/", requireAuth, async (c) => {
     channels: parsed.data.isEmergency
       ? ["in_app", "email", "sms", "whatsapp"]
       : ["in_app", "email"],
-  });
+  }, c.get("user").organization_id);
   await notifyRole("field_supervisor", {
     title: "Incident alert",
     body: `${code} requires attention`,
     category: "incident",
     meta: { id: rowId },
-  });
+  }, c.get("user").organization_id);
 
   await audit(user.id, "report", "incident", rowId);
   return c.json({

@@ -149,12 +149,5 @@ export async function seedFoundationData() {
     await db.prepare(insertSettingSql).run(k, JSON.stringify(v));
   }
 
-  // 7. Seed initial backup verification record
-  const bkpCount = ((await db.prepare(`SELECT COUNT(*) as c FROM backup_history WHERE organization_id = ?`).get(org.id)) as { c: number }).c;
-  if (bkpCount === 0) {
-    await db.prepare(
-      `INSERT INTO backup_history (id, organization_id, backup_type, status, notes, verified_at)
-       VALUES (?, ?, 'postgresql_snapshot', 'verified', 'Initial PostgreSQL schema and database verification', ?)`,
-    ).run(id("bkp_"), org.id, nowIso());
-  }
+  // Backup verification records must only be created after actual backup verification.
 }

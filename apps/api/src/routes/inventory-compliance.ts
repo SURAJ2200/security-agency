@@ -11,7 +11,7 @@ complianceAdminRoutes.use("*", requireAuth, requireAdmin);
 
 // --- Inventory ---
 inventoryAdminRoutes.get("/items", requirePermission("inventory", "view"), async (c) => {
-  return c.json({ items: await db.prepare(`SELECT * FROM inventory_items ORDER BY name`).all() });
+  return c.json({ items: await db.prepare(`SELECT * FROM inventory_items WHERE organization_id = ? ORDER BY name`).all(c.get("user").organization_id) });
 });
 
 inventoryAdminRoutes.post("/items", requirePermission("inventory", "create"), async (c) => {
@@ -149,16 +149,16 @@ inventoryAdminRoutes.post("/issuances/:id/return", requirePermission("inventory"
 
 inventoryAdminRoutes.get("/alerts", requirePermission("inventory", "view"), async (c) => {
   const lowStock = await db
-    .prepare(`SELECT * FROM inventory_items WHERE quantity <= reorder_level ORDER BY quantity ASC`)
-    .all();
+    .prepare(`SELECT * FROM inventory_items WHERE organization_id = ? AND quantity <= reorder_level ORDER BY quantity ASC`)
+    .all(c.get("user").organization_id);
   return c.json({ lowStock });
 });
 
 // --- Compliance ---
 complianceAdminRoutes.get("/records", requirePermission("compliance", "view"), async (c) => {
   const category = c.req.query("category");
-  let sql = `SELECT * FROM compliance_records WHERE 1=1`;
-  const params: unknown[] = [];
+  let sql = `SELECT * FROM compliance_records WHERE organization_id = ?`;
+  const params: unknown[] = [c.get("user").organization_id];
   if (category) {
     sql += ` AND category = ?`;
     params.push(category);
@@ -192,14 +192,14 @@ complianceAdminRoutes.get("/employees", requirePermission("compliance", "view"),
   const rows = await db
     .prepare(
       `SELECT id, employee_code, full_name, designation, verification_status, training_status, status
-       FROM employees WHERE status = 'active' ORDER BY full_name`,
+       FROM employees WHERE status = 'active' AND organization_id = ? ORDER BY full_name`,
     )
-    .all();
+    .all(c.get("user").organization_id);
   return c.json({ employees: rows });
 });
 
 complianceAdminRoutes.get("/insurance", requirePermission("compliance", "view"), async (c) => {
-  return c.json({ policies: await db.prepare(`SELECT * FROM insurance_policies ORDER BY expiry_date ASC`).all() });
+  return c.json({ policies: await db.prepare(`SELECT * FROM insurance_policies WHERE organization_id = ? ORDER BY expiry_date ASC`).all(c.get("user").organization_id) });
 });
 
 complianceAdminRoutes.post("/insurance", requirePermission("compliance", "create"), async (c) => {
@@ -224,18 +224,37 @@ complianceAdminRoutes.post("/insurance", requirePermission("compliance", "create
 });
 
 complianceAdminRoutes.get("/expiring", requirePermission("compliance", "view"), async (c) => {
-  const licenses = await db
-    .prepare(`SELECT id, title, category, expires_at FROM compliance_records WHERE expires_at IS NOT NULL AND expires_at <= date('now', '+90 days')`)
-    .all();
-  const insurance = await db
-    .prepare(`SELECT id, policy_number as title, policy_type as category, expiry_date as expires_at FROM insurance_policies WHERE expiry_date <= date('now', '+90 days')`)
-    .all();
-  const employeeDocs = await db
-    .prepare(
-      `SELECT d.id, d.doc_type as title, e.full_name as category, d.expires_at
-       FROM employee_documents d JOIN employees e ON e.id = d.employee_id
-       WHERE d.expires_at IS NOT NULL AND d.expires_at <= date('now', '+90 days')`,
-    )
-    .all();
-  return c.json({ expiring: [...licenses, ...insurance, ...employeeDocs] });
+  const user = c.get("user");
+
+  const expiring = await db.prepare(`
+    SELECT id, title, category, expires_at
+    FROM compliance_records
+    WHERE organization_id = ?
+      AND expires_at IS NOT NULL
+      AND expires_at <= date('now', '+90 days')
+
+    UNION ALL
+
+    SELECT id, policy_number AS title,
+      policy_type AS category, expiry_date AS expires_at
+    FROM insurance_policies
+    WHERE organization_id = ?
+      AND expiry_date <= date('now', '+90 days')
+
+    UNION ALL
+
+    SELECT d.id, d.doc_type AS title,
+      e.full_name AS category, d.expires_at
+    FROM employee_documents d
+    JOIN employees e ON e.id = d.employee_id
+    WHERE e.organization_id = ?
+      AND d.expires_at IS NOT NULL
+      AND d.expires_at <= date('now', '+90 days')
+  `).all(
+    user.organization_id,
+    user.organization_id,
+    user.organization_id
+  );
+
+  return c.json({ expiring });
 });

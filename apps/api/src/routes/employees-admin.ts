@@ -587,24 +587,58 @@ employeeAdminRoutes.get("/detail/:id", requirePermission("employees", "view"), a
 
   const canSeeConfidential =
     user.role === "super_admin" || user.role === "hr_manager";
-  const privateDetails = canSeeConfidential
-    ? await db.prepare(`SELECT * FROM employee_private_details WHERE employee_id = ?`).get(empId)
-    : null;
-  const documents = canSeeConfidential
-    ? await db.prepare(`SELECT * FROM employee_documents WHERE employee_id = ?`).all(empId)
-    : [];
-  const verifications = await db
-    .prepare(`SELECT * FROM employee_verifications WHERE employee_id = ? ORDER BY created_at DESC`)
-    .all(empId);
-  const training = await db.prepare(`SELECT * FROM training_records WHERE employee_id = ?`).all(empId);
-  const deployments = await db
-    .prepare(
-      `SELECT d.*, s.name as site_name FROM deployments d JOIN client_sites s ON s.id = d.site_id WHERE d.employee_id = ?`,
-    )
-    .all(empId);
-  const idCards = await db
-    .prepare(`SELECT * FROM employee_id_cards WHERE employee_id = ? ORDER BY created_at DESC`)
-    .all(empId);
+  const details = await db.prepare(`
+    SELECT
+      CASE WHEN CAST(? AS INTEGER) = 1 THEN (
+        SELECT row_to_json(q)
+        FROM (
+          SELECT * FROM employee_private_details
+          WHERE employee_id = ? LIMIT 1
+        ) q
+      ) ELSE NULL END AS private_details,
+      CASE WHEN CAST(? AS INTEGER) = 1 THEN (
+        SELECT COALESCE(json_agg(q), '[]'::json)
+        FROM employee_documents q
+        WHERE q.employee_id = ?
+      ) ELSE '[]'::json END AS documents,
+      (
+        SELECT COALESCE(json_agg(q ORDER BY q.created_at DESC), '[]'::json)
+        FROM employee_verifications q
+        WHERE q.employee_id = ?
+      ) AS verifications,
+      (
+        SELECT COALESCE(json_agg(q), '[]'::json)
+        FROM training_records q
+        WHERE q.employee_id = ?
+      ) AS training,
+      (
+        SELECT COALESCE(json_agg(q), '[]'::json)
+        FROM (
+          SELECT d.*, s.name AS site_name
+          FROM deployments d
+          JOIN client_sites s ON s.id = d.site_id
+          WHERE d.employee_id = ?
+        ) q
+      ) AS deployments,
+      (
+        SELECT COALESCE(json_agg(q ORDER BY q.created_at DESC), '[]'::json)
+        FROM employee_id_cards q
+        WHERE q.employee_id = ?
+      ) AS id_cards
+  `).get(
+    canSeeConfidential, empId,
+    canSeeConfidential, empId,
+    empId, empId, empId, empId
+  );
+
+  if (!details) throw new Error("Employee details unavailable");
+
+  const privateDetails = details.private_details ?? null;
+  const documents = details.documents ?? [];
+  const verifications = details.verifications ?? [];
+  const training = details.training ?? [];
+  const deployments = details.deployments ?? [];
+  const idCards = details.id_cards ?? [];
 
   return c.json({
     employee,

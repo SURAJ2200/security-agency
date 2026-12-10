@@ -80,41 +80,54 @@ export function SupervisorOperationsPage() {
     }
   }, []);
 
-  const { data: patrolData, isLoading } = useQuery({
+  const patrolQuery = useQuery({
     queryKey: ["supervisor", "patrols", selectedSiteId],
     queryFn: () => api<{ checkpoints: any[]; logs: any[]; flags: any[]; summary: any }>(`/supervisor/patrols?siteId=${encodeURIComponent(selectedSiteId)}`),
+    enabled: activeTab === "patrols",
   });
+  const patrolData = patrolQuery.data;
 
-  const { data: tplData } = useQuery({
+  const templateQuery = useQuery({
     queryKey: ["supervisor", "inspection-templates"],
     queryFn: () => api<{ templates: any[] }>("/supervisor/inspection-templates"),
+    enabled: activeTab === "inspections",
   });
+  const tplData = templateQuery.data;
 
-  const { data: inspData } = useQuery({
+  const inspectionQuery = useQuery({
     queryKey: ["supervisor", "inspections", selectedSiteId],
     queryFn: () => api<{ inspections: any[]; scheduledRequests: any[] }>(`/supervisor/inspections?siteId=${encodeURIComponent(selectedSiteId)}`),
+    enabled: activeTab === "inspections",
   });
+  const inspData = inspectionQuery.data;
 
-  const { data: tasksData } = useQuery({
+  const tasksQuery = useQuery({
     queryKey: ["supervisor", "tasks", selectedSiteId],
     queryFn: () => api<{ tasks: any[] }>(`/supervisor/tasks?siteId=${encodeURIComponent(selectedSiteId)}`),
+    enabled: activeTab === "tasks",
   });
+  const tasksData = tasksQuery.data;
 
-  const { data: wfData } = useQuery({
+  const workforceQuery = useQuery({
     queryKey: ["supervisor", "workforce-for-tasks", selectedSiteId],
     queryFn: () => api<{ workforce: any[] }>(`/supervisor/workforce?siteId=${encodeURIComponent(selectedSiteId)}`),
+    enabled: activeTab === "tasks",
   });
+  const wfData = workforceQuery.data;
 
-  const { data: caData } = useQuery({
+  const correctiveQuery = useQuery({
     queryKey: ["supervisor", "corrective-actions", selectedSiteId],
     queryFn: () => api<{ actions: any[] }>(`/supervisor/corrective-actions?siteId=${encodeURIComponent(selectedSiteId)}`),
+    enabled: activeTab === "corrective",
   });
+  const caData = correctiveQuery.data;
 
-  const { data: taskShiftsData } = useQuery({
+  const taskShiftsQuery = useQuery({
     queryKey: ["supervisor", "shifts-for-tasks", taskSiteId || selectedSiteId],
     queryFn: () => api<{ shifts: any[] }>(`/supervisor/shifts?siteId=${encodeURIComponent(taskSiteId || selectedSiteId)}`),
     enabled: activeTab === "tasks",
   });
+  const taskShiftsData = taskShiftsQuery.data;
 
   const flagMut = useMutation({
     mutationFn: () =>
@@ -205,7 +218,14 @@ export function SupervisorOperationsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+  const activeQueries =
+    activeTab === "patrols" ? [patrolQuery] :
+    activeTab === "inspections" ? [templateQuery, inspectionQuery] :
+    activeTab === "tasks" ? [tasksQuery, workforceQuery, taskShiftsQuery] :
+    activeTab === "corrective" ? [correctiveQuery] : [];
+
+  const activeLoading = activeQueries.some(q => q.isLoading);
+  const activeError = activeQueries.find(q => q.isError);
 
   return (
     <div className="space-y-5">
@@ -214,9 +234,9 @@ export function SupervisorOperationsPage() {
         <div className="flex flex-wrap gap-1.5">
           {[
             { id: "patrols", label: "Patrol Monitoring" },
-            { id: "inspections", label: `Site Inspections (${(inspData?.inspections || []).length})` },
-            { id: "tasks", label: `Assigned Tasks (${(tasksData?.tasks || []).length})` },
-            { id: "corrective", label: `Corrective Actions (${(caData?.actions || []).length})` },
+            { id: "inspections", label: inspData ? `Site Inspections (${(inspData.inspections || []).length})` : "Site Inspections" },
+            { id: "tasks", label: tasksData ? `Assigned Tasks (${(tasksData.tasks || []).length})` : "Assigned Tasks" },
+            { id: "corrective", label: caData ? `Corrective Actions (${(caData.actions || []).length})` : "Corrective Actions" },
           ].map((tItem) => (
             <button
               key={tItem.id}
@@ -232,7 +252,31 @@ export function SupervisorOperationsPage() {
         </div>
       </div>
 
-      {activeTab === "patrols" && (
+      {activeLoading && (
+        <Skeleton className="h-80 w-full rounded-xl" />
+      )}
+
+      {activeError && (
+        <Card className="space-y-3 p-4">
+          <p className="text-sm text-red-600">
+            Unable to load this section. Please retry.
+          </p>
+          <Button
+            size="sm"
+            onClick={() => {
+              void Promise.allSettled(
+                activeQueries
+                  .filter(q => q.isError)
+                  .map(q => q.refetch())
+              );
+            }}
+          >
+            Retry
+          </Button>
+        </Card>
+      )}
+
+      {activeTab === "patrols" && !activeLoading && !activeError && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Card className="p-4"><p className="text-xs text-slate">Expected Checkpoints</p><p className="mt-1 text-2xl font-bold">{patrolData?.summary?.expectedCheckpoints || 0}</p></Card>
@@ -283,7 +327,7 @@ export function SupervisorOperationsPage() {
         </div>
       )}
 
-      {activeTab === "inspections" && (
+      {activeTab === "inspections" && !activeLoading && !activeError && (
         <div className="grid gap-6 lg:grid-cols-12">
           <Card className="space-y-3 p-4 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -439,7 +483,7 @@ export function SupervisorOperationsPage() {
         </div>
       )}
 
-      {activeTab === "tasks" && (
+      {activeTab === "tasks" && !activeLoading && !activeError && (
         <div className="grid gap-6 lg:grid-cols-12">
           <Card className="space-y-3 p-4 lg:col-span-5">
             <h2 className="text-sm font-bold">Assign Operational Task to Guard</h2>
@@ -492,7 +536,7 @@ export function SupervisorOperationsPage() {
         </div>
       )}
 
-      {activeTab === "corrective" && (
+      {activeTab === "corrective" && !activeLoading && !activeError && (
         <Card className="space-y-3 p-4">
           <h2 className="text-sm font-bold">Corrective Actions Queue</h2>
           {(caData?.actions || []).map((ca) => (
@@ -550,6 +594,7 @@ export function SupervisorIncidentsPage() {
     queryKey: ["supervisor", "incidents", selectedSiteId],
     queryFn: () => api<{ incidents: any[]; emergencies: any[] }>(`/supervisor/incidents?siteId=${encodeURIComponent(selectedSiteId)}`),
     refetchInterval: online ? 15_000 : false,
+    refetchIntervalInBackground: false,
   });
 
   const { data: detailData } = useQuery({

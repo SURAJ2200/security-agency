@@ -192,6 +192,13 @@ supervisorAttendanceLeaveRoutes.post(
 
     const att = await db.prepare(`SELECT * FROM attendance WHERE id = ?`).get(attId) as any;
     if (!att) return c.json({ error: "Attendance record not found" }, 404);
+
+    if (!await employeeInSupervisorScope(ctx, att.employee_id, att.site_id)) {
+      return c.json({
+        error: "Employee is outside your reporting scope"
+      }, 403);
+    }
+
     if (!assertSiteInScope(ctx, att.site_id)) {
       return c.json({ error: "Forbidden: attendance record belongs to unassigned site" }, 403);
     }
@@ -236,19 +243,27 @@ supervisorAttendanceLeaveRoutes.post(
 
     const now = nowIso();
     // Preserve recorded_at strictly — only update verification metadata
-    await db.transaction(async () => {
-      await db.prepare(
+    const reviewApplied = await db.transaction(async () => {
+      const updated = await db.prepare(
         `UPDATE attendance
          SET validation_status = ?, server_validated = ?, flagged = ?,
              verified_by = ?, verified_at = ?, verification_remarks = ?
-         WHERE id = ?`,
+         WHERE id = ?
+ AND validation_status IN ('pending', 'needs_review', 'pending_verification')`,
       ).run(status, rejected ? 0 : 1, rejected ? 1 : 0, ctx.user.id, now, remarks || "Verified by field supervisor", attId);
+
+      if (updated.changes !== 1) return false;
 
       if (!rejected) await db.prepare(
         `INSERT INTO attendance_verifications (id, attendance_id, site_id, supervisor_user_id, decision, remarks)
          VALUES (?, ?, ?, ?, 'verified', ?)`,
       ).run(id("attv_"), attId, att.site_id, ctx.user.id, body.remarks || null);
+      return true;
     })();
+
+    if (!reviewApplied) {
+      return c.json({ error: "Attendance already reviewed" }, 409);
+    }
 
     const emp = await db.prepare(`SELECT user_id, full_name FROM employees WHERE id = ?`).get(att.employee_id) as
       | { user_id: string | null; full_name: string }
@@ -292,21 +307,51 @@ supervisorAttendanceLeaveRoutes.post(
 
     const att = await db.prepare(`SELECT * FROM attendance WHERE id = ?`).get(attId) as any;
     if (!att) return c.json({ error: "Attendance record not found" }, 404);
+
+    if (!await employeeInSupervisorScope(ctx, att.employee_id, att.site_id)) {
+      return c.json({
+        error: "Employee is outside your reporting scope"
+      }, 403);
+    }
+
     if (!assertSiteInScope(ctx, att.site_id)) return c.json({ error: "Forbidden" }, 403);
 
     const decision = body.decision === "clarification_requested" ? "clarification_requested" : "flagged";
-    await db.transaction(async () => {
-      await db.prepare(
+    const flagApplied = await db.transaction(async () => {
+      const date = new Date(att.recorded_at)
+        .toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+      const period = await db.prepare(`
+        SELECT status FROM attendance_periods
+        WHERE period_month = ?
+      `).get(date.slice(0, 7)) as any;
+
+      if (period?.status === "finalized") return false;
+
+      const updated = await db.prepare(
         `UPDATE attendance
-         SET validation_status = 'needs_review', flagged = 1, flag_reason = ?, verification_remarks = ?
-         WHERE id = ?`,
-      ).run(body.reason!.trim(), body.reason!.trim(), attId);
+         SET validation_status = 'needs_review', server_validated = 0,
+             flagged = 1, flag_reason = ?, verification_remarks = ?
+         WHERE id = ?
+           AND validation_status IN ('pending', 'needs_review', 'pending_verification')
+           AND (
+             COALESCE(flagged, 0) = 0
+             OR COALESCE(flag_reason, '') <> ?
+           )`,
+      ).run(body.reason!.trim(), body.reason!.trim(), attId, body.reason!.trim());
+
+      if (updated.changes !== 1) return false;
 
       await db.prepare(
         `INSERT INTO attendance_verifications (id, attendance_id, site_id, supervisor_user_id, decision, remarks)
          VALUES (?, ?, ?, ?, ?, ?)`,
       ).run(id("attv_"), attId, att.site_id, ctx.user.id, decision, body.reason!.trim());
+      return true;
     })();
+
+    if (!flagApplied) {
+      return c.json({ error: "Attendance already reviewed, flagged or period finalized" }, 409);
+    }
 
     const emp = await db.prepare(`SELECT user_id, full_name FROM employees WHERE id = ?`).get(att.employee_id) as
       | { user_id: string | null; full_name: string }
@@ -327,7 +372,7 @@ supervisorAttendanceLeaveRoutes.post(
         body: `${emp?.full_name || "Employee"}: ${body.reason.trim()}`,
         category: "attendance",
         meta: { attendanceId: attId, siteId: att.site_id },
-      });
+      }, c.get("supervisorCtx").user.organization_id);
     }
 
     await auditExtended({
@@ -405,7 +450,7 @@ supervisorAttendanceLeaveRoutes.post(
       body: `${parsed.data.reason}: ${parsed.data.notes}`,
       category: "attendance",
       meta: { manualRequestId: reqId, siteId: parsed.data.siteId },
-    });
+    }, c.get("supervisorCtx").user.organization_id);
 
     await auditExtended({
       actorUserId: ctx.user.id,
@@ -501,7 +546,7 @@ supervisorAttendanceLeaveRoutes.post(
       body: `Supervisor reviewed correction for ${corr.shift_date}: ${body.notes || corr.reason}`,
       category: "attendance",
       meta: { correctionId: corrId },
-    });
+    }, c.get("supervisorCtx").user.organization_id);
 
     await auditExtended({
       actorUserId: ctx.user.id,
@@ -567,7 +612,7 @@ supervisorAttendanceLeaveRoutes.post(
       body: `${body.requestedHours}h recommended for ${body.shiftDate}: ${body.reason.trim()}`,
       category: "attendance",
       meta: { overtimeId: otId, siteId: body.siteId },
-    });
+    }, c.get("supervisorCtx").user.organization_id);
 
     return c.json({ id: otId, status: "pending" }, 201);
   },
@@ -698,7 +743,7 @@ supervisorAttendanceLeaveRoutes.post("/leave/:id/review", requireSupervisorPerm(
     body: `${leave.start_date} to ${leave.end_date}: ${body.notes || "Reviewed for operational coverage"}`,
     category: "leave",
     meta: { leaveId },
-  });
+  }, c.get("supervisorCtx").user.organization_id);
 
   if (body.decision === "clarification") {
     const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(leave.employee_id) as

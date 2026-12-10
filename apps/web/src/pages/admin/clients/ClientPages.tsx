@@ -272,7 +272,7 @@ export function ClientSitesPage() {
     queryKey: ["admin-client-sites"],
     queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites"),
   });
-  const { data: clientsData } = useQuery({
+  const { data: clientsData } = useQuery({ enabled: open,
     queryKey: ["admin-clients"],
     queryFn: () => api<{ clients: any[] }>("/clients/admin"),
   });

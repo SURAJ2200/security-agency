@@ -18,8 +18,8 @@ export function LeaveRequestsPage() {
   const [open, setOpen] = useState(false);
 
   const { data, isLoading, error } = useQuery({ queryKey: ["hr-leave-requests"], queryFn: () => api<{ requests: any[] }>("/hr/admin/leave-requests") });
-  const { data: empData } = useQuery({ queryKey: ["admin-employees", "active"], queryFn: () => api<{ employees: any[] }>("/employees/admin?status=active") });
-  const { data: typesData } = useQuery({ queryKey: ["hr-leave-policies"], queryFn: () => api<{ policies: any[] }>("/hr/admin/leave-policies") });
+  const { data: empData } = useQuery({ enabled: open, queryKey: ["admin-employees", "active"], queryFn: () => api<{ employees: any[] }>("/employees/admin?status=active") });
+  const { data: typesData } = useQuery({ enabled: open, queryKey: ["hr-leave-policies"], queryFn: () => api<{ policies: any[] }>("/hr/admin/leave-policies") });
 
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => api("/hr/admin/leave-requests", { method: "POST", json: body }),

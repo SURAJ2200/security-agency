@@ -72,9 +72,13 @@ export async function getRoleRecord(roleCode: string): Promise<{
 export async function requireAuth(c: Context, next: Next) {
   const token = getBearer(c);
   if (!token) return c.json({ error: "Unauthorized" }, 401);
-  const user = await loadUserByToken(token);
+  // Reuse the authenticated user from the same request.
+  // The default auth middleware already validates the session.
+  const user = c.get("user") ?? await loadUserByToken(token);
   if (!user) return c.json({ error: "Unauthorized" }, 401);
-  const access = await computeEffectiveAccess(user.id);
+
+  // Reuse permissions only within this request.
+  const access = c.get("access") ?? await computeEffectiveAccess(user.id, user);
   if (!access) return c.json({ error: "Unauthorized" }, 401);
   c.set("user", user);
   c.set("access", access);

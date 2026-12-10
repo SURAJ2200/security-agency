@@ -29,7 +29,15 @@ export function LiveAttendancePage() {
       toast.success("Attendance reviewed successfully");
       setReview(null);
       setRemarks("");
-      void qc.invalidateQueries();
+      void qc.invalidateQueries({
+        predicate: ({ queryKey }) => {
+          const key = String(queryKey[0] ?? "");
+          return key.startsWith("attendance-") ||
+            key.includes("dashboard") ||
+            key.includes("timesheet") ||
+            key.includes("live-operations");
+        },
+      });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -152,8 +160,8 @@ export function DailyAttendancePage() {
     queryKey: ["attendance-daily", date],
     queryFn: () => api<{ records: any[] }>(`/attendance/admin/daily?date=${date}`),
   });
-  const { data: empData } = useQuery({ queryKey: ["admin-employees", "active"], queryFn: () => api<{ employees: any[] }>("/employees/admin?status=active") });
-  const { data: siteData } = useQuery({ queryKey: ["admin-client-sites"], queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites") });
+  const { data: empData } = useQuery({ queryKey: ["admin-employees", "active"], queryFn: () => api<{ employees: any[] }>("/employees/admin?status=active"), enabled: open });
+  const { data: siteData } = useQuery({ queryKey: ["admin-client-sites"], queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites"), enabled: open });
 
   const manualMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => api("/attendance/admin/manual", { method: "POST", json: body }),

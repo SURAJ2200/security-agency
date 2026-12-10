@@ -1,3 +1,4 @@
+import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import { BRAND, SERVICE_SLUGS } from "@sentricore/shared";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, LayoutDashboard, Menu, Shield, X } from "lucide-react";
@@ -124,7 +125,7 @@ export function PublicShell() {
         )}
       </header>
 
-      <Outlet />
+      <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
 
       <footer className="border-t border-navy/10 bg-navy text-cloud">
         <div className="mx-auto grid max-w-7xl gap-8 px-4 py-14 sm:grid-cols-2 md:grid-cols-4">
