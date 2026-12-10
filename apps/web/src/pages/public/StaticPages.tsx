@@ -1,6 +1,7 @@
 import { PUBLIC_IMAGES, PublicButton, PublicPageHeader, useDocumentSeo, usePublicWebsite } from "@/components/public/PublicUI";
+import { getServiceContentProfile } from "@/data/publicServiceCatalog";
 import { SERVICE_SLUGS } from "@sentricore/shared";
-import { ArrowRight, ChevronDown } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Input } from "@/components/ui/input";
@@ -12,7 +13,7 @@ const SERVICE_IMAGE_MAP: Record<string, string> = {
   "residential-security": PUBLIC_IMAGES.services.residential,
   "housing-society-apartment-security": PUBLIC_IMAGES.services.residential,
   "industrial-factory-security": PUBLIC_IMAGES.services.industrial,
-  "warehouse-logistics-security": PUBLIC_IMAGES.services.industrial,
+  "warehouse-logistics-security": PUBLIC_IMAGES.services.warehouse,
   "hospital-security": PUBLIC_IMAGES.services.healthcare,
   "retail-shopping-mall-security": PUBLIC_IMAGES.services.retail,
   "cctv-monitoring": PUBLIC_IMAGES.services.monitoring,
@@ -69,20 +70,99 @@ export function AboutPage() {
       </section>
 
       <section className="pub-section border-t border-[#DEDEDA] bg-[#F5F4F0]">
-        <div className="pub-container grid gap-6 md:grid-cols-2">
-          <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6 md:p-8">
-            <h3 className="pub-h3 text-[#222222]">Our Mission</h3>
+        <div className="pub-container grid gap-6 md:grid-cols-3">
+          <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
+            <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">Philosophy</p>
+            <h3 className="pub-h3 mt-1 text-[#222222]">Protection. Discipline. Trust.</h3>
+            <p className="mt-3 text-[15px] leading-[1.62] text-[#555555]">
+              Every site deployment is built around alert uniformed presence, clear post instructions and respectful
+              conduct toward employees, residents and visitors.
+            </p>
+          </div>
+          <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
+            <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">Mission</p>
+            <h3 className="pub-h3 mt-1 text-[#222222]">Our Mission</h3>
             <p className="mt-3 text-[15px] leading-[1.62] text-[#555555]">
               {pageItem?.data?.mission ||
                 "Deliver dependable protection and clear operational transparency for every client site, backed by documented compliance and verifiable attendance."}
             </p>
           </div>
-          <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6 md:p-8">
-            <h3 className="pub-h3 text-[#222222]">Our Operating Principles</h3>
+          <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
+            <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">Standards</p>
+            <h3 className="pub-h3 mt-1 text-[#222222]">Operating Principles</h3>
             <p className="mt-3 text-[15px] leading-[1.62] text-[#555555]">
               {pageItem?.data?.principles ||
-                "We avoid exaggerated claims and focus on consistent staffing, timely supervisor check-ins, clear incident escalation and responsive client support."}
+                "We focus on consistent staffing, timely supervisor check-ins, clear incident escalation and responsive client support without exaggerated claims."}
             </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="pub-section border-t border-[#DEDEDA] bg-white">
+        <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-6">
+            <img
+              src={PUBLIC_IMAGES.training.src}
+              alt={PUBLIC_IMAGES.training.alt}
+              width={800}
+              height={600}
+              loading="lazy"
+              className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] object-cover object-top"
+            />
+            <img
+              src={PUBLIC_IMAGES.morningParade.src}
+              alt={PUBLIC_IMAGES.morningParade.alt}
+              width={800}
+              height={600}
+              loading="lazy"
+              className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] object-cover object-top"
+            />
+          </div>
+          <div className="min-w-0 lg:col-span-6">
+            <h2 className="pub-h2 text-[#222222]">Workforce training &amp; shift discipline</h2>
+            <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
+              RajForce personnel undergo classroom orientation and site-specific induction covering visitor handling,
+              gate documentation, emergency escalation and workplace safety awareness. Daily shift parades reinforce
+              uniformity and readiness.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="pub-section border-t border-[#DEDEDA] bg-[#F5F4F0]">
+        <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-6">
+            <h2 className="pub-h2 text-[#222222]">Management oversight &amp; client coordination</h2>
+            <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
+              Operations managers and field supervisors regularly review site requirements, shift handovers and client
+              feedback. Every deployment has clear escalation contacts and portal visibility for authorized client teams.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <PublicButton to="/request-deployment" variant="primary">
+                Request a Quote
+              </PublicButton>
+              <PublicButton to="/industries" variant="secondary">
+                Industries Served
+              </PublicButton>
+            </div>
+          </div>
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-6">
+            <img
+              src={PUBLIC_IMAGES.managementMeeting.src}
+              alt={PUBLIC_IMAGES.managementMeeting.alt}
+              width={800}
+              height={600}
+              loading="lazy"
+              className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] bg-white object-cover object-top"
+            />
+            <img
+              src={PUBLIC_IMAGES.clientMeeting.src}
+              alt={PUBLIC_IMAGES.clientMeeting.alt}
+              width={800}
+              height={600}
+              loading="lazy"
+              className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] bg-white object-cover object-top"
+            />
           </div>
         </div>
       </section>
@@ -185,125 +265,235 @@ export function ServicesIndexPage() {
 
 export function ServiceDetailPage() {
   const { slug = "" } = useParams();
-  const [service, setService] = useState<any>(null);
+  const [cmsService, setCmsService] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     setLoading(true);
     void api<{ service: any }>(`/public/services/${slug}`)
-      .then((d) => setService(d.service))
+      .then((d) => setCmsService(d.service))
       .catch(() =>
         api<{ service: any }>(`/cms/services/${slug}`)
-          .then((d) => setService(d.service))
-          .catch(() => setService(null)),
+          .then((d) => setCmsService(d.service))
+          .catch(() => setCmsService(null)),
       )
       .finally(() => setLoading(false));
   }, [slug]);
 
-  useDocumentSeo(service?.title, service?.overview);
+  const profile = getServiceContentProfile(slug);
+  const title = cmsService?.title || profile.title;
+  const overview = cmsService?.overview || profile.overview;
+  const imageUrl = cmsService?.imageUrl || profile.imageUrl;
+  const imageAlt = cmsService?.imageAlt || profile.imageAlt;
+  const includes: string[] = cmsService?.responsibilities?.length ? cmsService.responsibilities : profile.includes;
+  const benefits: string[] = cmsService?.benefits?.length ? cmsService.benefits : profile.benefits;
+  const process: string[] = cmsService?.process?.length ? cmsService.process : profile.process;
+  const faqs: Array<{ q: string; a: string }> = cmsService?.faqs?.length ? cmsService.faqs : profile.faqs;
+  const related = profile.relatedSlugs.map((s) => getServiceContentProfile(s));
 
-  if (loading) {
+  useDocumentSeo(title, overview);
+
+  if (loading && !cmsService && !profile) {
     return <div className="pub-container py-16 text-[16px] text-[#555555]">Loading service details...</div>;
-  }
-
-  if (!service) {
-    return (
-      <div className="pub-container py-16">
-        <h1 className="pub-h2 text-[#222222]">Service details unavailable</h1>
-        <p className="mt-2 text-[15px] text-[#555555]">
-          This service may be unpublished or unavailable. Please browse our full services directory.
-        </p>
-        <div className="mt-6 flex gap-3">
-          <PublicButton to="/services" variant="secondary">
-            All Services
-          </PublicButton>
-          <PublicButton to="/request-deployment" variant="primary">
-            Request a Quote
-          </PublicButton>
-        </div>
-      </div>
-    );
   }
 
   return (
     <>
-      <PublicPageHeader
-        title={service.title}
-        subtitle={service.overview}
-        breadcrumbs={[
-          { label: "Home", to: "/" },
-          { label: "Services", to: "/services" },
-          { label: service.title },
-        ]}
-      />
+      {/* Section A: Compact Service Hero */}
+      <section className="relative flex min-h-[300px] items-center overflow-hidden border-b border-[#DEDEDA] bg-[#1E242B] py-10 md:min-h-[360px]">
+        <img
+          src={imageUrl}
+          alt={imageAlt}
+          width={1400}
+          height={700}
+          fetchPriority="high"
+          className="absolute inset-0 h-full w-full object-cover object-center"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0"
+          style={{
+            background: "linear-gradient(90deg, rgba(18, 22, 28, 0.86) 0%, rgba(18, 22, 28, 0.68) 60%, rgba(18, 22, 28, 0.45) 100%)",
+          }}
+        />
+        <div className="pub-container relative z-10 w-full">
+          <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-1.5 text-[13px] text-white/75">
+            <Link to="/" className="hover:text-white">Home</Link>
+            <span>/</span>
+            <Link to="/services" className="hover:text-white">Services</Link>
+            <span>/</span>
+            <span className="text-white">{title}</span>
+          </nav>
+          <h1 className="max-w-3xl text-[28px] font-semibold leading-[1.18] text-white sm:text-[36px] md:text-[42px]">
+            {title}
+          </h1>
+          <p className="mt-3 max-w-2xl text-[15px] leading-[1.6] text-white/90 sm:text-[16px]">{overview}</p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <PublicButton to={`/request-deployment?service=${encodeURIComponent(slug)}`} variant="primary">
+              Request a Quote
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </PublicButton>
+            <Link
+              to="/contact"
+              className="inline-flex min-h-[48px] items-center justify-center rounded-[4px] border border-white/80 px-5 text-[15px] font-semibold text-white hover:bg-white/15"
+            >
+              Discuss Requirements
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Section B: Service Overview (2-column) */}
       <section className="pub-section bg-white">
-        <div className="pub-container grid gap-8 lg:grid-cols-12">
-          <div className="min-w-0 space-y-8 rounded-[6px] border border-[#DEDEDA] bg-white p-6 md:p-8 lg:col-span-8">
-            {service.imageUrl && (
+        <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-6">
+            <h2 className="pub-h2 text-[#222222]">Service overview</h2>
+            <div className="mt-4 space-y-4 text-[16px] leading-[1.65] text-[#555555]">
+              {profile.paragraphs.map((p) => (
+                <p key={p}>{p}</p>
+              ))}
+            </div>
+          </div>
+          <div className="min-w-0 lg:col-span-6">
+            <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
               <img
-                src={service.imageUrl}
-                alt={service.imageAlt || service.title}
-                width={900}
-                height={500}
-                className="h-[260px] w-full rounded-[4px] object-cover"
+                src={imageUrl}
+                alt={imageAlt}
+                width={1000}
+                height={750}
+                loading="lazy"
+                className="aspect-[4/3] w-full object-cover object-top"
               />
-            )}
-            {service.benefits?.length > 0 && (
-              <div>
-                <h2 className="pub-h3 text-[#222222]">Scope &amp; Benefits</h2>
-                <ul className="mt-3 list-disc space-y-2 pl-5 text-[15px] text-[#555555]">
-                  {service.benefits.map((b: string) => (
-                    <li key={b}>{b}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {service.responsibilities?.length > 0 && (
-              <div>
-                <h2 className="pub-h3 text-[#222222]">Personnel Responsibilities</h2>
-                <ul className="mt-3 list-disc space-y-2 pl-5 text-[15px] text-[#555555]">
-                  {service.responsibilities.map((b: string) => (
-                    <li key={b}>{b}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {service.process?.length > 0 && (
-              <div>
-                <h2 className="pub-h3 text-[#222222]">Deployment Process</h2>
-                <ol className="mt-3 list-decimal space-y-2 pl-5 text-[15px] text-[#555555]">
-                  {service.process.map((b: string) => (
-                    <li key={b}>{b}</li>
-                  ))}
-                </ol>
-              </div>
-            )}
-            {service.faqs?.length > 0 && (
-              <div>
-                <h2 className="pub-h3 text-[#222222]">Frequently Asked Questions</h2>
-                <div className="mt-3 space-y-2">
-                  {service.faqs.map((f: any) => (
-                    <details key={f.q} className="rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] p-4">
-                      <summary className="cursor-pointer text-[15px] font-semibold text-[#222222]">{f.q}</summary>
-                      <p className="mt-2 text-[14px] text-[#555555]">{f.a}</p>
-                    </details>
-                  ))}
-                </div>
-              </div>
-            )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section C, D, E: What Includes, Who It Is For & Benefits */}
+      <section className="pub-section border-y border-[#DEDEDA] bg-[#F5F4F0]">
+        <div className="pub-container grid gap-6 lg:grid-cols-3">
+          <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
+            <h2 className="pub-card-title">What this service includes</h2>
+            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
+              {includes.map((item) => (
+                <li key={item} className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
           </div>
 
-          <aside className="min-w-0 lg:col-span-4">
-            <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
-              <h2 className="pub-card-title">Request this service</h2>
-              <p className="mt-2 text-[15px] text-[#555555]">
-                Share your site location, shift schedule and staffing requirements for a tailored proposal.
-              </p>
-              <PublicButton to="/request-deployment" variant="primary" className="mt-5 w-full">
-                Request a Quote
-              </PublicButton>
+          <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
+            <h2 className="pub-card-title">Who this service is for</h2>
+            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
+              {profile.whoItIsFor.map((item) => (
+                <li key={item} className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
+            <h2 className="pub-card-title">Practical benefits</h2>
+            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
+              {benefits.map((item) => (
+                <li key={item} className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* Section F & G: Personnel Supervision + Coordination Process */}
+      <section className="pub-section bg-white">
+        <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-5">
+            <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
+              <img
+                src={PUBLIC_IMAGES.aboutBriefing.src}
+                alt={PUBLIC_IMAGES.aboutBriefing.alt}
+                width={900}
+                height={675}
+                loading="lazy"
+                className="aspect-[4/3] w-full object-cover object-top"
+              />
             </div>
-          </aside>
+            <h2 className="pub-h3 mt-5 text-[#222222]">Personnel &amp; supervision</h2>
+            <p className="mt-2 text-[15px] leading-[1.6] text-[#555555]">{profile.supervisionNote}</p>
+          </div>
+          <div className="min-w-0 lg:col-span-7">
+            <h2 className="pub-h2 text-[#222222]">Service coordination process</h2>
+            <ol className="mt-5 space-y-3">
+              {process.map((step, i) => (
+                <li key={step} className="flex gap-4 rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] p-4">
+                  <span className="text-[14px] font-semibold text-[#8B252B]">0{i + 1}</span>
+                  <span className="text-[15px] leading-[1.55] text-[#222222]">{step}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      {/* Section H: Service FAQs */}
+      <section className="pub-section border-t border-[#DEDEDA] bg-[#F5F4F0]">
+        <div className="pub-container max-w-3xl">
+          <h2 className="pub-h2 text-[#222222]">Frequently asked questions</h2>
+          <div className="mt-5 space-y-2.5">
+            {faqs.map((f) => (
+              <details key={f.q} className="rounded-[4px] border border-[#DEDEDA] bg-white p-4">
+                <summary className="cursor-pointer text-[15px] font-semibold text-[#222222]">{f.q}</summary>
+                <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">{f.a}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Section I & J: Related Services + CTA */}
+      <section className="pub-section border-t border-[#DEDEDA] bg-white">
+        <div className="pub-container">
+          <h2 className="pub-h2 text-[#222222]">Related security services</h2>
+          <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {related.map((rel) => (
+              <Link
+                key={rel.slug}
+                to={`/services/${rel.slug}`}
+                className="group flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white hover:border-[#8B252B]"
+              >
+                <img
+                  src={rel.imageUrl}
+                  alt={rel.imageAlt}
+                  width={800}
+                  height={500}
+                  loading="lazy"
+                  className="h-[190px] w-full object-cover object-top"
+                />
+                <div className="p-5">
+                  <h3 className="pub-card-title group-hover:text-[#8B252B]">{rel.title}</h3>
+                  <p className="mt-2 text-[14px] text-[#555555]">{rel.overview}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+
+          <div className="mt-12 flex flex-col items-start justify-between gap-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 sm:flex-row sm:items-center md:p-8">
+            <div>
+              <h2 className="pub-h3 text-[#222222]">Ready to discuss {title.toLowerCase()}?</h2>
+              <p className="mt-1 text-[15px] text-[#555555]">
+                Submit your site location, shift timing and staffing estimate for a formal proposal.
+              </p>
+            </div>
+            <PublicButton to={`/request-deployment?service=${encodeURIComponent(slug)}`} variant="primary" className="shrink-0">
+              Request a Quote
+            </PublicButton>
+          </div>
         </div>
       </section>
     </>
@@ -464,6 +654,50 @@ export function CareersPage() {
         subtitle="Explore current security guard, supervisor and operations opportunities."
         breadcrumbs={[{ label: "Home", to: "/" }, { label: "Careers" }]}
       />
+      <section className="pub-section border-b border-[#DEDEDA] bg-[#F5F4F0]">
+        <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-6">
+            <h2 className="pub-h2 text-[#222222]">Build a disciplined career in security operations</h2>
+            <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
+              RajForce recruits security guards, female security personnel, field supervisors and operations
+              coordinators. Every selected candidate completes document verification, site orientation and shift
+              safety induction before assignment.
+            </p>
+            <ul className="mt-4 space-y-2 text-[14px] text-[#555555]">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                <span>Clear shift rosters, verified attendance tracking and digital payslip access</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                <span>Classroom induction and daily parade supervision</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                <span>Growth pathways from site guard to field supervisor roles</span>
+              </li>
+            </ul>
+          </div>
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-6">
+            <img
+              src={PUBLIC_IMAGES.professionalGuard.src}
+              alt={PUBLIC_IMAGES.professionalGuard.alt}
+              width={800}
+              height={600}
+              loading="lazy"
+              className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] bg-white object-cover object-top"
+            />
+            <img
+              src={PUBLIC_IMAGES.morningParade.src}
+              alt={PUBLIC_IMAGES.morningParade.alt}
+              width={800}
+              height={600}
+              loading="lazy"
+              className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] bg-white object-cover object-top"
+            />
+          </div>
+        </div>
+      </section>
       <section className="pub-section bg-white">
         <div className="pub-container space-y-6">
           {loading && <p className="text-[15px] text-[#555555]">Loading open positions...</p>}
@@ -553,9 +787,20 @@ export function ContactPage() {
           <div className="min-w-0 lg:col-span-5">
             <h2 className="pub-h2 text-[#222222]">How can we help?</h2>
             <p className="mt-3 text-[16px] leading-[1.62] text-[#555555]">
-              Submit your inquiry and our authorized team will respond with next steps. Existing clients and employees
-              can also sign in to their portals for account-specific requests.
+              Submit your inquiry for security deployment proposals, site assessments, existing client support or
+              recruitment coordination. Share your site city, preferred shift coverage and contact number for a prompt
+              response.
             </p>
+            <div className="mt-5 overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
+              <img
+                src={PUBLIC_IMAGES.clientMeeting.src}
+                alt={PUBLIC_IMAGES.clientMeeting.alt}
+                width={800}
+                height={550}
+                loading="lazy"
+                className="aspect-[16/10] w-full object-cover object-top"
+              />
+            </div>
             <div className="mt-6 flex flex-wrap gap-3">
               <PublicButton to="/request-deployment" variant="secondary">
                 Request a Quote

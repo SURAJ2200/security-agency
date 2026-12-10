@@ -37,23 +37,23 @@ const FEATURED_SERVICES = [
     description:
       "Sensitive, calm crowd coordination, emergency bay access control and 24-hour ward perimeter support.",
     image: PUBLIC_IMAGES.services.healthcare,
-    alt: "Hospital corridor and reception managed with trained security personnel",
+    alt: "Uniformed RajForce security officer trained for patient and visitor assistance",
   },
   {
-    slug: "retail-shopping-mall-security",
-    title: "Retail & Commercial Security",
+    slug: "warehouse-logistics-security",
+    title: "Warehouse & Logistics Security",
     description:
-      "Loss prevention presence, customer assistance and parking area patrols for retail stores and malls.",
-    image: PUBLIC_IMAGES.services.retail,
-    alt: "Retail shopping concourse protected by uniformed floor security",
+      "Truck gate administration, loading-bay observation, seal verification and perimeter patrols for logistics hubs.",
+    image: PUBLIC_IMAGES.services.warehouse,
+    alt: "Uniformed RajForce security guard inspecting gate logs at a logistics warehouse loading bay",
   },
   {
     slug: "cctv-monitoring",
     title: "CCTV & Site Monitoring",
     description:
-      "Structured surveillance monitoring, incident logging and escalation coordination alongside on-site guards.",
+      "Structured control-room observation, timestamped incident logging and escalation coordination with on-site guards.",
     image: PUBLIC_IMAGES.services.monitoring,
-    alt: "Security monitoring camera overlooking a commercial property perimeter",
+    alt: "Trained RajForce operator monitoring CCTV surveillance screens in a security control room",
   },
 ];
 
@@ -206,7 +206,7 @@ export function HomePage() {
           onError={(e) => {
             e.currentTarget.style.display = "none";
           }}
-          className="absolute inset-0 h-full w-full object-cover object-center"
+          className="absolute inset-0 h-full w-full object-cover object-[72%_20%] sm:object-[center_20%]"
         />
         <div
           aria-hidden="true"
@@ -522,19 +522,123 @@ export function HomePage() {
         </div>
       </section>
 
+      {/* Section G2: Training & Workforce Readiness */}
+      <section className="pub-section border-b border-[#DEDEDA] bg-white">
+        <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-6">
+            <p className="text-[13px] font-semibold uppercase tracking-wide text-[#8B252B]">
+              Training &amp; Workforce Readiness
+            </p>
+            <h2 className="pub-h2 mt-2 text-[#222222]">
+              Prepared through structured training and daily parade discipline
+            </h2>
+            <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
+              Before deployment, personnel receive classroom orientation on visitor etiquette, post instructions,
+              emergency escalation and workplace safety awareness. Daily shift parades reinforce uniform standards,
+              alertness and clear communication across every site.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <PublicButton to="/training-recruitment" variant="secondary">
+                Training &amp; Recruitment
+              </PublicButton>
+            </div>
+          </div>
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-6">
+            <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
+              <img
+                src={PUBLIC_IMAGES.training.src}
+                alt={PUBLIC_IMAGES.training.alt}
+                width={800}
+                height={600}
+                loading="lazy"
+                className="aspect-[4/3] w-full object-cover object-top"
+              />
+            </div>
+            <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
+              <img
+                src={PUBLIC_IMAGES.morningParade.src}
+                alt={PUBLIC_IMAGES.morningParade.alt}
+                width={800}
+                height={600}
+                loading="lazy"
+                className="aspect-[4/3] w-full object-cover object-top"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section G3: Management & Client Coordination */}
+      <section className="pub-section border-b border-[#DEDEDA] bg-[#F5F4F0]">
+        <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-6">
+            <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-white">
+              <img
+                src={PUBLIC_IMAGES.managementMeeting.src}
+                alt={PUBLIC_IMAGES.managementMeeting.alt}
+                width={800}
+                height={600}
+                loading="lazy"
+                className="aspect-[4/3] w-full object-cover object-top"
+              />
+            </div>
+            <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-white">
+              <img
+                src={PUBLIC_IMAGES.clientMeeting.src}
+                alt={PUBLIC_IMAGES.clientMeeting.alt}
+                width={800}
+                height={600}
+                loading="lazy"
+                className="aspect-[4/3] w-full object-cover object-top"
+              />
+            </div>
+          </div>
+          <div className="min-w-0 lg:col-span-6">
+            <p className="text-[13px] font-semibold uppercase tracking-wide text-[#8B252B]">
+              Operations &amp; Client Coordination
+            </p>
+            <h2 className="pub-h2 mt-2 text-[#222222]">
+              Direct management oversight and transparent client communication
+            </h2>
+            <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
+              Our operations team reviews site requirements, shift rosters and supervisor inspection feedback with client
+              representatives on an ongoing basis. Clear points of contact ensure staffing adjustments and service
+              requests are coordinated promptly.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <PublicButton to="/request-deployment" variant="primary">
+                Schedule a Consultation
+              </PublicButton>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Section H: Careers */}
       <section className="pub-section bg-white">
-        <div className="pub-container flex flex-col items-start justify-between gap-6 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-8 md:flex-row md:items-center">
-          <div className="max-w-2xl">
+        <div className="pub-container grid items-center gap-6 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 md:grid-cols-12 md:p-8">
+          <div className="min-w-0 md:col-span-4">
+            <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-white">
+              <img
+                src={PUBLIC_IMAGES.professionalGuard.src}
+                alt={PUBLIC_IMAGES.professionalGuard.alt}
+                width={800}
+                height={600}
+                loading="lazy"
+                className="aspect-[4/3] w-full object-cover object-top"
+              />
+            </div>
+          </div>
+          <div className="min-w-0 md:col-span-8">
             <h2 className="pub-h2 text-[#222222]">Careers at RajForce</h2>
             <p className="mt-2 text-[16px] text-[#555555]">
               We hire disciplined security guards, supervisors and operations coordinators with clear onboarding,
               digital attendance and structured payroll support.
             </p>
+            <PublicButton to="/careers" variant="primary" className="mt-5">
+              View open positions
+            </PublicButton>
           </div>
-          <PublicButton to="/careers" variant="primary" className="shrink-0">
-            View open positions
-          </PublicButton>
         </div>
       </section>
 

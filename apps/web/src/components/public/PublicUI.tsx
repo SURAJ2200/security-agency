@@ -42,20 +42,41 @@ export function useDocumentSeo(title?: string, description?: string) {
 
 export const PUBLIC_IMAGES = {
   heroSecurity: {
-    src: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1200&q=80",
-    alt: "Commercial corporate office property protected by RajForce security operations",
+    src: "/images/rajforce/01-hero-security-team.webp",
+    alt: "RajForce uniformed Indian security team stationed at a corporate office entrance",
+  },
+  professionalGuard: {
+    src: "/images/rajforce/02-professional-security-guard.webp",
+    alt: "Uniformed Indian private security guard standing alert on duty",
+  },
+  training: {
+    src: "/images/rajforce/03-security-guard-training.webp",
+    alt: "Security personnel attending classroom safety and protocol training",
+  },
+  morningParade: {
+    src: "/images/rajforce/04-morning-parade.webp",
+    alt: "Disciplined morning parade and inspection of uniformed security personnel",
   },
   aboutBriefing: {
-    src: "https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1000&q=80",
-    alt: "Modern corporate office lobby managed with structured visitor access and reception security",
+    src: "/images/rajforce/05-supervisor-team-briefing.webp",
+    alt: "Field supervisor conducting a daily shift briefing with uniformed security guards",
+  },
+  managementMeeting: {
+    src: "/images/rajforce/06-security-management-meeting.webp",
+    alt: "Security operations and management team reviewing site deployment plans",
+  },
+  clientMeeting: {
+    src: "/images/rajforce/07-client-meeting.webp",
+    alt: "RajForce operations representative consulting with a corporate client",
   },
   services: {
-    corporate: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=800&q=80",
-    residential: "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?auto=format&fit=crop&w=800&q=80",
-    industrial: "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=800&q=80",
-    healthcare: "https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=800&q=80",
-    retail: "https://images.unsplash.com/photo-1519567241046-7f570eee3ce6?auto=format&fit=crop&w=800&q=80",
-    monitoring: "https://images.unsplash.com/photo-1557597774-9d273605dfa9?auto=format&fit=crop&w=800&q=80",
+    corporate: "/images/rajforce/09-corporate-security.webp",
+    residential: "/images/rajforce/11-residential-security.webp",
+    industrial: "/images/rajforce/10-industrial-security.webp",
+    warehouse: "/images/rajforce/12-warehouse-security.webp",
+    healthcare: "/images/rajforce/02-professional-security-guard.webp",
+    retail: "/images/rajforce/02-professional-security-guard.webp",
+    monitoring: "/images/rajforce/08-cctv-monitoring.webp",
   },
 } as const;
 
