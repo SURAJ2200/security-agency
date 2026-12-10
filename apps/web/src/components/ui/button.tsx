@@ -1,10 +1,12 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ButtonHTMLAttributes } from "react";
+import { Loader2 } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-md text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-royal/60 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
+  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-md text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-royal/60 disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
@@ -31,9 +33,58 @@ export interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
+  isLoading?: boolean;
+  loadingText?: string;
 }
 
-export function Button({ className, variant, size, asChild = false, ...props }: ButtonProps) {
+export function Button({
+  className,
+  variant,
+  size,
+  asChild = false,
+  isLoading = false,
+  loadingText,
+  children,
+  disabled,
+  onClick,
+  ...props
+}: ButtonProps) {
   const Comp = asChild ? Slot : "button";
-  return <Comp className={cn(buttonVariants({ variant, size, className }))} {...props} />;
+  const blocked = Boolean(disabled || isLoading);
+
+  return (
+    <Comp
+      {...props}
+      className={cn(
+        buttonVariants({ variant, size, className }),
+        blocked && "cursor-not-allowed opacity-50"
+      )}
+      disabled={asChild ? undefined : blocked}
+      aria-disabled={blocked || undefined}
+      aria-busy={isLoading || undefined}
+      onClick={(event) => {
+        if (blocked) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        onClick?.(event);
+      }}
+    >
+      {isLoading && !asChild ? (
+        <>
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          {loadingText || "Processing..."}
+        </>
+      ) : children}
+    </Comp>
+  );
 }
+
+Button.displayName = "Button";
+
+export function LoadingButton(props: ButtonProps) {
+  return <Button {...props} />;
+}
+
+LoadingButton.displayName = "LoadingButton";

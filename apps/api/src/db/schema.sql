@@ -1172,7 +1172,7 @@ CREATE TABLE IF NOT EXISTS client_attendance_disputes (
 CREATE TABLE IF NOT EXISTS client_inspection_requests (
   id TEXT PRIMARY KEY,
   client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-  site_id TEXT NOT NULL REFERENCES client_sites(id),
+  site_id TEXT NOT NULL REFERENCES client_sites(id) ON DELETE CASCADE,
   requested_by TEXT REFERENCES users(id),
   reason TEXT NOT NULL,
   preferred_date TEXT,
@@ -1810,3 +1810,6 @@ ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS customer_status TEXT NO
 ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS is_promoted INTEGER NOT NULL DEFAULT 1;
 CREATE INDEX IF NOT EXISTS idx_deployment_requests_created_by ON deployment_requests(created_by);
 CREATE INDEX IF NOT EXISTS idx_deployment_requests_lead_id ON deployment_requests(lead_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_employee_site_type_day
+ON attendance (employee_id, site_id, type, substr(recorded_at, 1, 10));

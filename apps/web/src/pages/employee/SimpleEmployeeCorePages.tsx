@@ -1,3 +1,5 @@
+import { api } from "@/lib/api";
+import { useSubmissionLock } from "@/lib/submission-lock";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -23,7 +25,6 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
-import { api } from "@/lib/api";
 import { translateEmpStatus } from "@/lib/employee-i18n";
 
 const OFFLINE_QUEUE_KEY = "sentricore_emp_offline_att";
@@ -330,6 +331,11 @@ export function SimpleEmployeeHomePage() {
 export function SimpleEmployeeAttendancePage() {
   const { lang, t, speak, homeData, refetchHome, online } = useSimpleEmployee();
   const qc = useQueryClient();
+  const {
+    locked: attendanceBusy,
+    run: runAttendance
+  } = useSubmissionLock();
+  const { locked: syncBusy, run: runSync } = useSubmissionLock();
   const [qrToken, setQrToken] = useState("");
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [offlineQueue, setOfflineQueue] = useState<OfflineAttempt[]>(readOfflineQueue);
@@ -360,6 +366,7 @@ export function SimpleEmployeeAttendancePage() {
   }
 
   async function handleAttendance(type: "check_in" | "check_out") {
+    await runAttendance(async () => {
     const duty = homeData?.duty;
     if (!duty?.site_id) {
       setStatusMsg({ ok: false, text: t.noDutyToday });
@@ -368,6 +375,19 @@ export function SimpleEmployeeAttendancePage() {
     const gps = await getGps();
 
     if (!online) {
+      const queued = readOfflineQueue();
+      const last = queued.filter(
+        item => item.siteId === duty.site_id
+      ).at(-1);
+
+      if (last?.type === type) {
+        setStatusMsg({
+          ok: false,
+          text: "Attendance already queued for synchronization"
+        });
+        return;
+      }
+
       const attempt: OfflineAttempt = {
         clientSyncId: `sync_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         siteId: duty.site_id,
@@ -375,7 +395,7 @@ export function SimpleEmployeeAttendancePage() {
         offlineRecordedAt: new Date().toISOString(),
         ...gps,
       };
-      const next = [...offlineQueue, attempt];
+      const next = [...queued, attempt];
       writeOfflineQueue(next);
       setOfflineQueue(next);
       setStatusMsg({ ok: true, text: t.offlineSavedMsg });
@@ -400,8 +420,8 @@ export function SimpleEmployeeAttendancePage() {
       setStatusMsg({ ok: true, text: msg });
       speak(msg);
       setQrToken("");
-      refetchHome();
-      qc.invalidateQueries({ queryKey: ["employee", "attendance", "history"] });
+      await refetchHome();
+      await qc.invalidateQueries({ queryKey: ["employee", "attendance", "history"] });
     } catch (e: any) {
       const errText =
         String(e.message).includes("duty location")
@@ -410,10 +430,11 @@ export function SimpleEmployeeAttendancePage() {
       setStatusMsg({ ok: false, text: errText });
       speak(errText);
     }
+    });
   }
 
   const syncMut = useMutation({
-    mutationFn: async () => {
+    mutationFn: async () => runSync(async () => {
       const remaining: OfflineAttempt[] = [];
       for (const item of offlineQueue) {
         try {
@@ -424,7 +445,7 @@ export function SimpleEmployeeAttendancePage() {
       }
       writeOfflineQueue(remaining);
       setOfflineQueue(remaining);
-    },
+    }),
     onSuccess: () => {
       toast.success(t.successSaved);
       refetchHome();
@@ -500,6 +521,8 @@ export function SimpleEmployeeAttendancePage() {
             ) : dutyState === "not_started" ? (
               <Button
                 className="min-h-[60px] w-full bg-emerald-600 text-lg font-bold text-white hover:bg-emerald-700"
+                disabled={syncMut.isPending || attendanceBusy}
+                isLoading={attendanceBusy}
                 onClick={() => void handleAttendance("check_in")}
               >
                 <CheckCircle2 className="h-6 w-6" />
@@ -508,6 +531,8 @@ export function SimpleEmployeeAttendancePage() {
             ) : (
               <Button
                 className="min-h-[60px] w-full bg-amber-600 text-lg font-bold text-white hover:bg-amber-700"
+                disabled={syncMut.isPending || attendanceBusy}
+                isLoading={attendanceBusy}
                 onClick={() => void handleAttendance("check_out")}
               >
                 <Clock className="h-6 w-6" />
@@ -530,7 +555,7 @@ export function SimpleEmployeeAttendancePage() {
                 <span className="font-semibold text-amber-900">
                   {offlineQueue.length} {t.pendingOffline}
                 </span>
-                <Button size="sm" className="min-h-[40px]" disabled={!online || syncMut.isPending} onClick={() => syncMut.mutate()}>
+                <Button size="sm" className="min-h-[40px]" disabled={!online || syncBusy || syncMut.isPending} isLoading={syncBusy || syncMut.isPending} loadingText={t.syncNow} onClick={() => syncMut.mutate()}>
                   <RefreshCw className="h-4 w-4" />
                   {t.syncNow}
                 </Button>

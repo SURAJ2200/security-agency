@@ -33,17 +33,6 @@ function applyReactClickCursor(root: ParentNode = document) {
 
 applyReactClickCursor(document);
 
-const cursorObserver = new MutationObserver((mutations) => {
-  for (const mutation of mutations) {
-    for (const node of mutation.addedNodes) {
-      if (node instanceof HTMLElement) applyReactClickCursor(node);
-    }
-  }
-  applyReactClickCursor(document);
-});
-
-cursorObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "aria-disabled"] });
-
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {

@@ -337,6 +337,7 @@ const attendanceActionSchema = z.object({
 });
 
 async function performAttendanceCheck(userId: string, empId: string, type: "check_in" | "check_out", data: z.infer<typeof attendanceActionSchema>) {
+  await db.prepare(`SELECT id FROM employees WHERE id = ? FOR UPDATE`).get(empId);
   const site = await db.prepare(`SELECT * FROM client_sites WHERE id = ?`).get(data.siteId) as any;
   if (!site) return { status: 404 as const, body: { error: "Duty location not found" } };
 
@@ -450,7 +451,9 @@ employeeSelfServiceRoutes.post("/attendance/check-in", async (c) => {
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
   const parsed = attendanceActionSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
-  const res = await performAttendanceCheck(user.id, empId, "check_in", parsed.data);
+  const res = await db.transaction(async () =>
+    performAttendanceCheck(user.id, empId, "check_in", parsed.data),
+  )();
   return c.json(res.body, res.status);
 });
 
@@ -460,7 +463,9 @@ employeeSelfServiceRoutes.post("/attendance/check-out", async (c) => {
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
   const parsed = attendanceActionSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
-  const res = await performAttendanceCheck(user.id, empId, "check_out", parsed.data);
+  const res = await db.transaction(async () =>
+    performAttendanceCheck(user.id, empId, "check_out", parsed.data),
+  )();
   return c.json(res.body, res.status);
 });
 
@@ -480,37 +485,56 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
 
-  const existing = await db
-    .prepare(`SELECT id, status, attendance_id FROM employee_attendance_sync WHERE client_sync_id = ?`)
-    .get(d.clientSyncId) as { id: string; status: string; attendance_id: string } | undefined;
-  if (existing) {
-    return c.json({ id: existing.id, attendanceId: existing.attendance_id, status: existing.status, duplicate: true }, 200);
-  }
+  return db.transaction(async () => {
+    await db.prepare(`SELECT id FROM employees WHERE id = ? FOR UPDATE`).get(empId);
 
-  const attId = id("att_");
-  await db.prepare(
-    `INSERT INTO attendance (
-       id, employee_id, site_id, type, recorded_at, server_validated, validation_status,
-       latitude, longitude, source, notes
-     ) VALUES (?, ?, ?, ?, ?, 0, 'needs_review', ?, ?, 'offline_sync', ?)`,
-  ).run(
-    attId,
-    empId,
-    d.siteId,
-    d.type,
-    nowIso(),
-    d.latitude ?? null,
-    d.longitude ?? null,
-    `Offline attempt at ${d.offlineRecordedAt} — pending verification`,
-  );
+    const existing = await db
+      .prepare(`SELECT id, status, attendance_id FROM employee_attendance_sync WHERE client_sync_id = ?`)
+      .get(d.clientSyncId) as { id: string; status: string; attendance_id: string } | undefined;
+    if (existing) {
+      return c.json({ id: existing.id, attendanceId: existing.attendance_id, status: existing.status, duplicate: true }, 200);
+    }
 
-  const syncId = id("eas_");
-  await db.prepare(
-    `INSERT INTO employee_attendance_sync (id, client_sync_id, employee_id, site_id, type, offline_recorded_at, status, attendance_id)
-     VALUES (?, ?, ?, ?, ?, ?, 'needs_review', ?)`,
-  ).run(syncId, d.clientSyncId, empId, d.siteId, d.type, d.offlineRecordedAt, attId);
+    const deployment = await db
+      .prepare(`SELECT id FROM deployments WHERE employee_id = ? AND site_id = ? AND status = 'active'`)
+      .get(empId, d.siteId);
+    if (!deployment) return c.json({ error: "You are not assigned to this duty location" }, 403);
 
-  return c.json({ id: syncId, attendanceId: attId, status: "needs_review" }, 201);
+    if (d.type === "check_in") {
+      const openCheckIn = await db.prepare(
+        `SELECT a.id FROM attendance a
+         WHERE a.employee_id = ? AND a.site_id = ? AND a.type = 'check_in'
+           AND NOT EXISTS (SELECT 1 FROM attendance co WHERE co.employee_id = a.employee_id AND co.site_id = a.site_id AND co.type = 'check_out' AND NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(a.recorded_at, '')::timestamptz)
+         LIMIT 1`,
+      ).get(empId, d.siteId);
+      if (openCheckIn) return c.json({ error: "Already checked in for this duty" }, 409);
+    } else {
+      const openCheckIn = await db.prepare(
+        `SELECT a.id FROM attendance a
+         WHERE a.employee_id = ? AND a.site_id = ? AND a.type = 'check_in'
+           AND NOT EXISTS (SELECT 1 FROM attendance co WHERE co.employee_id = a.employee_id AND co.site_id = a.site_id AND co.type = 'check_out' AND NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(a.recorded_at, '')::timestamptz)
+         LIMIT 1`,
+      ).get(empId, d.siteId);
+      if (!openCheckIn) return c.json({ error: "No active check-in found to end duty" }, 400);
+    }
+
+    const attId = id("att_");
+    await db.prepare(
+      `INSERT INTO attendance (
+         id, employee_id, site_id, type, recorded_at, server_validated, validation_status,
+         latitude, longitude, source, notes
+       ) VALUES (?, ?, ?, ?, ?, 0, 'needs_review', ?, ?, 'offline_sync', ?)`,
+    ).run(attId, empId, d.siteId, d.type, nowIso(), d.latitude ?? null, d.longitude ?? null,
+      `Offline attempt at ${d.offlineRecordedAt} — pending verification`);
+
+    const syncId = id("eas_");
+    await db.prepare(
+      `INSERT INTO employee_attendance_sync (id, client_sync_id, employee_id, site_id, type, offline_recorded_at, status, attendance_id)
+       VALUES (?, ?, ?, ?, ?, ?, 'needs_review', ?)`,
+    ).run(syncId, d.clientSyncId, empId, d.siteId, d.type, d.offlineRecordedAt, attId);
+
+    return c.json({ id: syncId, attendanceId: attId, status: "needs_review" }, 201);
+  })();
 });
 
 employeeSelfServiceRoutes.get("/attendance/history", async (c) => {
