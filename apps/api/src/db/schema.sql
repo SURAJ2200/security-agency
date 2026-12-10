@@ -1892,3 +1892,12 @@ CREATE INDEX IF NOT EXISTS idx_cms_items_section_status
 -- Range scan for daily check-in aggregates; no uniqueness or data changes.
 CREATE INDEX IF NOT EXISTS idx_perf_attendance_checkin_time
   ON attendance (recorded_at, employee_id, site_id) WHERE type = 'check_in';
+
+-- Supervisor dashboard targeted attendance indexes
+CREATE INDEX IF NOT EXISTS idx_perf_supervisor_checkin_site_day
+ON attendance (site_id, (substr(recorded_at, 1, 10)), employee_id)
+WHERE type = 'check_in';
+
+CREATE INDEX IF NOT EXISTS idx_perf_supervisor_checkout_site_employee
+ON attendance (site_id, employee_id, recorded_at)
+WHERE type = 'check_out';

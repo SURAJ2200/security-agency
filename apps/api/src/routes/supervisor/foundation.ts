@@ -6,6 +6,30 @@ import { computeSiteOperationalMetrics, resolveSiteScopeIds } from "./helpers.js
 
 export const supervisorFoundationRoutes = new Hono();
 
+// Coalesce simultaneous dashboard reads without caching authorization.
+const dashboardInFlight = new Map<string, Promise<Record<string, unknown>>>();
+
+async function coalesceDashboard(
+  key: string,
+  load: () => Promise<Record<string, unknown>>
+): Promise<Record<string, unknown>> {
+  const existing = dashboardInFlight.get(key);
+  if (existing) return existing;
+
+  if (dashboardInFlight.size >= 256) return load();
+
+  const pending = load();
+  dashboardInFlight.set(key, pending);
+
+  try {
+    return await pending;
+  } finally {
+    if (dashboardInFlight.get(key) === pending) {
+      dashboardInFlight.delete(key);
+    }
+  }
+}
+
 supervisorFoundationRoutes.get("/session", async (c) => {
   const ctx = c.get("supervisorCtx");
   const { clause, params } = sqlInClause(ctx.authorizedSiteIds);
@@ -71,6 +95,18 @@ supervisorFoundationRoutes.get("/dashboard", async (c) => {
 
   const scopedSiteIds = resolveSiteScopeIds(ctx, requestedSite);
   const today = new Date().toISOString().slice(0, 10);
+  const cacheKey = JSON.stringify([
+    ctx.user.organization_id,
+    ctx.user.id,
+    ctx.user.branch_id,
+    ctx.user.role,
+    today,
+    [...scopedSiteIds].sort(),
+    [...ctx.authorizedSiteIds].sort(),
+    [...ctx.permissions].sort()
+  ]);
+
+  const result = await coalesceDashboard(cacheKey, async () => {
   const metrics = await computeSiteOperationalMetrics(scopedSiteIds, today);
   const { clause, params } = sqlInClause(scopedSiteIds);
 
@@ -78,7 +114,7 @@ supervisorFoundationRoutes.get("/dashboard", async (c) => {
     ? `(SELECT COALESCE(json_agg(q ORDER BY q.name), '[]'::json) FROM (SELECT s.id, s.site_code, s.name, s.address, s.city, s.state, s.status,
                     s.required_guards, cl.name as client_name,
                     (SELECT COUNT(DISTINCT d.employee_id) FROM deployments d WHERE d.site_id = s.id AND d.status = 'active') as assigned_count,
-                    (SELECT COUNT(DISTINCT a.employee_id) FROM attendance a WHERE a.site_id = s.id AND substr(a.recorded_at, 1, 10) = ? AND a.type = 'check_in'
+                    (SELECT COUNT(DISTINCT a.employee_id) FROM attendance a WHERE a.site_id = s.id AND a.type = 'check_in' AND substr(a.recorded_at, 1, 10) = ?
                        AND NOT EXISTS (SELECT 1 FROM attendance co WHERE co.employee_id = a.employee_id AND co.site_id = a.site_id AND co.type = 'check_out' AND NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(a.recorded_at, '')::timestamptz)
                     ) as on_duty_count,
                     (SELECT COUNT(*) FROM incidents i WHERE i.site_id = s.id AND i.status NOT IN ('resolved', 'closed')) as open_incidents
@@ -122,13 +158,16 @@ supervisorFoundationRoutes.get("/dashboard", async (c) => {
     ${recentIncidentsSql} AS "recentIncidents",
     ${dailyReportStatusSql} AS "dailyReportStatus",
     (SELECT COALESCE(json_agg(q ORDER BY q.created_at DESC), '[]'::json) FROM (SELECT id, title, body, category, read_at, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 6) q) AS "notifications",
-    (SELECT COALESCE(json_agg(q ORDER BY q.full_name), '[]'::json) FROM (SELECT id, full_name, email, phone, role FROM users WHERE role IN ('operations_manager', 'branch_admin') AND is_active = 1 ORDER BY full_name LIMIT 5) q) AS "opsManagers"
+    (SELECT COALESCE(json_agg(q ORDER BY q.full_name), '[]'::json) FROM (SELECT id, full_name, email, phone, role FROM users WHERE organization_id = ?
+      AND role IN ('operations_manager', 'branch_admin')
+      AND is_active = 1 ORDER BY full_name LIMIT 5) q) AS "opsManagers"
   `).get(
     ...(scopedSiteIds.length > 0 ? [today, ...params] : []),
     ...(scopedSiteIds.length > 0 ? [...params, today] : []),
     ...(scopedSiteIds.length > 0 ? [...params] : []),
     ...(scopedSiteIds.length > 0 ? [today, ctx.user.id, ...params] : []),
-    ctx.user.id
+    ctx.user.id,
+    ctx.user.organization_id
   );
 
   if (!dashboard) throw new Error("Supervisor dashboard unavailable");
@@ -140,7 +179,7 @@ supervisorFoundationRoutes.get("/dashboard", async (c) => {
   const notifications = dashboard.notifications ?? [];
   const opsManagers = dashboard.opsManagers ?? [];
 
-  return c.json({
+  return {
     today,
     emptyState: ctx.authorizedSiteIds.length === 0,
     metrics,
@@ -150,7 +189,10 @@ supervisorFoundationRoutes.get("/dashboard", async (c) => {
     dailyReportStatus,
     notifications,
     opsManagers,
+  };
   });
+
+  return c.json(result);
 });
 
 supervisorFoundationRoutes.get("/profile", async (c) => {
@@ -196,8 +238,11 @@ supervisorFoundationRoutes.get("/profile", async (c) => {
   };
 
   const opsContacts = await db
-    .prepare(`SELECT id, full_name, email, phone, role FROM users WHERE role IN ('operations_manager', 'branch_admin') AND is_active = 1 LIMIT 5`)
-    .all();
+    .prepare(`SELECT id, full_name, email, phone, role
+      FROM users WHERE organization_id = ?
+      AND role IN ('operations_manager', 'branch_admin')
+      AND is_active = 1 LIMIT 5`)
+    .all(ctx.user.organization_id);
 
   const changeRequests = ctx.supervisorEmployeeId
     ? await db
