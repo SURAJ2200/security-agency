@@ -30,7 +30,7 @@ supervisorAttendanceLeaveRoutes.get("/attendance", requireSupervisorPerm("superv
   const records = await db
     .prepare(
       `SELECT a.id, a.employee_id, a.site_id, a.shift_id, a.type, a.recorded_at,
-              a.server_validated, a.validation_status, a.accuracy_meters, a.qr_verified,
+              a.server_validated, a.validation_status, a.latitude, a.longitude, a.accuracy_meters, a.qr_verified,
               a.late_minutes, a.overtime_minutes, a.notes, a.source, a.flagged,
               a.flag_reason, a.verified_by, a.verified_at, a.verification_remarks,
               e.employee_code, e.full_name, e.designation,
@@ -116,7 +116,7 @@ supervisorAttendanceLeaveRoutes.get("/attendance/live", requireSupervisorPerm("s
   const records = await db
     .prepare(
       `SELECT a.id, a.employee_id, a.site_id, a.shift_id, a.type, a.recorded_at,
-              a.server_validated, a.validation_status, a.accuracy_meters, a.qr_verified,
+              a.server_validated, a.validation_status, a.latitude, a.longitude, a.accuracy_meters, a.qr_verified,
               a.late_minutes, a.notes, a.source, a.flagged, a.flag_reason, a.verified_by, a.verified_at,
               e.employee_code, e.full_name, e.designation, s.name as site_name
        FROM attendance a
@@ -176,7 +176,19 @@ supervisorAttendanceLeaveRoutes.post(
   async (c) => {
     const ctx = c.get("supervisorCtx");
     const attId = c.req.param("id");
-    const body = (await c.req.json().catch(() => ({}))) as { remarks?: string };
+    const body = (await c.req.json().catch(() => ({}))) as { remarks?: string; decision?: "approved" | "rejected" };
+
+    if (body.decision && !["approved", "rejected"].includes(body.decision)) {
+      return c.json({ error: "Invalid review decision" }, 400);
+    }
+
+    const rejected = body.decision === "rejected";
+    const status = rejected ? "rejected" : "validated";
+    const remarks = String(body.remarks || "").trim();
+
+    if (rejected && !remarks) {
+      return c.json({ error: "Rejection reason required" }, 400);
+    }
 
     const att = await db.prepare(`SELECT * FROM attendance WHERE id = ?`).get(attId) as any;
     if (!att) return c.json({ error: "Attendance record not found" }, 404);
@@ -184,8 +196,42 @@ supervisorAttendanceLeaveRoutes.post(
       return c.json({ error: "Forbidden: attendance record belongs to unassigned site" }, 403);
     }
 
-    if (att.verified_by && att.validation_status === "validated") {
+    if (!["pending", "needs_review", "pending_verification"].includes(att.validation_status)) {
       return c.json({ error: "Attendance record is already verified" }, 409);
+    }
+
+    const date = new Date(att.recorded_at)
+      .toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+    const period = await db.prepare(`
+      SELECT status FROM attendance_periods
+      WHERE period_month = ?
+    `).get(date.slice(0, 7)) as any;
+
+    if (period?.status === "finalized") {
+      return c.json({ error: "Attendance period is finalized" }, 409);
+    }
+
+    if (!rejected) {
+      const eligible = await db.prepare(`
+        SELECT d.id
+        FROM deployments d
+        JOIN contracts ct ON ct.id = d.contract_id
+        WHERE d.employee_id = ?
+          AND d.site_id = ?
+          AND d.status = 'active'
+          AND ct.status = 'active'
+          AND d.start_date <= ?
+          AND ct.start_date <= ?
+          AND ct.end_date >= ?
+        LIMIT 1
+      `).get(att.employee_id, att.site_id, date, date, date);
+
+      if (!eligible) {
+        return c.json({
+          error: "Attendance outside eligible contract or assignment dates"
+        }, 409);
+      }
     }
 
     const now = nowIso();
@@ -193,12 +239,12 @@ supervisorAttendanceLeaveRoutes.post(
     await db.transaction(async () => {
       await db.prepare(
         `UPDATE attendance
-         SET validation_status = 'validated', server_validated = 1, flagged = 0,
+         SET validation_status = ?, server_validated = ?, flagged = ?,
              verified_by = ?, verified_at = ?, verification_remarks = ?
          WHERE id = ?`,
-      ).run(ctx.user.id, now, body.remarks || "Verified by field supervisor", attId);
+      ).run(status, rejected ? 0 : 1, rejected ? 1 : 0, ctx.user.id, now, remarks || "Verified by field supervisor", attId);
 
-      await db.prepare(
+      if (!rejected) await db.prepare(
         `INSERT INTO attendance_verifications (id, attendance_id, site_id, supervisor_user_id, decision, remarks)
          VALUES (?, ?, ?, ?, 'verified', ?)`,
       ).run(id("attv_"), attId, att.site_id, ctx.user.id, body.remarks || null);
@@ -210,8 +256,8 @@ supervisorAttendanceLeaveRoutes.post(
     if (emp?.user_id) {
       await notify({
         userId: emp.user_id,
-        title: "Attendance verified",
-        body: `Your ${att.type.replace("_", " ")} on ${att.recorded_at.slice(0, 10)} was verified by supervisor.`,
+        title: rejected ? "Attendance rejected" : "Attendance verified",
+        body: `Your ${att.type.replace("_", " ")} on ${att.recorded_at.slice(0, 10)} was ${rejected ? "rejected" : "verified"} by supervisor. ${remarks}`,
         category: "attendance",
         meta: { attendanceId: attId },
       });
@@ -219,15 +265,15 @@ supervisorAttendanceLeaveRoutes.post(
 
     await auditExtended({
       actorUserId: ctx.user.id,
-      action: "supervisor_attendance_verified",
+      action: rejected ? "supervisor_attendance_rejected" : "supervisor_attendance_verified",
       entityType: "attendance",
       entityId: attId,
       previousValue: { validation_status: att.validation_status },
-      newValue: { validation_status: "validated", siteId: att.site_id },
+      newValue: { validation_status: status, siteId: att.site_id },
       reason: body.remarks || undefined,
     });
 
-    return c.json({ ok: true, validationStatus: "validated", verifiedAt: now });
+    return c.json({ ok: true, validationStatus: status, verifiedAt: now });
   },
 );
 

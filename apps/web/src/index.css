@@ -29,6 +29,39 @@
     max-width: 100%;
   }
 
+  /* Consistent pointer behavior across public, admin, client, employee and supervisor portals. */
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  input[type="button"]:not(:disabled),
+  input[type="submit"]:not(:disabled),
+  input[type="reset"]:not(:disabled),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="range"]:not(:disabled),
+  label[for],
+  [role="button"]:not([aria-disabled="true"]),
+  [role="link"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([aria-disabled="true"]),
+  [role="option"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [tabindex]:not([tabindex="-1"]):not([aria-disabled="true"]),
+  .cursor-pointer {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  button[disabled],
+  input:disabled,
+  select:disabled,
+  textarea:disabled,
+  fieldset:disabled,
+  [aria-disabled="true"],
+  [disabled] {
+    cursor: not-allowed;
+  }
+
   h1,
   h2,
   h3,

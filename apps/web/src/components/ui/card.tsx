@@ -1,10 +1,24 @@
 import type { HTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
-export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+export function Card({ className, onClick, role, tabIndex, onKeyDown, ...props }: HTMLAttributes<HTMLDivElement>) {
+  const handleKeyDown: HTMLAttributes<HTMLDivElement>["onKeyDown"] = onClick
+    ? (event) => {
+        onKeyDown?.(event);
+        if (!event.defaultPrevented && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          event.currentTarget.click();
+        }
+      }
+    : onKeyDown;
+
   return (
     <div
-      className={cn("rounded-2xl border border-navy/10 bg-white p-4 shadow-sm sm:p-6", className)}
+      role={role ?? (onClick ? "button" : undefined)}
+      tabIndex={tabIndex ?? (onClick ? 0 : undefined)}
+      onClick={onClick}
+      onKeyDown={handleKeyDown}
+      className={cn("rounded-2xl border border-navy/10 bg-white p-4 shadow-sm sm:p-6", onClick && "cursor-pointer", className)}
       {...props}
     />
   );

@@ -1,3 +1,4 @@
+import { AttendanceLocation } from "@/components/admin/AttendanceLocation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock, Download, Flag, Plus, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
@@ -83,6 +84,19 @@ export function SupervisorAttendancePage() {
     queryKey: ["supervisor", "workforce-all", selectedSiteId],
     queryFn: () => api<{ workforce: any[] }>(`/supervisor/workforce?siteId=${encodeURIComponent(selectedSiteId)}`),
     enabled: tab === "manual" || tab === "monthly",
+  });
+
+  const rejectMut = useMutation({
+    mutationFn: ({ id, remarks }: { id: string; remarks: string }) =>
+      api(`/supervisor/attendance/${id}/verify`, {
+        method: "POST",
+        json: { decision: "rejected", remarks }
+      }),
+    onSuccess: () => {
+      toast.success("Attendance rejected");
+      void qc.invalidateQueries();
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const verifyMut = useMutation({
@@ -303,6 +317,7 @@ export function SupervisorAttendancePage() {
                       <p>QR: {r.qr_verified ? "Verified" : "No QR"}</p>
                       <p>Accuracy: {r.accuracy_meters ? `${Math.round(r.accuracy_meters)}m` : "N/A"}</p>
                       <p>Source: {r.source}</p>
+                      <AttendanceLocation record={r} />
                     </td>
                     <td className="px-4 py-3">
                       <Badge variant={r.validation_status === "validated" ? "success" : r.flagged ? "danger" : "warning"}>
@@ -312,7 +327,22 @@ export function SupervisorAttendancePage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1.5">
-                        {canSup("supervisor.attendance.verify") && !r.verified_by && (
+                        {canSup("supervisor.attendance.verify") &&
+                          ["pending", "needs_review", "pending_verification"].includes(r.validation_status) && (
+                          <Button size="sm" variant="outline"
+                            className="cursor-pointer text-red-600"
+                            disabled={rejectMut.isPending}
+                            onClick={() => {
+                              const remarks = window.prompt("Enter rejection reason");
+                              if (remarks?.trim()) {
+                                rejectMut.mutate({ id: r.id, remarks: remarks.trim() });
+                              }
+                            }}>
+                            Reject
+                          </Button>
+                        )}
+                        {canSup("supervisor.attendance.verify") &&
+                          ["pending", "needs_review", "pending_verification"].includes(r.validation_status) && (
                           <Button size="sm" onClick={() => verifyMut.mutate(r.id)}>
                             <CheckCircle2 className="h-3.5 w-3.5" /> Verify
                           </Button>

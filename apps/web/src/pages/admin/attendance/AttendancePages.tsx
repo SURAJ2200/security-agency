@@ -1,3 +1,4 @@
+import { AttendanceLocation } from "@/components/admin/AttendanceLocation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Lock, Plus, Unlock } from "lucide-react";
@@ -13,6 +14,26 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 export function LiveAttendancePage() {
+  const { can } = useAuth();
+  const qc = useQueryClient();
+  const [review, setReview] = useState<any>(null);
+  const [remarks, setRemarks] = useState("");
+
+  const reviewMutation = useMutation({
+    mutationFn: (decision: string) =>
+      api(`/attendance/admin/records/${review.id}/review`, {
+        method: "POST",
+        json: { decision, remarks }
+      }),
+    onSuccess: () => {
+      toast.success("Attendance reviewed successfully");
+      setReview(null);
+      setRemarks("");
+      void qc.invalidateQueries();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
   const { data, isLoading, error } = useQuery({
     queryKey: ["attendance-live"],
     queryFn: () => api<{ summary: any; records: any[] }>("/attendance/admin/live"),
@@ -26,7 +47,26 @@ export function LiveAttendancePage() {
     { accessorKey: "type", header: "Event", cell: ({ row }) => <span className="capitalize">{row.original.type.replace("_", " ")}</span> },
     { accessorKey: "recorded_at", header: "Timestamp", cell: ({ row }) => new Date(row.original.recorded_at).toLocaleString() },
     { accessorKey: "source", header: "Source", cell: ({ row }) => <StatusBadge status={row.original.source === "admin_manual" ? "warning" : "info"} label={row.original.source} /> },
+    {
+      id: "location",
+      header: "GPS Location",
+      cell: ({ row }) => <AttendanceLocation record={row.original} />,
+    },
     { accessorKey: "validation_status", header: "Verification", cell: ({ row }) => <StatusBadge status={row.original.validation_status} /> },
+    {
+      id: "review",
+      header: "Actions",
+      cell: ({ row }) => (
+        <Button size="sm" variant="outline"
+          className="cursor-pointer"
+          onClick={() => {
+            setReview(row.original);
+            setRemarks("");
+          }}>
+          Review
+        </Button>
+      )
+    },
   ];
 
   return (
@@ -38,6 +78,65 @@ export function LiveAttendancePage() {
         <Card><p className="text-xs text-slategray">Pending Verification</p><p className="mt-1 text-2xl font-bold text-amber-600">{s.pendingVerification ?? 0}</p></Card>
         <Card><p className="text-xs text-slategray">Admin Manual Entries</p><p className="mt-1 text-2xl font-bold">{s.manualEntries ?? 0}</p></Card>
       </div>
+      {review && (
+        <Card className="space-y-4">
+          <div className="flex items-center justify-between">
+            <CardTitle>Attendance Review</CardTitle>
+            <Button variant="outline" onClick={() => setReview(null)}>
+              Close
+            </Button>
+          </div>
+
+          <p className="font-semibold">
+            {review.full_name} — {review.employee_code}
+          </p>
+
+          <p>{review.site_name}</p>
+          <p>{new Date(review.recorded_at).toLocaleString()}</p>
+          <StatusBadge status={review.validation_status} />
+
+          <AttendanceLocation record={review} />
+
+          <p>QR: {review.qr_verified ? "Verified" : "Not verified"}</p>
+          <p>{review.notes || "No additional notes"}</p>
+
+          {review.verified_by_name && (
+            <p>Reviewed by: {review.verified_by_name}</p>
+          )}
+
+          {review.verification_remarks && (
+            <p>Remarks: {review.verification_remarks}</p>
+          )}
+
+          {can("attendance", "approve") &&
+            ["pending", "needs_review", "pending_verification"]
+              .includes(review.validation_status) && (
+            <div className="space-y-3">
+              <textarea
+                className="w-full rounded-lg border p-3 text-sm"
+                placeholder="Enter review remarks"
+                value={remarks}
+                onChange={e => setRemarks(e.target.value)}
+              />
+              <div className="flex gap-3">
+                <Button
+                  className="cursor-pointer bg-green-700 text-white"
+                  disabled={!remarks.trim() || reviewMutation.isPending}
+                  onClick={() => reviewMutation.mutate("approved")}>
+                  Approve
+                </Button>
+                <Button
+                  className="cursor-pointer bg-red-600 text-white"
+                  disabled={!remarks.trim() || reviewMutation.isPending}
+                  onClick={() => reviewMutation.mutate("rejected")}>
+                  Reject
+                </Button>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
+
       <DataTable data={data?.records ?? []} columns={columns} loading={isLoading} error={error ? (error as Error).message : null} />
     </div>
   );
