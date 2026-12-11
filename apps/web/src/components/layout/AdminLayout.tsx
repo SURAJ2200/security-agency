@@ -149,6 +149,13 @@ export function AdminLayout() {
     queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>("/notifications"),
     enabled: Boolean(user),
   });
+  const { data: newEnquiryData } = useQuery({
+    queryKey: ["admin-new-enquiries-count"],
+    queryFn: () => api<{ leads: Array<{ id: string }> }>("/leads?status=new&source=contact"),
+    enabled: Boolean(user) && can("crm", "view"),
+    refetchInterval: 60000,
+  });
+  const newEnquiriesCount = newEnquiryData?.leads?.length ?? 0;
 
   const { data: searchData } = useQuery({
     queryKey: ["admin-global-search", user?.id, debouncedGlobalQuery],
@@ -308,14 +315,19 @@ export function AdminLayout() {
                       onClick={() => isMobile && setMobileOpen(false)}
                       className={({ isActive }) =>
                         cn(
-                          "block rounded-md px-2.5 py-1.5 text-xs transition-colors",
+                          "flex items-center justify-between rounded-md px-2.5 py-1.5 text-xs transition-colors",
                           isActive
                             ? "bg-royal font-medium text-white"
                             : "text-slate-300 hover:bg-white/5 hover:text-white",
                         )
                       }
                     >
-                      {page.label}
+                      <span className="truncate">{page.label}</span>
+                      {page.to === "/app/admin/crm/enquiries" && newEnquiriesCount > 0 && (
+                        <span className="ml-2 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#B69A58] px-1.5 py-0.5 text-[10px] font-bold text-[#1E242B]">
+                          {newEnquiriesCount}
+                        </span>
+                      )}
                     </NavLink>
                   ))}
                 </div>

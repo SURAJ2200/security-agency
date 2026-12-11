@@ -1,4 +1,7 @@
 import { PUBLIC_IMAGES, PublicButton, useDocumentSeo, usePublicWebsite } from "@/components/public/PublicUI";
+import { PUBLIC_INDUSTRY_CATALOG, type IndustryProfile } from "@/data/publicIndustryCatalog";
+import { PUBLIC_INSIGHTS_CATALOG } from "@/data/publicInsightsCatalog";
+import { calculateReadingStats, resolveBlogImageUrl, stripMarkdownForExcerpt } from "@/lib/blog-utils";
 import { ArrowRight, Check, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -57,65 +60,6 @@ const FEATURED_SERVICES = [
   },
 ];
 
-const INDUSTRY_PROFILES = [
-  {
-    id: "corporate",
-    label: "Corporate Offices",
-    summary:
-      "Professional lobby presence, contractor badge checks, after-hours floor sweeps and executive visitor handling.",
-    roles: ["Front-desk security officers", "Access control specialists", "Site security supervisors"],
-    serviceSlug: "corporate-office-security",
-  },
-  {
-    id: "residential",
-    label: "Residential Properties",
-    summary:
-      "Disciplined gate control, delivery verification, resident assistance and scheduled night perimeter rounds.",
-    roles: ["Main gate security guards", "Patrol officers", "Female security personnel"],
-    serviceSlug: "residential-security",
-  },
-  {
-    id: "healthcare",
-    label: "Healthcare",
-    summary:
-      "De-escalation trained officers for emergency departments, visitor hour enforcement and pharmacy access protection.",
-    roles: ["Hospital security officers", "Emergency bay coordinators", "Shift supervisors"],
-    serviceSlug: "hospital-security",
-  },
-  {
-    id: "retail",
-    label: "Retail",
-    summary:
-      "Visible storefront deterrence, back-of-house inventory checks and coordinated emergency evacuation support.",
-    roles: ["Floor security officers", "Receiving dock guards", "Mall patrol supervisors"],
-    serviceSlug: "retail-shopping-mall-security",
-  },
-  {
-    id: "warehouses",
-    label: "Warehouses",
-    summary:
-      "Vehicle seal inspection, gate pass reconciliation, loading bay supervision and perimeter vigilance.",
-    roles: ["Gatehouse guards", "Dispatch verification officers", "Night patrol teams"],
-    serviceSlug: "warehouse-logistics-security",
-  },
-  {
-    id: "industrial",
-    label: "Industrial Facilities",
-    summary:
-      "Strict PPE and contractor entry compliance, material register audits and multi-shift plant protection.",
-    roles: ["Plant gate officers", "Perimeter patrol guards", "Field supervisors"],
-    serviceSlug: "industrial-factory-security",
-  },
-  {
-    id: "education",
-    label: "Educational Institutions",
-    summary:
-      "Campus boundary monitoring, student drop-off safety, hostel access control and event crowd management.",
-    roles: ["Campus gate guards", "Hostel security personnel", "Event security teams"],
-    serviceSlug: "school-security",
-  },
-];
-
 const DEFAULT_FAQS = [
   {
     q: "How do I request security personnel for my site?",
@@ -137,8 +81,9 @@ const DEFAULT_FAQS = [
 
 export function HomePage() {
   const [cms, setCms] = useState<Record<string, any>>({});
+  const [cmsPosts, setCmsPosts] = useState<any[]>([]);
   const { data: websiteData } = usePublicWebsite();
-  const [selectedIndustry, setSelectedIndustry] = useState(INDUSTRY_PROFILES[0].id);
+  const [selectedIndustry, setSelectedIndustry] = useState(PUBLIC_INDUSTRY_CATALOG[0].id);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [submitting, setSubmitting] = useState(false);
   const [quoteStatus, setQuoteStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
@@ -147,6 +92,9 @@ export function HomePage() {
     void api<{ blocks: Record<string, any> }>("/cms/blocks")
       .then((d) => setCms(d.blocks || {}))
       .catch(() => setCms({}));
+    void api<{ posts?: any[] }>("/public/posts")
+      .then((d) => setCmsPosts(d.posts || []))
+      .catch(() => setCmsPosts([]));
   }, []);
 
   const sections = websiteData?.sections || {};
@@ -167,14 +115,38 @@ export function HomePage() {
     }));
   const displayServices = dynamicServices.length > 0 ? dynamicServices : FEATURED_SERVICES;
 
-  const dynamicIndustries = (sections.industry || []).map((ind) => ({
-    id: ind.slug,
-    label: ind.title,
-    summary: ind.summary || "",
-    roles: Array.isArray(ind.data?.roles) ? (ind.data.roles as string[]) : [],
-    serviceSlug: String(ind.data?.recommendedServiceSlug || "corporate-office-security"),
-  }));
-  const displayIndustries = dynamicIndustries.length > 0 ? dynamicIndustries : INDUSTRY_PROFILES;
+  const dynamicIndustries: IndustryProfile[] = (sections.industry || []).map((ind) => {
+    const base =
+      PUBLIC_INDUSTRY_CATALOG.find(
+        (p) => p.id === ind.slug || p.slug === ind.slug || p.label.toLowerCase() === ind.title.toLowerCase(),
+      ) || PUBLIC_INDUSTRY_CATALOG[0];
+    return {
+      ...base,
+      id: ind.slug,
+      slug: ind.slug,
+      label: ind.title,
+      heading: (ind.data?.heading as string) || base.heading || ind.title,
+      introduction: ind.summary || base.introduction,
+      imageUrl: (ind.data?.imageUrl as string) || base.imageUrl,
+      imageAlt: (ind.data?.imageAlt as string) || base.imageAlt,
+      roles: Array.isArray(ind.data?.roles) && ind.data.roles.length > 0 ? (ind.data.roles as string[]) : base.roles,
+      serviceSlug: String(ind.data?.recommendedServiceSlug || base.serviceSlug),
+    };
+  });
+  const displayIndustries = dynamicIndustries.length > 0 ? dynamicIndustries : PUBLIC_INDUSTRY_CATALOG;
+
+  const homeInsights =
+    cmsPosts.length > 0
+      ? cmsPosts.slice(0, 3).map((p, idx) => ({
+          slug: p.slug,
+          title: p.title,
+          category: p.category || "Security Insights",
+          readTime: p.readingTime || p.readTime || calculateReadingStats(p.body || "").label,
+          excerpt: stripMarkdownForExcerpt(p.excerpt || p.body || "", 150),
+          imageUrl: resolveBlogImageUrl(p) || PUBLIC_INSIGHTS_CATALOG[idx % PUBLIC_INSIGHTS_CATALOG.length].imageUrl,
+          imageAlt: p.imageAlt || p.title,
+        }))
+      : PUBLIC_INSIGHTS_CATALOG.slice(0, 3);
 
   const cmsStats = (sections.statistic || []).map((s) => ({
     label: s.title,
@@ -247,7 +219,7 @@ export function HomePage() {
       </section>
 
       {/* Section B: Trust & Credibility */}
-      <section className="border-b border-[#DEDEDA] bg-[#F5F4F0] py-10 md:py-12">
+      <section className="border-b border-[#DEDEDA] bg-[#F5F4F0] py-6 md:py-8">
         <div className="pub-container">
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {[
@@ -291,7 +263,7 @@ export function HomePage() {
       {/* Section C: Security Services */}
       <section className="pub-section bg-white">
         <div className="pub-container">
-          <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="pub-h2 text-[#222222]">Security services</h2>
               <p className="mt-2 max-w-2xl text-[16px] text-[#555555]">
@@ -338,28 +310,49 @@ export function HomePage() {
       {/* Section D: Interactive Industry Explorer */}
       <section className="pub-section border-y border-[#DEDEDA] bg-[#F5F4F0]">
         <div className="pub-container">
-          <div className="max-w-2xl">
-            <h2 className="pub-h2 text-[#222222]">Industries we serve</h2>
-            <p className="mt-2 text-[16px] text-[#555555]">
-              Select your sector to review relevant security roles and service coverage.
-            </p>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="max-w-2xl">
+              <p className="text-[13px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                Sector Coverage
+              </p>
+              <h2 className="pub-h2 mt-1 text-[#222222]">Industries we serve</h2>
+              <p className="mt-2 text-[16px] text-[#555555]">
+                Select your property sector to review common security requirements, supported guard coverage, deployed roles and practical benefits.
+              </p>
+            </div>
+            <PublicButton to="/industries" variant="secondary">
+              All industries
+            </PublicButton>
           </div>
 
           <div
             role="tablist"
             aria-label="Industries served"
-            className="mt-6 flex flex-wrap gap-2"
+            className="mt-6 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
           >
-            {displayIndustries.map((ind) => {
+            {displayIndustries.map((ind, idx) => {
               const selected = ind.id === activeIndustry.id;
               return (
                 <button
                   key={ind.id}
+                  id={`industry-tab-${ind.id}`}
                   type="button"
                   role="tab"
                   aria-selected={selected}
+                  aria-controls={`industry-panel-${ind.id}`}
                   onClick={() => setSelectedIndustry(ind.id)}
-                  className={`min-h-[44px] rounded-[4px] border px-4 py-2 text-[14px] font-medium transition-colors duration-150 ${
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowRight") {
+                      e.preventDefault();
+                      setSelectedIndustry(displayIndustries[(idx + 1) % displayIndustries.length].id);
+                    } else if (e.key === "ArrowLeft") {
+                      e.preventDefault();
+                      setSelectedIndustry(
+                        displayIndustries[(idx - 1 + displayIndustries.length) % displayIndustries.length].id,
+                      );
+                    }
+                  }}
+                  className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-[4px] border px-4 py-2 text-[14px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B252B] ${
                     selected
                       ? "border-[#8B252B] bg-[#8B252B] text-white"
                       : "border-[#DEDEDA] bg-white text-[#222222] hover:border-[#8B252B] hover:text-[#8B252B]"
@@ -372,34 +365,110 @@ export function HomePage() {
           </div>
 
           <div
+            id={`industry-panel-${activeIndustry.id}`}
             role="tabpanel"
-            className="mt-6 grid gap-6 rounded-[6px] border border-[#DEDEDA] bg-white p-6 md:grid-cols-12 md:p-8"
+            aria-labelledby={`industry-tab-${activeIndustry.id}`}
+            className="mt-6 overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white p-5 sm:p-6 md:p-8"
           >
-            <div className="min-w-0 md:col-span-7">
-              <h3 className="pub-h3 text-[#222222]">{activeIndustry.label}</h3>
-              <p className="mt-3 text-[16px] leading-[1.62] text-[#555555]">{activeIndustry.summary}</p>
-              <div className="mt-6 flex flex-wrap gap-3">
-                <PublicButton
-                  to={`/request-deployment?industry=${encodeURIComponent(activeIndustry.label)}`}
-                  variant="primary"
-                >
-                  Request a Quote for {activeIndustry.label}
-                </PublicButton>
-                <PublicButton to={`/services/${activeIndustry.serviceSlug}`} variant="secondary">
-                  View recommended service
-                </PublicButton>
+            <div className="grid items-center gap-6 lg:grid-cols-12 lg:gap-8">
+              <div className="min-w-0 lg:col-span-5">
+                <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
+                  <img
+                    src={activeIndustry.imageUrl}
+                    alt={activeIndustry.imageAlt}
+                    width={960}
+                    height={640}
+                    loading="lazy"
+                    decoding="async"
+                    className="aspect-[16/10] w-full object-cover object-top"
+                  />
+                </div>
+              </div>
+              <div className="min-w-0 lg:col-span-7">
+                <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                  {activeIndustry.label}
+                </p>
+                <h3 className="pub-h3 mt-1 text-[#222222]">{activeIndustry.heading}</h3>
+                <p className="mt-3 text-[15px] leading-[1.68] text-[#555555] sm:text-[16px]">
+                  {activeIndustry.introduction}
+                </p>
+                <div className="mt-6 flex flex-wrap gap-3">
+                  <PublicButton
+                    to={`/request-deployment?industry=${encodeURIComponent(activeIndustry.requestIndustry)}`}
+                    variant="primary"
+                  >
+                    Request a Quote for {activeIndustry.label}
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </PublicButton>
+                  <PublicButton to={`/services/${activeIndustry.serviceSlug}`} variant="secondary">
+                    Explore Service
+                  </PublicButton>
+                  <Link
+                    to={`/industries/${activeIndustry.slug}`}
+                    className="inline-flex min-h-[44px] items-center px-2 text-[14px] font-semibold text-[#8B252B] hover:underline"
+                  >
+                    Learn more →
+                  </Link>
+                </div>
               </div>
             </div>
-            <div className="min-w-0 border-t border-[#DEDEDA] pt-4 md:col-span-5 md:border-l md:border-t-0 md:pl-8 md:pt-0">
-              <p className="text-[14px] font-semibold text-[#222222]">Typical personnel deployed</p>
-              <ul className="mt-3 space-y-2.5 text-[15px] text-[#555555]">
-                {activeIndustry.roles.map((role) => (
-                  <li key={role} className="flex items-start gap-2.5">
-                    <Check className="mt-1 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
-                    <span>{role}</span>
-                  </li>
-                ))}
-              </ul>
+
+            <div className="mt-8 grid gap-6 border-t border-[#DEDEDA] pt-6 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <h4 className="text-[14px] font-semibold text-[#222222]">Common security requirements</h4>
+                <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                  {activeIndustry.commonRequirements.map((req) => (
+                    <li key={req} className="flex items-start gap-2">
+                      <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                      <span>{req}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <h4 className="text-[14px] font-semibold text-[#222222]">Supported service coverage</h4>
+                <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                  {activeIndustry.serviceCoverage.map((cov) => (
+                    <li key={cov} className="flex items-start gap-2">
+                      <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                      <span>{cov}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <h4 className="text-[14px] font-semibold text-[#222222]">Typical personnel deployed</h4>
+                <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                  {activeIndustry.roles.map((role) => (
+                    <li key={role} className="flex items-start gap-2">
+                      <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                      <span>{role}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <h4 className="text-[14px] font-semibold text-[#222222]">Practical benefits &amp; services</h4>
+                <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                  {activeIndustry.benefits.map((b) => (
+                    <li key={b} className="flex items-start gap-2">
+                      <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#287A45]" aria-hidden="true" />
+                      <span>{b}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {activeIndustry.recommendedServices.map((svc) => (
+                    <Link
+                      key={svc.slug}
+                      to={`/services/${svc.slug}`}
+                      className="inline-flex items-center rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-2.5 py-1 text-[12px] font-semibold text-[#222222] hover:border-[#8B252B] hover:text-[#8B252B]"
+                    >
+                      {svc.title}
+                    </Link>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -614,6 +683,61 @@ export function HomePage() {
         </div>
       </section>
 
+      {/* Section G4: Security Insights & Customer Education */}
+      <section className="pub-section border-b border-[#DEDEDA] bg-white">
+        <div className="pub-container">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-[13px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                Security Knowledge
+              </p>
+              <h2 className="pub-h2 mt-1 text-[#222222]">Security insights &amp; planning guides</h2>
+              <p className="mt-2 max-w-2xl text-[16px] text-[#555555]">
+                Practical guidance to help property managers, housing societies and businesses plan effective guarding and supervision.
+              </p>
+            </div>
+            <PublicButton to="/blog" variant="secondary">
+              View all articles
+            </PublicButton>
+          </div>
+
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8">
+            {homeInsights.map((article) => (
+              <article
+                key={article.slug}
+                className="flex min-w-0 flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#8B252B]"
+              >
+                <img
+                  src={article.imageUrl}
+                  alt={article.imageAlt}
+                  width={800}
+                  height={500}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-[190px] w-full object-cover object-top"
+                />
+                <div className="flex flex-1 flex-col p-6">
+                  <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                    <span>{article.category}</span>
+                    <span className="text-[#888888]">·</span>
+                    <span className="font-medium normal-case text-[#666666]">{article.readTime}</span>
+                  </div>
+                  <h3 className="pub-card-title mt-2 text-[#222222]">{article.title}</h3>
+                  <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#555555]">{article.excerpt}</p>
+                  <Link
+                    to={`/blog/${article.slug}`}
+                    className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#8B252B] hover:text-[#702026]"
+                  >
+                    <span>Read more</span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* Section H: Careers */}
       <section className="pub-section bg-white">
         <div className="pub-container grid items-center gap-6 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 md:grid-cols-12 md:p-8">
@@ -735,69 +859,49 @@ export function HomePage() {
               }}
             >
               <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="home-quote-name" className="mb-1.5 block text-[14px] font-medium text-[#222222]">
-                    Full name *
-                  </label>
-                  <Input
-                    id="home-quote-name"
-                    name="name"
-                    required
-                    placeholder="Your full name"
-                    className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="home-quote-email" className="mb-1.5 block text-[14px] font-medium text-[#222222]">
-                    Work email *
-                  </label>
-                  <Input
-                    id="home-quote-email"
-                    name="email"
-                    type="email"
-                    required
-                    placeholder="name@company.com"
-                    className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="home-quote-phone" className="mb-1.5 block text-[14px] font-medium text-[#222222]">
-                    Phone number *
-                  </label>
-                  <Input
-                    id="home-quote-phone"
-                    name="phone"
-                    required
-                    placeholder="+91 98XXXXXXXX"
-                    className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="home-quote-org" className="mb-1.5 block text-[14px] font-medium text-[#222222]">
-                    Organization
-                  </label>
-                  <Input
-                    id="home-quote-org"
-                    name="organization"
-                    placeholder="Company or society name"
-                    className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="home-quote-msg" className="mb-1.5 block text-[14px] font-medium text-[#222222]">
-                  Security requirements *
-                </label>
-                <Textarea
-                  id="home-quote-msg"
-                  name="message"
+                <Input
+                  id="home-quote-name"
+                  name="name"
+                  label="Full name"
                   required
-                  rows={4}
-                  placeholder="City, property type, number of shifts or guards required"
-                  className="rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
+                  placeholder="Your full name"
+                  className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
+                />
+                <Input
+                  id="home-quote-email"
+                  name="email"
+                  type="email"
+                  label="Work email"
+                  required
+                  placeholder="name@company.com"
+                  className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
+                />
+                <Input
+                  id="home-quote-phone"
+                  name="phone"
+                  label="Phone number"
+                  required
+                  placeholder="+91 98XXXXXXXX"
+                  className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
+                />
+                <Input
+                  id="home-quote-org"
+                  name="organization"
+                  label="Organization"
+                  placeholder="Company or society name"
+                  className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
                 />
               </div>
+
+              <Textarea
+                id="home-quote-msg"
+                name="message"
+                label="Security requirements"
+                required
+                rows={4}
+                placeholder="City, property type, number of shifts or guards required"
+                className="rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
+              />
 
               <PublicButton type="submit" variant="primary" disabled={submitting} className="w-full sm:w-auto">
                 {submitting ? "Submitting..." : "Submit quotation request"}

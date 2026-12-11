@@ -114,6 +114,7 @@ leadRoutes.get(
   requireRoles("super_admin", "branch_admin", "sales_manager", "operations_manager"),
   async (c) => {
     const status = c.req.query("status");
+    const source = c.req.query("source");
     let sql = `
       SELECT l.*, u.full_name as assigned_name,
              COALESCE(sr.request_code, dr.request_code) as service_request_code
@@ -127,6 +128,10 @@ leadRoutes.get(
     if (status && status !== "all") {
       sql += ` AND l.status = ?`;
       params.push(status);
+    }
+    if (source && source !== "all") {
+      sql += ` AND l.source = ?`;
+      params.push(source);
     }
     sql += ` ORDER BY l.created_at DESC`;
     const leads = await db.prepare(sql).all(...params);

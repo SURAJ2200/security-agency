@@ -133,10 +133,10 @@ export function PublicPageHeader({
   breadcrumbs?: Array<{ label: string; to?: string }>;
 }) {
   return (
-    <section className="border-b border-[#DEDEDA] bg-[#F5F4F0] py-12 md:py-16">
+    <section className="border-b border-[#DEDEDA] bg-[#F5F4F0] py-5 md:py-7">
       <div className="pub-container">
         {breadcrumbs && breadcrumbs.length > 0 && (
-          <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-2 text-[13px] font-medium text-[#666666]">
+          <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-2 text-[13px] font-medium text-[#666666]">
             {breadcrumbs.map((b, idx) => (
               <span key={b.label} className="inline-flex items-center gap-2">
                 {idx > 0 && <span aria-hidden="true">/</span>}
@@ -153,7 +153,7 @@ export function PublicPageHeader({
         )}
         <h1 className="pub-h1 max-w-3xl text-[#222222]">{title}</h1>
         {subtitle && (
-          <p className="mt-3 max-w-2xl text-[16px] leading-[1.62] text-[#555555]">
+          <p className="mt-2 max-w-2xl text-[15px] leading-[1.55] text-[#555555]">
             {subtitle}
           </p>
         )}

@@ -125,6 +125,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     icon: "Handshake",
     pages: [
       { label: "Leads", to: "/app/admin/crm", module: "crm" },
+      { label: "Contact Enquiries", to: "/app/admin/crm/enquiries", module: "crm" },
       { label: "Deployment Requests", to: "/app/admin/crm/deployment-requests", module: "crm" },
       { label: "Site Surveys", to: "/app/admin/crm/surveys", module: "crm" },
       { label: "Quotations", to: "/app/admin/crm/quotations", module: "crm" },

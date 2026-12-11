@@ -3,6 +3,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { Archive, ArrowDown, ArrowUp, ExternalLink, Globe, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { BlogEditorPanel } from "@/components/admin/BlogEditorPanel";
 import { DataTable } from "@/components/admin/DataTable";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -13,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { api, getToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { calculateReadingStats, sanitizeSafeUrl } from "@/lib/blog-utils";
 
 function parseBodyJson(raw: unknown): Record<string, any> {
   if (!raw) return {};
@@ -68,6 +70,14 @@ export function CmsSectionPage({
     body: "",
     extraJson: "{}",
   });
+  const [blogMeta, setBlogMeta] = useState({
+    category: "Security Services",
+    author: "RajForce Security Services",
+    tags: "",
+    seoTitle: "",
+    metaDescription: "",
+    featured: false,
+  });
 
   const isHistory = sectionType === "history";
 
@@ -110,6 +120,14 @@ export function CmsSectionPage({
       body: "",
       extraJson: "{}",
     });
+    setBlogMeta({
+      category: "Security Services",
+      author: "RajForce Security Services",
+      tags: "",
+      seoTitle: "",
+      metaDescription: "",
+      featured: false,
+    });
     setEditingId(null);
     setDirty(false);
     setFormOpen(false);
@@ -117,7 +135,22 @@ export function CmsSectionPage({
 
   const startEdit = (item: any) => {
     const bj = parseBodyJson(item.body_json);
-    const { imageUrl, imageAlt, primaryCtaLabel, primaryCtaTo, body, ...rest } = bj;
+    const {
+      imageUrl,
+      imageAlt,
+      coverImage,
+      featuredImage,
+      primaryCtaLabel,
+      primaryCtaTo,
+      body,
+      category,
+      author,
+      tags,
+      seoTitle,
+      metaDescription,
+      featured,
+      ...rest
+    } = bj;
     setEditingId(item.id);
     setForm({
       slug: item.slug || "",
@@ -125,12 +158,20 @@ export function CmsSectionPage({
       summary: item.summary || "",
       displayOrder: Number(item.display_order || 0),
       isDemo: Boolean(item.is_demo),
-      imageUrl: String(imageUrl || bj.url || ""),
+      imageUrl: String(imageUrl || coverImage || featuredImage || bj.url || ""),
       imageAlt: String(imageAlt || bj.alt || ""),
       primaryCtaLabel: String(primaryCtaLabel || ""),
       primaryCtaTo: String(primaryCtaTo || ""),
       body: String(body || ""),
       extraJson: JSON.stringify(rest, null, 2),
+    });
+    setBlogMeta({
+      category: String(category || "Security Services"),
+      author: String(author || "RajForce Security Services"),
+      tags: Array.isArray(tags) ? tags.join(", ") : String(tags || ""),
+      seoTitle: String(seoTitle || ""),
+      metaDescription: String(metaDescription || ""),
+      featured: Boolean(featured),
     });
     setDirty(false);
     setFormOpen(true);
@@ -146,8 +187,31 @@ export function CmsSectionPage({
           throw new Error("Additional structured JSON must be valid JSON");
         }
       }
+      const blogFields =
+        sectionType === "blog"
+          ? {
+              ...(blogMeta.category.trim() ? { category: blogMeta.category.trim() } : {}),
+              ...(blogMeta.author.trim() ? { author: blogMeta.author.trim() } : {}),
+              ...(blogMeta.tags.trim()
+                ? {
+                    tags: blogMeta.tags
+                      .split(",")
+                      .map((t) => t.trim())
+                      .filter(Boolean),
+                  }
+                : {}),
+              ...(blogMeta.seoTitle.trim() ? { seoTitle: blogMeta.seoTitle.trim() } : {}),
+              ...(blogMeta.metaDescription.trim()
+                ? { metaDescription: blogMeta.metaDescription.trim() }
+                : {}),
+              featured: blogMeta.featured,
+              ...(form.body.trim() ? { readingTime: calculateReadingStats(form.body).label } : {}),
+            }
+          : {};
+
       const bodyJson: Record<string, unknown> = {
         ...parsedExtra,
+        ...blogFields,
         ...(form.imageUrl.trim() ? { imageUrl: form.imageUrl.trim() } : {}),
         ...(form.imageAlt.trim() ? { imageAlt: form.imageAlt.trim() } : {}),
         ...(form.primaryCtaLabel.trim() ? { primaryCtaLabel: form.primaryCtaLabel.trim() } : {}),
@@ -517,9 +581,11 @@ export function CmsSectionPage({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-navy">Image URL</label>
+              <label className="mb-1 block text-xs font-semibold text-navy">
+                {sectionType === "blog" ? "Featured Cover Image URL" : "Image URL"}
+              </label>
               <Input
-                placeholder="/api/public/media/... or https://..."
+                placeholder="/api/public/media/... or /images/rajforce/... or https://..."
                 value={form.imageUrl}
                 onChange={(e) => {
                   setDirty(true);
@@ -547,6 +613,15 @@ export function CmsSectionPage({
                     </option>
                   ))}
                 </select>
+              )}
+              {sanitizeSafeUrl(form.imageUrl, "image") && (
+                <div className="mt-2 overflow-hidden rounded border border-navy/15 bg-slate-50">
+                  <img
+                    src={sanitizeSafeUrl(form.imageUrl, "image") || ""}
+                    alt={form.imageAlt || "Selected image preview"}
+                    className="h-28 w-full object-cover object-top"
+                  />
+                </div>
               )}
             </div>
             <div>
@@ -582,18 +657,47 @@ export function CmsSectionPage({
                 }}
               />
             </div>
-            <div className="md:col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-navy">Detailed Body Content</label>
-              <Textarea
-                rows={4}
-                placeholder="Article body, page content, or detailed description"
-                value={form.body}
-                onChange={(e) => {
+            {sectionType === "blog" ? (
+              <BlogEditorPanel
+                title={form.title}
+                excerpt={form.summary}
+                imageUrl={form.imageUrl}
+                imageAlt={form.imageAlt}
+                body={form.body}
+                meta={blogMeta}
+                mediaOptions={(mediaData?.items || []).map((m) => {
+                  const bj = parseBodyJson(m.body_json);
+                  return {
+                    id: m.id,
+                    slug: m.slug,
+                    title: m.title,
+                    url: String(bj.url || ""),
+                    alt: String(bj.alt || m.title || ""),
+                  };
+                })}
+                onBodyChange={(nextBody) => {
                   setDirty(true);
-                  setForm({ ...form, body: e.target.value });
+                  setForm((prev) => ({ ...prev, body: nextBody }));
+                }}
+                onMetaChange={(nextMeta) => {
+                  setDirty(true);
+                  setBlogMeta(nextMeta);
                 }}
               />
-            </div>
+            ) : (
+              <div className="md:col-span-2">
+                <label className="mb-1 block text-xs font-semibold text-navy">Detailed Body Content</label>
+                <Textarea
+                  rows={4}
+                  placeholder="Article body, page content, or detailed description"
+                  value={form.body}
+                  onChange={(e) => {
+                    setDirty(true);
+                    setForm({ ...form, body: e.target.value });
+                  }}
+                />
+              </div>
+            )}
             <div>
               <label className="mb-1 block text-xs font-semibold text-navy">Display Order</label>
               <Input

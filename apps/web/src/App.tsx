@@ -31,6 +31,7 @@ const DesignationsPage = lazy(() => import("@/pages/admin/foundation/Organizatio
 const DeploymentRequestsPage = lazy(() => import("@/pages/admin/crm/CrmPages").then(m => ({ default: m.DeploymentRequestsPage })));
 const FollowUpsPage = lazy(() => import("@/pages/admin/crm/CrmPages").then(m => ({ default: m.FollowUpsPage })));
 const LeadsPage = lazy(() => import("@/pages/admin/crm/CrmPages").then(m => ({ default: m.LeadsPage })));
+const ContactEnquiriesPage = lazy(() => import("@/pages/admin/crm/ContactEnquiriesPage").then(m => ({ default: m.ContactEnquiriesPage })));
 const QuotationsPage = lazy(() => import("@/pages/admin/crm/CrmPages").then(m => ({ default: m.QuotationsPage })));
 const SalesPipelinePage = lazy(() => import("@/pages/admin/crm/CrmPages").then(m => ({ default: m.SalesPipelinePage })));
 const SiteSurveysPage = lazy(() => import("@/pages/admin/crm/CrmPages").then(m => ({ default: m.SiteSurveysPage })));
@@ -443,6 +444,7 @@ export default function App() {
 
           {/* Sales & CRM */}
           <Route path="crm" element={<LeadsPage />} />
+          <Route path="crm/enquiries" element={<ContactEnquiriesPage />} />
           <Route path="crm/deployment-requests" element={<DeploymentRequestsPage />} />
           <Route path="crm/surveys" element={<SiteSurveysPage />} />
           <Route path="crm/quotations" element={<QuotationsPage />} />

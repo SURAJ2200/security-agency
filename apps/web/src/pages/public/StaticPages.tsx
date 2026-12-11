@@ -1,10 +1,20 @@
+import { ArticleMarkdown } from "@/components/public/ArticleMarkdown";
 import { PUBLIC_IMAGES, PublicButton, PublicPageHeader, useDocumentSeo, usePublicWebsite } from "@/components/public/PublicUI";
+import { PUBLIC_INDUSTRY_CATALOG, findIndustryProfile } from "@/data/publicIndustryCatalog";
+import { PUBLIC_INSIGHTS_CATALOG, findInsightArticle } from "@/data/publicInsightsCatalog";
 import { getServiceContentProfile } from "@/data/publicServiceCatalog";
+import {
+  calculateReadingStats,
+  extractTocHeadings,
+  resolveBlogImageUrl,
+  stripMarkdownForExcerpt,
+} from "@/lib/blog-utils";
 import { SERVICE_SLUGS } from "@sentricore/shared";
-import { ArrowRight, CheckCircle2, ChevronDown } from "lucide-react";
+import { ArrowLeft, ArrowRight, Calendar, Check, CheckCircle2, ChevronDown, Clock, Search, Share2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 
@@ -504,61 +514,140 @@ export function IndustriesPage() {
   const { slug } = useParams();
   const { data: websiteData } = usePublicWebsite();
   const cmsIndustries = websiteData?.sections?.industry || [];
-  const fallbackIndustries = [
-    { slug: "corporate-offices", title: "Corporate offices", summary: "Lobby access control, visitor management and after-hours floor security." },
-    { slug: "education-campuses", title: "Education campuses", summary: "Gate verification, student drop-off safety and hostel access supervision." },
-    { slug: "healthcare", title: "Healthcare", summary: "Calm reception support, emergency bay access control and 24-hour perimeter security." },
-    { slug: "industrial-estates", title: "Industrial estates", summary: "Contractor compliance, shift-change gate control and perimeter guarding." },
-    { slug: "warehousing", title: "Warehousing", summary: "Vehicle seal verification, dispatch registers and loading bay oversight." },
-    { slug: "retail-malls", title: "Retail & malls", summary: "Customer assistance, loss prevention presence and parking patrols." },
-    { slug: "residential-societies", title: "Residential societies", summary: "Visitor and delivery checks, gatehouse discipline and night patrols." },
-    { slug: "events-venues", title: "Events & venues", summary: "Entry screening, crowd coordination and temporary event supervision." },
-  ];
+
   const industries =
     cmsIndustries.length > 0
-      ? cmsIndustries.map((i) => ({ slug: i.slug, title: i.title, summary: i.summary || "", roles: i.data?.roles || [] }))
-      : fallbackIndustries.map((i) => ({ ...i, roles: [] }));
+      ? cmsIndustries.map((i) => {
+          const base = findIndustryProfile(i.slug) || PUBLIC_INDUSTRY_CATALOG[0];
+          return {
+            ...base,
+            slug: i.slug,
+            label: i.title,
+            heading: (i.data?.heading as string) || base.heading || i.title,
+            introduction: i.summary || base.introduction,
+            imageUrl: (i.data?.imageUrl as string) || base.imageUrl,
+            imageAlt: (i.data?.imageAlt as string) || base.imageAlt,
+            roles: Array.isArray(i.data?.roles) && i.data.roles.length > 0 ? (i.data.roles as string[]) : base.roles,
+            serviceSlug: String(i.data?.recommendedServiceSlug || base.serviceSlug),
+          };
+        })
+      : PUBLIC_INDUSTRY_CATALOG;
+
+  const industry = slug ? industries.find((i) => i.slug === slug) || findIndustryProfile(slug) : undefined;
+  useDocumentSeo(
+    slug
+      ? industry
+        ? `${industry.label} Security | RajForce`
+        : "Industry Not Found | RajForce"
+      : "Industries We Serve | RajForce Security Services",
+    slug
+      ? industry?.introduction
+      : "Explore sector-specific physical security coverage across corporate offices, residential societies, healthcare, retail, warehouses, industrial plants and educational campuses.",
+  );
 
   if (slug) {
-    const industry = industries.find((i) => i.slug === slug);
     return (
       <>
         <PublicPageHeader
-          title={industry?.title || "Industry not found"}
-          subtitle={industry ? industry.summary : "Please select an industry from our directory."}
+          title={industry?.heading || "Industry not found"}
+          subtitle={
+            industry
+              ? `${industry.label} — tailored guarding, visitor management and field supervision.`
+              : "Please select an industry from our directory."
+          }
           breadcrumbs={[
             { label: "Home", to: "/" },
             { label: "Industries", to: "/industries" },
-            { label: industry?.title || "Not found" },
+            { label: industry?.label || "Not found" },
           ]}
         />
         <section className="pub-section bg-white">
-          <div className="pub-container max-w-4xl space-y-6">
-            {industry && (
-              <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 md:p-8">
-                <h2 className="pub-h3 text-[#222222]">Security requirements &amp; planning</h2>
-                <p className="mt-3 text-[15px] leading-[1.62] text-[#555555]">
-                  Staffing levels, entry-exit access protocols, patrol routes and supervisor check-ins are planned
-                  according to an on-site assessment and your operating hours.
-                </p>
-                {Array.isArray(industry.roles) && industry.roles.length > 0 && (
-                  <ul className="mt-4 list-disc space-y-1 pl-5 text-[15px] text-[#222222]">
-                    {industry.roles.map((r: string) => (
-                      <li key={r}>{r}</li>
-                    ))}
-                  </ul>
-                )}
-                <div className="mt-6 flex flex-wrap gap-3">
-                  <PublicButton to={`/request-deployment?industry=${encodeURIComponent(industry.title)}`} variant="primary">
-                    Request a Quote
-                  </PublicButton>
-                  <PublicButton to="/industries" variant="secondary">
-                    All industries
-                  </PublicButton>
+          <div className="pub-container space-y-8">
+            {industry ? (
+              <>
+                <div className="grid items-center gap-8 lg:grid-cols-12">
+                  <div className="min-w-0 lg:col-span-5">
+                    <div className="overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0]">
+                      <img
+                        src={industry.imageUrl}
+                        alt={industry.imageAlt}
+                        width={960}
+                        height={640}
+                        className="aspect-[16/10] w-full object-cover object-top"
+                      />
+                    </div>
+                  </div>
+                  <div className="min-w-0 lg:col-span-7">
+                    <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                      {industry.label}
+                    </p>
+                    <h2 className="pub-h2 mt-1 text-[#222222]">{industry.heading}</h2>
+                    <p className="mt-4 text-[16px] leading-[1.68] text-[#555555]">
+                      {industry.introduction}
+                    </p>
+                    <div className="mt-6 flex flex-wrap gap-3">
+                      <PublicButton
+                        to={`/request-deployment?industry=${encodeURIComponent(industry.requestIndustry)}`}
+                        variant="primary"
+                      >
+                        Request a Quote for {industry.label}
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </PublicButton>
+                      <PublicButton to={`/services/${industry.serviceSlug}`} variant="secondary">
+                        Explore Recommended Service
+                      </PublicButton>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            )}
-            {!industry && (
+
+                <div className="grid gap-6 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 sm:grid-cols-2 lg:grid-cols-4 lg:p-8">
+                  <div>
+                    <h3 className="text-[15px] font-semibold text-[#222222]">Common security requirements</h3>
+                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                      {industry.commonRequirements.map((r) => (
+                        <li key={r} className="flex items-start gap-2">
+                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                          <span>{r}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <h3 className="text-[15px] font-semibold text-[#222222]">Supported service coverage</h3>
+                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                      {industry.serviceCoverage.map((c) => (
+                        <li key={c} className="flex items-start gap-2">
+                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                          <span>{c}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <h3 className="text-[15px] font-semibold text-[#222222]">Typical personnel deployed</h3>
+                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                      {industry.roles.map((r) => (
+                        <li key={r} className="flex items-start gap-2">
+                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                          <span>{r}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <h3 className="text-[15px] font-semibold text-[#222222]">Practical benefits</h3>
+                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                      {industry.benefits.map((b) => (
+                        <li key={b} className="flex items-start gap-2">
+                          <CheckCircle2 className="mt-1 h-3.5 w-3.5 shrink-0 text-[#287A45]" aria-hidden="true" />
+                          <span>{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </>
+            ) : (
               <PublicButton to="/industries" variant="secondary">
                 All industries
               </PublicButton>
@@ -573,22 +662,34 @@ export function IndustriesPage() {
     <>
       <PublicPageHeader
         title="Industries We Serve"
-        subtitle="Select an industry context to explore tailored guarding and operational oversight."
+        subtitle="Select an industry sector to review security requirements, deployed personnel and recommended service coverage."
         breadcrumbs={[{ label: "Home", to: "/" }, { label: "Industries" }]}
       />
       <section className="pub-section bg-white">
-        <div className="pub-container grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="pub-container grid gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8">
           {industries.map((ind) => (
             <Link
               key={ind.slug}
               to={`/industries/${ind.slug}`}
-              className="rounded-[6px] border border-[#DEDEDA] bg-white p-6 transition-colors duration-150 hover:border-[#8B252B]"
+              className="flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#8B252B]"
             >
-              <h2 className="pub-card-title">{ind.title}</h2>
-              <p className="mt-2 text-[14px] leading-[1.58] text-[#555555]">{ind.summary}</p>
-              <span className="mt-4 inline-flex items-center gap-1 text-[14px] font-semibold text-[#8B252B]">
-                Explore <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </span>
+              <img
+                src={ind.imageUrl}
+                alt={ind.imageAlt}
+                width={800}
+                height={500}
+                loading="lazy"
+                className="h-[190px] w-full object-cover object-top"
+              />
+              <div className="flex flex-1 flex-col p-6">
+                <h2 className="pub-card-title text-[#222222]">{ind.label}</h2>
+                <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#555555]">
+                  {ind.introduction.slice(0, 145)}...
+                </p>
+                <span className="mt-4 inline-flex items-center gap-1 text-[14px] font-semibold text-[#8B252B]">
+                  Explore sector <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
             </Link>
           ))}
         </div>
@@ -700,6 +801,20 @@ export function CareersPage() {
       </section>
       <section className="pub-section bg-white">
         <div className="pub-container space-y-6">
+          <div className="grid gap-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { step: "01", title: "Submit Application", body: "Apply online to an open role or reach out via our recruitment desk." },
+              { step: "02", title: "Document Screening", body: "Identity, address and prior experience records are verified before selection." },
+              { step: "03", title: "Induction & Parade", body: "Selected candidates complete classroom orientation and uniform standards briefing." },
+              { step: "04", title: "Site Assignment", body: "Post instructions and shift schedules are assigned with field supervisor support." },
+            ].map((item) => (
+              <div key={item.step} className="rounded-[4px] border border-[#DEDEDA] bg-white p-4">
+                <p className="text-[12px] font-semibold text-[#8B252B]">STEP {item.step}</p>
+                <h3 className="mt-1 text-[15px] font-semibold text-[#222222]">{item.title}</h3>
+                <p className="mt-1 text-[13px] leading-[1.5] text-[#555555]">{item.body}</p>
+              </div>
+            ))}
+          </div>
           {loading && <p className="text-[15px] text-[#555555]">Loading open positions...</p>}
           {!loading && jobs.length === 0 && (
             <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-8">
@@ -750,9 +865,9 @@ export function CareersPage() {
                   }
                 }}
               >
-                <Input name="applicantName" placeholder="Full name *" required className="h-12 rounded-[4px] border-[#DEDEDA]" />
-                <Input name="email" type="email" placeholder="Email address *" required className="h-12 rounded-[4px] border-[#DEDEDA]" />
-                <Input name="phone" placeholder="Mobile number *" required className="h-12 rounded-[4px] border-[#DEDEDA]" />
+                <Input name="applicantName" label="Full name" placeholder="Your full name" required className="h-11 rounded-[4px] border-[#DEDEDA]" />
+                <Input name="email" type="email" label="Email address" placeholder="name@example.com" required className="h-11 rounded-[4px] border-[#DEDEDA]" />
+                <Input name="phone" label="Mobile number" placeholder="+91 98XXXXXXXX" required className="h-11 rounded-[4px] border-[#DEDEDA]" />
                 <PublicButton type="submit" variant="primary" disabled={submittingId === job.id}>
                   {submittingId === job.id ? "Applying..." : "Apply now"}
                 </PublicButton>
@@ -786,22 +901,31 @@ export function ContactPage() {
         <div className="pub-container grid gap-10 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-5">
             <h2 className="pub-h2 text-[#222222]">How can we help?</h2>
-            <p className="mt-3 text-[16px] leading-[1.62] text-[#555555]">
+            <p className="mt-2 text-[15px] leading-[1.6] text-[#555555]">
               Submit your inquiry for security deployment proposals, site assessments, existing client support or
-              recruitment coordination. Share your site city, preferred shift coverage and contact number for a prompt
-              response.
+              recruitment coordination. Share your site city, preferred shift coverage and contact number.
             </p>
-            <div className="mt-5 overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
+            <div className="mt-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-4">
+              <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                Before You Contact Us
+              </p>
+              <ul className="mt-2 space-y-1 text-[14px] text-[#555555]">
+                <li>• Property type (office, society, warehouse, factory, hospital or campus)</li>
+                <li>• Site city, locality and number of entry gates or posts</li>
+                <li>• Preferred shift timings (daytime, night or 24x7 rotational coverage)</li>
+              </ul>
+            </div>
+            <div className="mt-4 overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
               <img
                 src={PUBLIC_IMAGES.clientMeeting.src}
                 alt={PUBLIC_IMAGES.clientMeeting.alt}
                 width={800}
                 height={550}
                 loading="lazy"
-                className="aspect-[16/10] w-full object-cover object-top"
+                className="aspect-[16/9] w-full object-cover object-top"
               />
             </div>
-            <div className="mt-6 flex flex-wrap gap-3">
+            <div className="mt-4 flex flex-wrap gap-3">
               <PublicButton to="/request-deployment" variant="secondary">
                 Request a Quote
               </PublicButton>
@@ -813,58 +937,96 @@ export function ContactPage() {
 
           <div className="min-w-0 lg:col-span-7">
             <form
-              className="space-y-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 md:p-8"
+              className="space-y-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 md:p-6"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (submitting) return;
-                setSubmitting(true);
-                setStatus(null);
                 const formEl = e.currentTarget;
                 const fd = new FormData(formEl);
+                const name = String(fd.get("name") || "").trim();
+                const email = String(fd.get("email") || "").trim();
+                const phone = String(fd.get("phone") || "").trim();
+                const organization = String(fd.get("organization") || "").trim();
+                const enquiryType = String(fd.get("enquiryType") || "General Enquiry").trim();
+                const siteLocation = String(fd.get("siteLocation") || "").trim();
+                const rawMessage = String(fd.get("message") || "").trim();
+
+                if (name.length < 2) {
+                  setStatus({ type: "error", text: "Please enter your full name (at least 2 characters)." });
+                  return;
+                }
+                if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                  setStatus({ type: "error", text: "Please enter a valid email address." });
+                  return;
+                }
+                if (phone.length < 8) {
+                  setStatus({ type: "error", text: "Please enter a valid phone number (at least 8 digits)." });
+                  return;
+                }
+                if (rawMessage.length < 10) {
+                  setStatus({ type: "error", text: "Please enter your message or requirements (at least 10 characters)." });
+                  return;
+                }
+
+                const metaLine = [
+                  enquiryType ? `Enquiry Type: ${enquiryType}` : null,
+                  siteLocation ? `Site Location: ${siteLocation}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" | ");
+                const message = metaLine ? `[${metaLine}]\n${rawMessage}` : rawMessage;
+
+                setSubmitting(true);
+                setStatus(null);
                 try {
                   await api("/leads", {
                     method: "POST",
                     json: {
-                      name: fd.get("name"),
-                      email: fd.get("email"),
-                      phone: fd.get("phone"),
-                      organization: fd.get("organization"),
-                      message: fd.get("message"),
+                      name,
+                      email,
+                      phone,
+                      ...(organization.length >= 2 ? { organization } : {}),
+                      message,
                       source: "contact",
                     },
                   });
-                  setStatus({ type: "success", text: "Thank you — your message was received." });
+                  setStatus({
+                    type: "success",
+                    text: "Thank you for contacting RajForce Security Services. Your enquiry has been received. Our team will review your requirements and contact you.",
+                  });
                   formEl.reset();
                 } catch (err: any) {
-                  setStatus({ type: "error", text: err?.message || "Unable to send message right now." });
+                  setStatus({ type: "error", text: err?.message || "Unable to send message right now. Your entered details have been preserved." });
                 } finally {
                   setSubmitting(false);
                 }
               }}
             >
               <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="contact-name" className="mb-1.5 block text-[14px] font-medium text-[#222222]">Name *</label>
-                  <Input id="contact-name" name="name" placeholder="Full name" required className="h-12 rounded-[4px] border-[#DEDEDA] bg-white" />
-                </div>
-                <div>
-                  <label htmlFor="contact-email" className="mb-1.5 block text-[14px] font-medium text-[#222222]">Email *</label>
-                  <Input id="contact-email" name="email" type="email" placeholder="Work email" required className="h-12 rounded-[4px] border-[#DEDEDA] bg-white" />
-                </div>
-                <div>
-                  <label htmlFor="contact-phone" className="mb-1.5 block text-[14px] font-medium text-[#222222]">Phone *</label>
-                  <Input id="contact-phone" name="phone" placeholder="Mobile number" required className="h-12 rounded-[4px] border-[#DEDEDA] bg-white" />
-                </div>
-                <div>
-                  <label htmlFor="contact-org" className="mb-1.5 block text-[14px] font-medium text-[#222222]">Organization</label>
-                  <Input id="contact-org" name="organization" placeholder="Company or organization" className="h-12 rounded-[4px] border-[#DEDEDA] bg-white" />
-                </div>
+                <Input id="contact-name" name="name" label="Full name" placeholder="Your full name" required minLength={2} className="h-11 rounded-[4px] border-[#DEDEDA] bg-white" />
+                <Input id="contact-email" name="email" type="email" label="Work email" placeholder="name@company.com" required className="h-11 rounded-[4px] border-[#DEDEDA] bg-white" />
+                <Input id="contact-phone" name="phone" label="Phone number" placeholder="+91 98XXXXXXXX" required minLength={8} className="h-11 rounded-[4px] border-[#DEDEDA] bg-white" />
+                <Input id="contact-org" name="organization" label="Organization" placeholder="Company or society name" className="h-11 rounded-[4px] border-[#DEDEDA] bg-white" />
+                <NativeSelect
+                  id="contact-type"
+                  name="enquiryType"
+                  label="Enquiry type"
+                  defaultValue="General Enquiry"
+                  className="h-11 rounded-[4px] border-[#DEDEDA] bg-white"
+                >
+                  <option value="General Enquiry">General Enquiry</option>
+                  <option value="Corporate Office Security">Corporate Office Security</option>
+                  <option value="Residential & Society Security">Residential &amp; Society Security</option>
+                  <option value="Industrial & Factory Security">Industrial &amp; Factory Security</option>
+                  <option value="Warehouse & Logistics Security">Warehouse &amp; Logistics Security</option>
+                  <option value="Healthcare & Hospital Security">Healthcare &amp; Hospital Security</option>
+                  <option value="CCTV & Site Monitoring">CCTV &amp; Site Monitoring</option>
+                  <option value="Careers / Recruitment">Careers / Recruitment</option>
+                </NativeSelect>
+                <Input id="contact-location" name="siteLocation" label="Site city / location" placeholder="e.g. Noida, Gurugram, Pune" className="h-11 rounded-[4px] border-[#DEDEDA] bg-white" />
               </div>
-              <div>
-                <label htmlFor="contact-message" className="mb-1.5 block text-[14px] font-medium text-[#222222]">Message *</label>
-                <Textarea id="contact-message" name="message" rows={4} placeholder="How can we help?" required className="rounded-[4px] border-[#DEDEDA] bg-white" />
-              </div>
-              <PublicButton type="submit" variant="primary" disabled={submitting}>
+              <Textarea id="contact-message" name="message" label="Message" rows={4} placeholder="Share your security requirements, shift timings or questions" required minLength={10} className="rounded-[4px] border-[#DEDEDA] bg-white" />
+              <PublicButton type="submit" variant="primary" disabled={submitting} className="w-full sm:w-auto">
                 {submitting ? "Sending..." : "Send message"}
               </PublicButton>
               {status && (
@@ -880,37 +1042,223 @@ export function ContactPage() {
   );
 }
 
+function formatPublishedDate(raw?: string | null): string | null {
+  if (!raw) return null;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function insightSectionsToMarkdown(
+  sections: Array<{ heading: string; body: string; bullets?: string[] }>,
+): string {
+  return sections
+    .map((sec) => {
+      const parts = [`## ${sec.heading}`, sec.body];
+      if (sec.bullets && sec.bullets.length > 0) {
+        parts.push(sec.bullets.map((b) => `- ${b}`).join("\n"));
+      }
+      return parts.join("\n\n");
+    })
+    .join("\n\n");
+}
+
+function BlogCardImage({ src, alt }: { src: string | null; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <div className="flex h-[190px] w-full items-center justify-center border-b border-[#DEDEDA] bg-[#F5F4F0] text-[13px] font-medium text-[#666666]">
+        RajForce Security Insights
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      width={800}
+      height={500}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+      className="h-[190px] w-full object-cover object-top"
+    />
+  );
+}
+
 export function BlogPage() {
   const [posts, setPosts] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string>("All");
+  const [searchQuery, setSearchQuery] = useState("");
+  useDocumentSeo(
+    "Security Insights & Guides | RajForce Security Services",
+    "Practical customer guides on selecting a security agency, planning residential and commercial guarding, supervisor roles and CCTV monitoring.",
+  );
+
   useEffect(() => {
     void api<{ posts?: any[] }>("/public/posts")
       .then((d) => setPosts(d.posts || []))
-      .catch(() => setPosts([]));
+      .catch((err: any) => setLoadError(err?.message || "Unable to load published articles."))
+      .finally(() => setLoading(false));
   }, []);
+
+  const cmsSlugs = new Set(posts.map((p) => p.slug));
+  const mergedArticles = [
+    ...posts.map((p, idx) => ({
+      slug: p.slug,
+      title: p.title,
+      category: p.category || "Security Insights",
+      readTime: p.readingTime || p.readTime || calculateReadingStats(p.body || p.excerpt || "").label,
+      publishedAt: formatPublishedDate(p.publishedAt),
+      featured: Boolean(p.featured),
+      excerpt: stripMarkdownForExcerpt(p.excerpt || p.body || "", 170),
+      imageUrl: resolveBlogImageUrl(p) || PUBLIC_INSIGHTS_CATALOG[idx % PUBLIC_INSIGHTS_CATALOG.length].imageUrl,
+      imageAlt: p.imageAlt || p.title,
+    })),
+    ...PUBLIC_INSIGHTS_CATALOG.filter((a) => !cmsSlugs.has(a.slug)).map((a) => ({
+      ...a,
+      publishedAt: null as string | null,
+      featured: false,
+    })),
+  ];
+
+  const featuredArticle = mergedArticles.find((a) => a.featured) || (posts.length > 0 ? mergedArticles[0] : null);
+  const categories = ["All", ...Array.from(new Set(mergedArticles.map((a) => a.category)))];
+  const q = searchQuery.trim().toLowerCase();
+  const visibleArticles = mergedArticles.filter((a) => {
+    const matchesCat = selectedCategory === "All" || a.category === selectedCategory;
+    const matchesQuery =
+      !q ||
+      a.title.toLowerCase().includes(q) ||
+      a.excerpt.toLowerCase().includes(q) ||
+      a.category.toLowerCase().includes(q);
+    return matchesCat && matchesQuery;
+  });
 
   return (
     <>
       <PublicPageHeader
         title="Security Insights"
-        subtitle="Operational guidance, compliance updates and workforce briefings."
+        subtitle="Customer education, deployment planning guides and workforce supervision standards."
         breadcrumbs={[{ label: "Home", to: "/" }, { label: "Security Insights" }]}
       />
       <section className="pub-section bg-white">
-        <div className="pub-container">
-          {posts.length > 0 ? (
-            <div className="grid gap-6 md:grid-cols-2">
-              {posts.map((p) => (
-                <article key={p.slug} className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
-                  <h2 className="pub-h3 text-[#222222]">{p.title}</h2>
-                  {p.excerpt && <p className="mt-2 text-[15px] text-[#555555]">{p.excerpt}</p>}
-                  <Link className="mt-4 inline-flex items-center gap-1 text-[14px] font-semibold text-[#8B252B] hover:underline" to={`/blog/${p.slug}`}>
-                    Read article <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Link>
+        <div className="pub-container space-y-8">
+          {featuredArticle && selectedCategory === "All" && !q && (
+            <article className="grid overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] lg:grid-cols-12">
+              <div className="min-w-0 lg:col-span-5">
+                <img
+                  src={featuredArticle.imageUrl}
+                  alt={featuredArticle.imageAlt}
+                  width={960}
+                  height={640}
+                  className="h-full min-h-[220px] w-full object-cover object-top"
+                />
+              </div>
+              <div className="flex flex-col justify-center p-6 sm:p-8 lg:col-span-7">
+                <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                  <span>Featured · {featuredArticle.category}</span>
+                  {featuredArticle.publishedAt && (
+                    <span className="font-medium normal-case text-[#666666]">
+                      · {featuredArticle.publishedAt}
+                    </span>
+                  )}
+                  <span className="font-medium normal-case text-[#666666]">· {featuredArticle.readTime}</span>
+                </div>
+                <h2 className="pub-h2 mt-2 text-[#222222]">{featuredArticle.title}</h2>
+                <p className="mt-3 text-[15px] leading-[1.65] text-[#555555]">{featuredArticle.excerpt}</p>
+                <div className="mt-5">
+                  <PublicButton to={`/blog/${featuredArticle.slug}`} variant="primary">
+                    Read Featured Article
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </PublicButton>
+                </div>
+              </div>
+            </article>
+          )}
+
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter articles by category">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`min-h-[40px] rounded-[4px] border px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
+                    selectedCategory === cat
+                      ? "border-[#8B252B] bg-[#8B252B] text-white"
+                      : "border-[#DEDEDA] bg-[#F5F4F0] text-[#222222] hover:border-[#8B252B]"
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#666666]" aria-hidden="true" />
+              <Input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search insights..."
+                aria-label="Search security insights"
+                className="h-10 rounded-[4px] border-[#DEDEDA] pl-9 text-[14px]"
+              />
+            </div>
+          </div>
+
+          {loadError && posts.length === 0 && (
+            <p className="rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-4 py-3 text-[14px] text-[#555555]">
+              Showing curated security guides. Live CMS updates are temporarily unavailable.
+            </p>
+          )}
+
+          {loading ? (
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8">
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="h-[340px] animate-pulse rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0]" />
+              ))}
+            </div>
+          ) : visibleArticles.length === 0 ? (
+            <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-8 text-center">
+              <p className="text-[16px] font-semibold text-[#222222]">No matching articles found</p>
+              <p className="mt-1 text-[14px] text-[#555555]">Try clearing your search or selecting another category.</p>
+            </div>
+          ) : (
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8">
+              {visibleArticles.map((p) => (
+                <article
+                  key={p.slug}
+                  className="flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#8B252B]"
+                >
+                  <BlogCardImage src={p.imageUrl} alt={p.imageAlt} />
+                  <div className="flex flex-1 flex-col p-6">
+                    <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                      <span>{p.category}</span>
+                      <span className="text-[#888888]">·</span>
+                      <span className="font-medium normal-case text-[#666666]">{p.readTime}</span>
+                      {p.publishedAt && (
+                        <>
+                          <span className="text-[#888888]">·</span>
+                          <span className="font-medium normal-case text-[#666666]">{p.publishedAt}</span>
+                        </>
+                      )}
+                    </div>
+                    <h2 className="pub-card-title mt-2 text-[#222222]">{p.title}</h2>
+                    {p.excerpt && <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#555555]">{p.excerpt}</p>}
+                    <Link
+                      className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#8B252B] hover:underline"
+                      to={`/blog/${p.slug}`}
+                    >
+                      <span>Read article</span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                  </div>
                 </article>
               ))}
             </div>
-          ) : (
-            <p className="text-[15px] text-[#555555]">No published articles available yet.</p>
           )}
         </div>
       </section>
@@ -921,31 +1269,292 @@ export function BlogPage() {
 export function BlogPostPage() {
   const { slug } = useParams();
   const [post, setPost] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [coverFailed, setCoverFailed] = useState(false);
+  const [tocOpenMobile, setTocOpenMobile] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const fallbackArticle = findInsightArticle(slug);
+
   useEffect(() => {
-    if (!slug) return;
+    setCoverFailed(false);
+    setTocOpenMobile(false);
+    if (!slug) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     void api<{ post: any }>(`/public/posts/${slug}`)
       .then((d) => setPost(d.post))
-      .catch(() => setPost(null));
+      .catch(() => setPost(null))
+      .finally(() => setLoading(false));
   }, [slug]);
+
+  const title = post?.title || fallbackArticle?.title || slug?.replaceAll("-", " ") || "Article";
+  const excerpt = post?.excerpt || fallbackArticle?.excerpt || "";
+  const category = post?.category || fallbackArticle?.category || "Security Insights";
+  const author = post?.author || null;
+  const publishedDate = formatPublishedDate(post?.publishedAt);
+  const markdownBody =
+    post?.body || (fallbackArticle ? insightSectionsToMarkdown(fallbackArticle.sections) : "");
+  const readStats = calculateReadingStats(markdownBody);
+  const readingTimeLabel = post?.readingTime || post?.readTime || fallbackArticle?.readTime || readStats.label;
+  const coverUrl = resolveBlogImageUrl(post) || fallbackArticle?.imageUrl || null;
+  const coverAlt = post?.imageAlt || fallbackArticle?.imageAlt || title;
+  const tocHeadings = extractTocHeadings(markdownBody);
+
+  useDocumentSeo(
+    post?.seoTitle || `${title} | RajForce Security Insights`,
+    post?.metaDescription || excerpt || undefined,
+  );
+
+  const relatedArticles = PUBLIC_INSIGHTS_CATALOG.filter((a) => a.slug !== slug).slice(0, 3);
+
+  const handleShare = async () => {
+    const shareUrl = typeof window !== "undefined" ? window.location.href : "";
+    try {
+      if (navigator.share) {
+        await navigator.share({ title, text: excerpt, url: shareUrl });
+        return;
+      }
+      if (navigator.clipboard && shareUrl) {
+        await navigator.clipboard.writeText(shareUrl);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }
+    } catch {
+      // Ignore user-cancelled share sheet
+    }
+  };
 
   return (
     <>
-      <PublicPageHeader
-        title={post?.title || slug?.replaceAll("-", " ") || "Article"}
-        subtitle={post?.excerpt || ""}
-        breadcrumbs={[
-          { label: "Home", to: "/" },
-          { label: "Insights", to: "/blog" },
-          { label: post?.title || "Article" },
-        ]}
-      />
-      {post?.body && (
-        <section className="pub-section bg-white">
-          <div className="pub-container max-w-3xl">
-            <p className="whitespace-pre-wrap text-[16px] leading-[1.7] text-[#555555]">{post.body}</p>
+      <section className="border-b border-[#DEDEDA] bg-[#F5F4F0] py-5 md:py-7">
+        <div className="pub-container max-w-5xl">
+          <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-[#666666]">
+            <ol className="flex flex-wrap items-center gap-2">
+              <li>
+                <Link to="/" className="hover:text-[#8B252B] hover:underline">
+                  Home
+                </Link>
+              </li>
+              <li aria-hidden="true">/</li>
+              <li>
+                <Link to="/blog" className="hover:text-[#8B252B] hover:underline">
+                  Security Insights
+                </Link>
+              </li>
+              <li aria-hidden="true">/</li>
+              <li className="truncate font-medium text-[#222222]" aria-current="page">
+                {title}
+              </li>
+            </ol>
+          </nav>
+
+          <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">{category}</p>
+          <h1 className="mt-2 max-w-4xl text-[28px] font-semibold leading-[1.18] text-[#222222] sm:text-[34px] md:text-[42px]">
+            {title}
+          </h1>
+          {excerpt && (
+            <p className="mt-4 max-w-3xl text-[16px] leading-[1.65] text-[#555555] sm:text-[18px]">
+              {excerpt}
+            </p>
+          )}
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#DEDEDA] pt-4 text-[13px] text-[#555555]">
+            <div className="flex flex-wrap items-center gap-4">
+              {author && <span className="font-semibold text-[#222222]">{author}</span>}
+              {publishedDate && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Calendar className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
+                  {publishedDate}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
+                {readingTimeLabel}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleShare}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[13px] font-medium text-[#222222] transition-colors hover:border-[#8B252B] hover:text-[#8B252B]"
+            >
+              <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{copied ? "Link copied" : "Share"}</span>
+            </button>
           </div>
-        </section>
-      )}
+        </div>
+      </section>
+
+      <section className="pub-section bg-white">
+        <div className="pub-container max-w-5xl">
+          {loading && !markdownBody ? (
+            <div className="space-y-4">
+              <div className="h-72 animate-pulse rounded-[6px] bg-[#F5F4F0]" />
+              <div className="h-6 w-2/3 animate-pulse rounded bg-[#F5F4F0]" />
+              <div className="h-4 w-full animate-pulse rounded bg-[#F5F4F0]" />
+            </div>
+          ) : (
+            <div className="grid gap-10 lg:grid-cols-12">
+              <div className="min-w-0 lg:col-span-8">
+                {coverUrl && !coverFailed && (
+                  <figure className="mb-8 overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0]">
+                    <img
+                      src={coverUrl}
+                      alt={coverAlt}
+                      width={1200}
+                      height={675}
+                      fetchPriority="high"
+                      onError={() => setCoverFailed(true)}
+                      className="aspect-[16/9] w-full object-cover object-top"
+                    />
+                    {post?.imageDisclosure && (
+                      <figcaption className="border-t border-[#DEDEDA] bg-[#F5F4F0] px-4 py-2 text-[12px] text-[#666666]">
+                        {post.imageDisclosure}
+                      </figcaption>
+                    )}
+                  </figure>
+                )}
+
+                {tocHeadings.length >= 2 && (
+                  <div className="mb-6 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] lg:hidden">
+                    <button
+                      type="button"
+                      aria-expanded={tocOpenMobile}
+                      onClick={() => setTocOpenMobile((v) => !v)}
+                      className="flex min-h-[44px] w-full items-center justify-between px-4 py-3 text-left text-[14px] font-semibold text-[#222222]"
+                    >
+                      <span>In this article</span>
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform ${tocOpenMobile ? "rotate-180" : ""}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    {tocOpenMobile && (
+                      <nav aria-label="Article table of contents" className="border-t border-[#DEDEDA] px-4 py-3">
+                        <ul className="space-y-1.5 text-[14px]">
+                          {tocHeadings.map((h) => (
+                            <li key={h.id} className={h.level === 3 ? "pl-4" : ""}>
+                              <a
+                                href={`#${h.id}`}
+                                onClick={() => setTocOpenMobile(false)}
+                                className="block py-0.5 text-[#555555] hover:text-[#8B252B] hover:underline"
+                              >
+                                {h.text}
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      </nav>
+                    )}
+                  </div>
+                )}
+
+                {markdownBody ? (
+                  <ArticleMarkdown content={markdownBody} />
+                ) : (
+                  <p className="text-[15px] text-[#555555]">Article not found.</p>
+                )}
+
+                <div className="mt-10 flex flex-wrap items-center justify-between gap-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
+                  <div>
+                    <p className="text-[16px] font-semibold text-[#222222]">
+                      Need assistance planning site security?
+                    </p>
+                    <p className="mt-1 text-[14px] text-[#555555]">
+                      Share your location and shift schedule for a structured assessment.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <PublicButton to={post?.primaryCtaTo || "/request-deployment"} variant="primary">
+                      {post?.primaryCtaLabel || "Request a Quote"}
+                    </PublicButton>
+                    {fallbackArticle && (
+                      <PublicButton to={`/services/${fallbackArticle.relatedServiceSlug}`} variant="secondary">
+                        {fallbackArticle.relatedServiceLabel}
+                      </PublicButton>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-6">
+                  <Link
+                    to="/blog"
+                    className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#8B252B] hover:underline"
+                  >
+                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                    <span>Back to Security Insights</span>
+                  </Link>
+                </div>
+              </div>
+
+              <aside className="min-w-0 space-y-6 lg:col-span-4">
+                {tocHeadings.length >= 2 && (
+                  <div className="hidden rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 lg:sticky lg:top-24 lg:block">
+                    <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                      Table of Contents
+                    </p>
+                    <nav aria-label="Article table of contents" className="mt-3">
+                      <ul className="space-y-2 text-[14px]">
+                        {tocHeadings.map((h) => (
+                          <li key={h.id} className={h.level === 3 ? "pl-3.5" : ""}>
+                            <a
+                              href={`#${h.id}`}
+                              className="block leading-[1.45] text-[#555555] transition-colors hover:text-[#8B252B]"
+                            >
+                              {h.text}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </nav>
+                  </div>
+                )}
+
+                <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-5">
+                  <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                    Security Consultation
+                  </p>
+                  <h2 className="mt-1.5 text-[17px] font-semibold text-[#222222]">
+                    Request a tailored site proposal
+                  </h2>
+                  <p className="mt-2 text-[14px] leading-[1.58] text-[#555555]">
+                    Tell us about your facility gates, shift hours and supervision needs.
+                  </p>
+                  <PublicButton to="/request-deployment" variant="primary" className="mt-4 w-full">
+                    Request a Quote
+                  </PublicButton>
+                </div>
+              </aside>
+            </div>
+          )}
+
+          {relatedArticles.length > 0 && (
+            <div className="mt-10 border-t border-[#DEDEDA] pt-8">
+              <h2 className="pub-h3 text-[#222222]">Related Security Insights</h2>
+              <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {relatedArticles.map((rel) => (
+                  <Link
+                    key={rel.slug}
+                    to={`/blog/${rel.slug}`}
+                    className="flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors hover:border-[#8B252B]"
+                  >
+                    <BlogCardImage src={rel.imageUrl} alt={rel.imageAlt} />
+                    <div className="flex flex-1 flex-col p-5">
+                      <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                        {rel.category} · {rel.readTime}
+                      </p>
+                      <h3 className="mt-1.5 text-[16px] font-semibold leading-[1.35] text-[#222222]">
+                        {rel.title}
+                      </h3>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
     </>
   );
 }

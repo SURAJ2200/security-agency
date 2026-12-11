@@ -172,31 +172,31 @@
 }
 
 .pub-section {
-  padding-block: 48px;
+  padding-block: 28px;
 }
 
 @media (min-width: 768px) {
   .pub-section {
-    padding-block: 64px;
+    padding-block: 36px;
   }
 }
 
 @media (min-width: 1024px) {
   .pub-section {
-    padding-block: 88px;
+    padding-block: 44px;
   }
 }
 
 .pub-h1 {
-  font-size: clamp(2rem, 3.8vw, 3.25rem);
+  font-size: clamp(1.75rem, 2.8vw, 2.5rem);
   font-weight: 600;
-  line-height: 1.16;
+  line-height: 1.18;
 }
 
 .pub-h2 {
-  font-size: clamp(1.75rem, 2.5vw, 2.25rem);
+  font-size: clamp(1.375rem, 2.1vw, 1.875rem);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.22;
 }
 
 .pub-h3 {

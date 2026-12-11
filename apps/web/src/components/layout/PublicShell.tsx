@@ -4,7 +4,7 @@ import { BRAND, SERVICE_SLUGS } from "@sentricore/shared";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, LayoutDashboard, LogOut, Menu, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useAppMode } from "@/lib/app-mode-context";
 import { useAuth } from "@/lib/auth";
@@ -54,7 +54,9 @@ export function PublicShell() {
   const accountRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const { user, logout } = useAuth();
+  const prevPathRef = useRef(location.pathname);
 
   const { data: websiteData } = usePublicWebsite();
   const { data: brandingData } = useQuery({
@@ -116,6 +118,35 @@ export function PublicShell() {
     setMobileServicesOpen(false);
     setAccountMenuOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    const pathChanged = prevPathRef.current !== location.pathname;
+    prevPathRef.current = location.pathname;
+
+    // Preserve browser back/forward scroll restoration
+    if (navigationType === "POP") return;
+
+    // Preserve anchor link navigation when a hash is present
+    if (location.hash) {
+      const targetId = location.hash.slice(1);
+      requestAnimationFrame(() => {
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.scrollIntoView({ behavior: "auto" });
+        }
+      });
+      return;
+    }
+
+    if (!pathChanged) return;
+
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    document.querySelectorAll<HTMLElement>("[data-scroll-container], main").forEach((el) => {
+      if (el.scrollTop > 0) el.scrollTop = 0;
+    });
+  }, [location.pathname, location.hash, navigationType]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -253,6 +284,9 @@ export function PublicShell() {
 
             <NavLink to="/industries" className={navLinkClass}>
               Industries
+            </NavLink>
+            <NavLink to="/blog" className={navLinkClass}>
+              Insights
             </NavLink>
             <NavLink to="/careers" className={navLinkClass}>
               Careers
@@ -412,6 +446,13 @@ export function PublicShell() {
                 Industries
               </Link>
               <Link
+                to="/blog"
+                onClick={() => setMobileOpen(false)}
+                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+              >
+                Insights
+              </Link>
+              <Link
                 to="/careers"
                 onClick={() => setMobileOpen(false)}
                 className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
@@ -449,7 +490,7 @@ export function PublicShell() {
       </main>
 
       <footer className="border-t border-[#DEDEDA] bg-[#F5F4F0] text-[#555555]">
-        <div className="pub-container grid gap-8 py-12 sm:grid-cols-2 lg:grid-cols-4 lg:py-16">
+        <div className="pub-container grid gap-6 py-8 sm:grid-cols-2 lg:grid-cols-4 lg:py-10">
           <div>
             <div className="mb-3">
               <img

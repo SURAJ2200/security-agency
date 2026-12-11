@@ -110,38 +110,32 @@ export function LoginPage() {
         )}
 
         <form className="mt-6 space-y-4" onSubmit={handleSubmit} noValidate>
-          <div className="space-y-1.5">
-            <label htmlFor="login-email" className="block text-xs font-semibold uppercase tracking-wide text-navy">
-              Email Address
-            </label>
-            <div className="relative">
-              <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slategray" />
-              <Input
-                id="login-email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@company.com"
-                className="pl-9"
-                required
-              />
-            </div>
+          <div className="relative">
+            <Mail className="pointer-events-none absolute left-3 top-[28px] z-10 h-4 w-4 -translate-y-1/2 text-slategray" />
+            <Input
+              id="login-email"
+              label="Email Address"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@company.com"
+              className="pl-9"
+              required
+            />
           </div>
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="login-password" className="block text-xs font-semibold uppercase tracking-wide text-navy">
-                Password
-              </label>
+          <div className="space-y-1">
+            <div className="flex justify-end">
               <Link to="/reset-password" className="text-xs font-medium text-royal hover:underline">
                 Reset password?
               </Link>
             </div>
             <div className="relative">
-              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slategray" />
+              <Lock className="pointer-events-none absolute left-3 top-[28px] z-10 h-4 w-4 -translate-y-1/2 text-slategray" />
               <Input
                 id="login-password"
+                label="Password"
                 type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
                 value={password}
@@ -154,7 +148,7 @@ export function LoginPage() {
                 type="button"
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slategray hover:text-navy"
+                className="absolute right-2.5 top-[28px] z-10 -translate-y-1/2 rounded p-1 text-slategray hover:text-navy"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>

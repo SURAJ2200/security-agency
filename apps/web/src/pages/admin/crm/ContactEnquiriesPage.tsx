@@ -1,0 +1,534 @@
+import { PageHeader } from "@/components/admin/PageHeader";
+import { StatusBadge } from "@/components/admin/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { toast } from "@/components/ui/toast";
+import { api } from "@/lib/api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Download,
+  Eye,
+  Mail,
+  MessageSquare,
+  Phone,
+  Search,
+  UserCheck,
+  X,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+
+type EnquiryRow = {
+  id: string;
+  lead_code?: string;
+  name: string;
+  email: string;
+  phone: string;
+  organization?: string | null;
+  industry?: string | null;
+  service_requirement?: string | null;
+  location?: string | null;
+  message?: string | null;
+  source: string;
+  status: string;
+  assigned_to?: string | null;
+  assigned_name?: string | null;
+  created_at: string;
+  updated_at?: string;
+};
+
+type Executive = {
+  id: string;
+  full_name: string;
+  email: string;
+  role: string;
+};
+
+type FollowUp = {
+  id: string;
+  notes?: string;
+  outcome?: string;
+  created_at: string;
+  actor_name?: string;
+};
+
+const ENQUIRY_SOURCES = new Set(["contact", "quotation", "whatsapp", "careers"]);
+
+function parseEnquiryMeta(message?: string | null): {
+  enquiryType: string | null;
+  siteLocation: string | null;
+  body: string;
+} {
+  if (!message) return { enquiryType: null, siteLocation: null, body: "" };
+  const match = /^\[([^\]]+)\]\n([\s\S]*)$/.exec(message);
+  if (!match) return { enquiryType: null, siteLocation: null, body: message };
+  const header = match[1];
+  const typeMatch = /Enquiry Type:\s*([^|]+)/i.exec(header);
+  const locMatch = /Site Location:\s*([^|]+)/i.exec(header);
+  return {
+    enquiryType: typeMatch ? typeMatch[1].trim() : null,
+    siteLocation: locMatch ? locMatch[1].trim() : null,
+    body: match[2].trim(),
+  };
+}
+
+function isInProgressStatus(status: string): boolean {
+  return ["assigned", "contacted", "qualified", "survey_scheduled", "survey_completed", "proposal", "quotation_sent", "negotiation", "follow_up", "on_hold"].includes(status);
+}
+
+function isResolvedStatus(status: string): boolean {
+  return status === "won" || status === "lost";
+}
+
+export function ContactEnquiriesPage() {
+  const qc = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [sourceFilter, setSourceFilter] = useState("contact");
+  const [dateFilter, setDateFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [selectedEnquiry, setSelectedEnquiry] = useState<EnquiryRow | null>(null);
+  const [noteText, setNoteText] = useState("");
+  const pageSize = 15;
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["admin-contact-enquiries"],
+    queryFn: () => api<{ leads: EnquiryRow[] }>("/leads"),
+  });
+
+  const { data: execData } = useQuery({
+    queryKey: ["lead-executives"],
+    queryFn: () => api<{ executives: Executive[] }>("/leads/executives"),
+  });
+
+  const { data: followupsData } = useQuery({
+    queryKey: ["enquiry-followups", selectedEnquiry?.id],
+    queryFn: () => api<{ followups: FollowUp[] }>(`/leads/${selectedEnquiry!.id}/followups`),
+    enabled: Boolean(selectedEnquiry?.id),
+  });
+
+  const assignMutation = useMutation({
+    mutationFn: ({ id, assignedTo }: { id: string; assignedTo: string }) =>
+      api(`/leads/${id}/assign`, { method: "PATCH", json: { assignedTo } }),
+    onSuccess: (_res, vars) => {
+      toast.success("Enquiry assigned");
+      void qc.invalidateQueries({ queryKey: ["admin-contact-enquiries"] });
+      void qc.invalidateQueries({ queryKey: ["admin-new-enquiries-count"] });
+      if (selectedEnquiry?.id === vars.id) {
+        const exec = execData?.executives.find((e) => e.id === vars.assignedTo);
+        setSelectedEnquiry((prev) =>
+          prev
+            ? {
+                ...prev,
+                assigned_to: vars.assignedTo,
+                assigned_name: exec?.full_name || prev.assigned_name,
+                status: prev.status === "new" ? "assigned" : prev.status,
+              }
+            : null,
+        );
+      }
+    },
+    onError: (err: any) => toast.error(err?.message || "Failed to assign enquiry"),
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      api(`/leads/${id}/status`, { method: "PATCH", json: { status } }),
+    onSuccess: (_res, vars) => {
+      toast.success("Enquiry status updated");
+      void qc.invalidateQueries({ queryKey: ["admin-contact-enquiries"] });
+      void qc.invalidateQueries({ queryKey: ["admin-new-enquiries-count"] });
+      if (selectedEnquiry?.id === vars.id) {
+        setSelectedEnquiry((prev) => (prev ? { ...prev, status: vars.status } : null));
+      }
+    },
+    onError: (err: any) => toast.error(err?.message || "Failed to update status"),
+  });
+
+  const addNoteMutation = useMutation({
+    mutationFn: ({ leadId, notes }: { leadId: string; notes: string }) =>
+      api(`/leads/${leadId}/followups`, {
+        method: "POST",
+        json: { followupType: "note", outcome: "reviewed", notes },
+      }),
+    onSuccess: () => {
+      toast.success("Follow-up note added");
+      setNoteText("");
+      void qc.invalidateQueries({ queryKey: ["enquiry-followups", selectedEnquiry?.id] });
+    },
+    onError: (err: any) => toast.error(err?.message || "Failed to save note"),
+  });
+
+  const allWebsiteEnquiries = useMemo(
+    () => (data?.leads || []).filter((l) => ENQUIRY_SOURCES.has(l.source)),
+    [data?.leads],
+  );
+
+  const stats = useMemo(() => {
+    const base = sourceFilter === "all" ? allWebsiteEnquiries : allWebsiteEnquiries.filter((e) => e.source === sourceFilter);
+    return {
+      total: base.length,
+      newCount: base.filter((e) => e.status === "new").length,
+      inProgress: base.filter((e) => isInProgressStatus(e.status)).length,
+      resolved: base.filter((e) => isResolvedStatus(e.status)).length,
+    };
+  }, [allWebsiteEnquiries, sourceFilter]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allWebsiteEnquiries.filter((e) => {
+      if (sourceFilter !== "all" && e.source !== sourceFilter) return false;
+      if (statusFilter !== "all" && e.status !== statusFilter) return false;
+      if (dateFilter && !String(e.created_at || "").startsWith(dateFilter)) return false;
+      if (!q) return true;
+      return (
+        e.name?.toLowerCase().includes(q) ||
+        e.email?.toLowerCase().includes(q) ||
+        e.phone?.toLowerCase().includes(q) ||
+        (e.organization || "").toLowerCase().includes(q) ||
+        (e.message || "").toLowerCase().includes(q) ||
+        (e.lead_code || "").toLowerCase().includes(q)
+      );
+    });
+  }, [allWebsiteEnquiries, sourceFilter, statusFilter, dateFilter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+  const exportCsv = () => {
+    const headers = ["Ref", "Name", "Email", "Phone", "Organization", "Source", "Status", "Assigned", "Created At", "Message"];
+    const escape = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = filtered.map((e) =>
+      [e.lead_code || e.id, e.name, e.email, e.phone, e.organization || "", e.source, e.status, e.assigned_name || "", e.created_at, e.message || ""]
+        .map(escape)
+        .join(","),
+    );
+    const blob = new Blob([[headers.join(","), ...rows].join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `rajforce-enquiries-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Contact Enquiries"
+        description="Review website Contact Us and quotation enquiries, assign staff and log follow-up notes."
+        actions={
+          <Button type="button" variant="outline" size="sm" onClick={exportCsv} disabled={filtered.length === 0}>
+            <Download className="mr-1.5 h-4 w-4" />
+            Export CSV
+          </Button>
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { label: "Total Enquiries", value: stats.total },
+          { label: "New Enquiries", value: stats.newCount },
+          { label: "In Progress", value: stats.inProgress },
+          { label: "Resolved", value: stats.resolved },
+        ].map((k) => (
+          <Card key={k.label} className="p-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-slategray">{k.label}</p>
+            <p className="mt-1 text-2xl font-semibold text-navy">{k.value}</p>
+          </Card>
+        ))}
+      </div>
+
+      <Card className="p-4">
+        <div className="grid gap-3 md:grid-cols-4">
+          <div className="relative md:col-span-2">
+            <Search className="pointer-events-none absolute left-3 top-[26px] z-10 h-4 w-4 text-slategray" />
+            <Input
+              label="Search enquiries"
+              placeholder="Name, email, phone or organization..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              className="pl-9"
+            />
+          </div>
+          <NativeSelect
+            label="Source"
+            aria-label="Filter by source"
+            value={sourceFilter}
+            onChange={(e) => {
+              setSourceFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="contact">Contact Us Form</option>
+            <option value="quotation">Homepage Quote</option>
+            <option value="all">All Website Enquiries</option>
+          </NativeSelect>
+          <div className="flex gap-2">
+            <NativeSelect
+              label="Status"
+              aria-label="Filter by status"
+              containerClassName="flex-1"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="all">All Statuses</option>
+              <option value="new">New</option>
+              <option value="assigned">Assigned</option>
+              <option value="contacted">Contacted / Reviewed</option>
+              <option value="qualified">Qualified</option>
+              <option value="follow_up">Follow-up</option>
+              <option value="won">Resolved (Won)</option>
+              <option value="lost">Closed (Lost)</option>
+            </NativeSelect>
+            <Input
+              type="date"
+              label="Date"
+              aria-label="Filter by date"
+              containerClassName="w-36"
+              value={dateFilter}
+              onChange={(e) => {
+                setDateFilter(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+        </div>
+      </Card>
+
+      <Card className="overflow-hidden">
+        {isLoading ? (
+          <div className="p-8 text-center text-sm text-slategray">Loading enquiries...</div>
+        ) : paged.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slategray">No enquiries match the selected filters.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slategray">
+                <tr>
+                  <th className="px-4 py-3">Customer</th>
+                  <th className="px-4 py-3">Contact</th>
+                  <th className="px-4 py-3">Enquiry Details</th>
+                  <th className="px-4 py-3">Submitted</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Assigned</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {paged.map((row) => {
+                  const parsed = parseEnquiryMeta(row.message);
+                  return (
+                    <tr key={row.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-navy">{row.name}</p>
+                        {row.organization && <p className="text-xs text-slategray">{row.organization}</p>}
+                        {row.lead_code && <p className="text-[11px] text-slategray">{row.lead_code}</p>}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slategray">
+                        <p>{row.email}</p>
+                        <p>{row.phone}</p>
+                      </td>
+                      <td className="max-w-xs px-4 py-3 text-xs text-navy">
+                        {parsed.enquiryType && (
+                          <span className="mb-1 inline-block rounded bg-slate-100 px-2 py-0.5 font-medium text-navy">
+                            {parsed.enquiryType}
+                          </span>
+                        )}
+                        <p className="line-clamp-2 text-slategray">{parsed.body || row.message || "—"}</p>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-xs text-slategray">
+                        {row.created_at ? new Date(row.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={row.status} />
+                      </td>
+                      <td className="px-4 py-3 text-xs text-navy">{row.assigned_name || "Unassigned"}</td>
+                      <td className="px-4 py-3 text-right">
+                        <Button type="button" size="sm" variant="outline" onClick={() => setSelectedEnquiry(row)}>
+                          <Eye className="mr-1 h-3.5 w-3.5" />
+                          View
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slategray">
+            <span>
+              Page {page} of {totalPages} ({filtered.length} enquiries)
+            </span>
+            <div className="flex gap-2">
+              <Button type="button" size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                Previous
+              </Button>
+              <Button type="button" size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      {selectedEnquiry && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/40" role="dialog" aria-modal="true" aria-label="Enquiry details">
+          <div className="flex h-full w-full max-w-lg flex-col overflow-y-auto bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#8B252B]">
+                  {selectedEnquiry.lead_code || "Enquiry"} · {selectedEnquiry.source}
+                </p>
+                <h2 className="mt-1 text-xl font-semibold text-navy">{selectedEnquiry.name}</h2>
+                {selectedEnquiry.organization && <p className="text-sm text-slategray">{selectedEnquiry.organization}</p>}
+              </div>
+              <button type="button" onClick={() => setSelectedEnquiry(null)} aria-label="Close details" className="rounded p-1.5 text-slategray hover:bg-slate-100">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {(() => {
+              const parsed = parseEnquiryMeta(selectedEnquiry.message);
+              return (
+                <div className="mt-5 space-y-5 text-sm">
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={`mailto:${selectedEnquiry.email}`}
+                      className="inline-flex items-center gap-1.5 rounded border border-slate-200 px-3 py-1.5 text-xs font-medium text-navy hover:bg-slate-50"
+                    >
+                      <Mail className="h-3.5 w-3.5 text-[#8B252B]" />
+                      {selectedEnquiry.email}
+                    </a>
+                    <a
+                      href={`tel:${selectedEnquiry.phone}`}
+                      className="inline-flex items-center gap-1.5 rounded border border-slate-200 px-3 py-1.5 text-xs font-medium text-navy hover:bg-slate-50"
+                    >
+                      <Phone className="h-3.5 w-3.5 text-[#8B252B]" />
+                      {selectedEnquiry.phone}
+                    </a>
+                  </div>
+
+                  {(parsed.enquiryType || parsed.siteLocation || selectedEnquiry.industry || selectedEnquiry.location) && (
+                    <div className="grid gap-3 rounded border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2">
+                      {(parsed.enquiryType || selectedEnquiry.service_requirement) && (
+                        <div>
+                          <p className="font-semibold text-slategray">Enquiry Type / Service</p>
+                          <p className="mt-0.5 text-navy">{parsed.enquiryType || selectedEnquiry.service_requirement}</p>
+                        </div>
+                      )}
+                      {(parsed.siteLocation || selectedEnquiry.location) && (
+                        <div>
+                          <p className="font-semibold text-slategray">Site Location</p>
+                          <p className="mt-0.5 text-navy">{parsed.siteLocation || selectedEnquiry.location}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slategray">Customer Message</p>
+                    <p className="mt-1.5 whitespace-pre-wrap rounded border border-slate-200 bg-slate-50 p-3.5 text-sm leading-relaxed text-navy">
+                      {parsed.body || selectedEnquiry.message || "No message provided."}
+                    </p>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-navy">Enquiry Status</label>
+                      <select
+                        className="h-10 w-full rounded border border-slate-200 bg-white px-2.5 text-sm"
+                        value={selectedEnquiry.status}
+                        onChange={(e) => statusMutation.mutate({ id: selectedEnquiry.id, status: e.target.value })}
+                      >
+                        <option value="new">New</option>
+                        <option value="assigned">Assigned</option>
+                        <option value="contacted">Contacted / Reviewed</option>
+                        <option value="qualified">Qualified</option>
+                        <option value="follow_up">Follow-up</option>
+                        <option value="won">Resolved (Won)</option>
+                        <option value="lost">Closed (Lost)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-navy">
+                        <UserCheck className="h-3.5 w-3.5" /> Assign Staff
+                      </label>
+                      <select
+                        className="h-10 w-full rounded border border-slate-200 bg-white px-2.5 text-sm"
+                        value={selectedEnquiry.assigned_to || ""}
+                        onChange={(e) => {
+                          if (e.target.value) assignMutation.mutate({ id: selectedEnquiry.id, assignedTo: e.target.value });
+                        }}
+                      >
+                        <option value="">Unassigned</option>
+                        {(execData?.executives || []).map((ex) => (
+                          <option key={ex.id} value={ex.id}>
+                            {ex.full_name} ({ex.role.replaceAll("_", " ")})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {selectedEnquiry.status === "new" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => statusMutation.mutate({ id: selectedEnquiry.id, status: "contacted" })}
+                    >
+                      Mark as Reviewed / Contacted
+                    </Button>
+                  )}
+
+                  <div className="border-t border-slate-200 pt-4">
+                    <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slategray">
+                      <MessageSquare className="h-3.5 w-3.5" /> Internal Follow-up Notes
+                    </p>
+                    <form
+                      className="flex gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!noteText.trim()) return;
+                        addNoteMutation.mutate({ leadId: selectedEnquiry.id, notes: noteText.trim() });
+                      }}
+                    >
+                      <Input
+                        placeholder="Add follow-up note..."
+                        value={noteText}
+                        onChange={(e) => setNoteText(e.target.value)}
+                      />
+                      <Button type="submit" size="sm" disabled={addNoteMutation.isPending}>
+                        Save
+                      </Button>
+                    </form>
+                    <div className="mt-3 space-y-2">
+                      {(followupsData?.followups || []).map((f) => (
+                        <div key={f.id} className="rounded border border-slate-200 bg-slate-50 p-2.5 text-xs">
+                          <p className="text-navy">{f.notes}</p>
+                          <p className="mt-1 text-[11px] text-slategray">
+                            {f.actor_name || "Staff"} · {new Date(f.created_at).toLocaleString("en-IN")}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
