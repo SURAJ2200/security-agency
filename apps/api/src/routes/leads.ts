@@ -933,7 +933,7 @@ leadRoutes.post("/:id/messages", requireAuth, requirePermission("crm", "edit"), 
       AND role = 'client_org_admin'
       AND (
         id = ?
-        OR (? IS NULL AND LOWER(TRIM(email)) = LOWER(TRIM(?)))
+        OR (CAST(? AS TEXT) IS NULL AND LOWER(TRIM(email)) = LOWER(TRIM(?)))
       )
     LIMIT 2
   `).all(
