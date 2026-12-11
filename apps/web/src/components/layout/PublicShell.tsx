@@ -3,7 +3,7 @@ import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import { PublicButton, usePublicWebsite } from "@/components/public/PublicUI";
 import { BRAND, SERVICE_SLUGS } from "@sentricore/shared";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, LayoutDashboard, LogOut, Menu, User, X } from "lucide-react";
+import { Bell, ChevronDown, LayoutDashboard, LogOut, Menu, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { api } from "@/lib/api";
@@ -81,6 +81,16 @@ export function PublicShell() {
       }>("/public/settings/branding"),
   });
 
+  const { data: notificationData } = useQuery({
+    queryKey: ["public-header-notifications", user?.id],
+    queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>("/notifications"),
+    enabled: Boolean(user),
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  });
+  const unreadNotificationCount = notificationData?.notifications.filter((item) => !item.read_at).length ?? 0;
+
   const branding = brandingData?.branding;
   const brandName = branding?.name || BRAND.shortName;
   const brandFullName = branding?.legalName || branding?.name || BRAND.name;
@@ -112,6 +122,16 @@ export function PublicShell() {
         : user.role === "security_guard" || user.role === "workforce_employee"
           ? "/app/employee/profile"
           : "/app/admin/profile"
+    : "/login";
+
+  const notificationTarget = user?.role
+    ? user.role.startsWith("client_")
+      ? "/app/client/notifications"
+      : user.role === "field_supervisor"
+        ? "/app/supervisor/dashboard"
+        : user.role === "security_guard" || user.role === "workforce_employee"
+          ? "/app/employee/messages"
+          : "/app/admin/communications"
     : "/login";
 
   useEffect(() => {
@@ -299,6 +319,19 @@ export function PublicShell() {
           </nav>
 
           <div className="hidden shrink-0 items-center gap-3 lg:flex">
+            <button
+              type="button"
+              onClick={() => navigate(notificationTarget)}
+              aria-label={user ? `Notifications${unreadNotificationCount ? `, ${unreadNotificationCount} unread` : ""}` : "Notifications — sign in required"}
+              className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[#DEDEDA] text-[#222222] transition-colors hover:border-[#8B252B] hover:text-[#8B252B]"
+            >
+              <Bell className="h-5 w-5" aria-hidden="true" />
+              {unreadNotificationCount > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#8B252B] px-1 text-[10px] font-bold text-white">
+                  {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
+                </span>
+              )}
+            </button>
             {user ? (
               <div ref={accountRef} className="relative flex items-center gap-2">
                 <Link
@@ -372,16 +405,31 @@ export function PublicShell() {
             </PublicButton>
           </div>
 
-          <button
-            type="button"
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[4px] border border-[#DEDEDA] text-[#222222] lg:hidden"
-            onClick={() => setMobileOpen((v) => !v)}
-            aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
-            aria-expanded={mobileOpen}
-            aria-controls="mobile-public-nav"
-          >
-            {mobileOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
-          </button>
+          <div className="flex shrink-0 items-center gap-2 lg:hidden">
+            <button
+              type="button"
+              onClick={() => navigate(notificationTarget)}
+              aria-label={user ? `Notifications${unreadNotificationCount ? `, ${unreadNotificationCount} unread` : ""}` : "Notifications — sign in required"}
+              className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[#DEDEDA] text-[#222222]"
+            >
+              <Bell className="h-5 w-5" aria-hidden="true" />
+              {unreadNotificationCount > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#8B252B] px-1 text-[10px] font-bold text-white">
+                  {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[4px] border border-[#DEDEDA] text-[#222222]"
+              onClick={() => setMobileOpen((v) => !v)}
+              aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
+              aria-expanded={mobileOpen}
+              aria-controls="mobile-public-nav"
+            >
+              {mobileOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
+            </button>
+          </div>
         </div>
 
         {mobileOpen && (
