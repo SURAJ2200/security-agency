@@ -1,3 +1,4 @@
+import { publicLiveOptions } from "@/lib/public-live-query";
 import { PUBLIC_IMAGES, usePublicWebsite } from "@/components/public/PublicUI";
 import { api } from "@/lib/api";
 import { BRAND } from "@sentricore/shared";
@@ -22,7 +23,7 @@ function ServiceThumb({ src, alt }: { src: string; alt: string }) {
       width={64}
       height={64}
       onError={() => setFailed(true)}
-      className="h-14 w-14 shrink-0 rounded-[4px] object-cover"
+      className="h-14 w-14 shrink-0 rounded-[4px] bg-white object-contain p-0.5"
     />
   );
 }
@@ -31,6 +32,7 @@ export function MobilePublicHome() {
   const { data: websiteData } = usePublicWebsite();
   const { data: brandingData } = useQuery({
     queryKey: ["public-branding"],
+    ...publicLiveOptions,
     queryFn: () =>
       api<{ branding: { phone?: string | null; email?: string | null } | null }>(
         "/public/settings/branding",

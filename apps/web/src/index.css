@@ -29,6 +29,33 @@
     max-width: 100%;
   }
 
+  /* Responsive media safety: preserve complete subjects and avoid forced stretching. */
+  img[class*="h-[190px]"],
+  img[class*="h-[210px]"],
+  img[class*="h-full min-h-[220px]"],
+  img[class*="h-48"] {
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    object-position: 50% 20%;
+  }
+
+  .rounded-full img,
+  [class*="rounded-full"] img {
+    object-position: 50% 20%;
+  }
+
+  .rajforce-article img,
+  .cms-image,
+  figure > img[src*="/api/public/media/"] {
+    height: auto;
+    max-height: 620px;
+    object-fit: contain;
+    object-position: 50% 50%;
+    background: #f5f4f0;
+  }
+
   /* Consistent pointer behavior across public, admin, client, employee and supervisor portals. */
   a[href],
   button:not(:disabled),

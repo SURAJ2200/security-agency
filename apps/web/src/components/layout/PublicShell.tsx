@@ -1,3 +1,4 @@
+import { publicLiveOptions } from "@/lib/public-live-query";
 import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import { PublicButton, usePublicWebsite } from "@/components/public/PublicUI";
 import { BRAND, SERVICE_SLUGS } from "@sentricore/shared";
@@ -61,6 +62,7 @@ export function PublicShell() {
   const { data: websiteData } = usePublicWebsite();
   const { data: brandingData } = useQuery({
     queryKey: ["public-branding"],
+    ...publicLiveOptions,
     queryFn: () =>
       api<{
         branding: {

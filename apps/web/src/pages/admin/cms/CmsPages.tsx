@@ -358,7 +358,7 @@ export function CmsSectionPage({
         const img = bj.url || bj.imageUrl;
         return (
           <div className="flex items-center gap-2.5">
-            {img && <img src={img} alt="" className="h-9 w-12 rounded border border-slate-200 object-cover" />}
+            {img && <img src={img} alt="" className="h-9 w-12 rounded border border-slate-200 bg-white object-contain" />}
             <div>
               <p className="font-medium text-navy">{row.original.title}</p>
               {row.original.summary && <p className="max-w-xs truncate text-xs text-slategray">{row.original.summary}</p>}
@@ -619,7 +619,7 @@ export function CmsSectionPage({
                   <img
                     src={sanitizeSafeUrl(form.imageUrl, "image") || ""}
                     alt={form.imageAlt || "Selected image preview"}
-                    className="h-28 w-full object-cover object-top"
+                    className="aspect-[16/9] h-auto w-full bg-[#F5F4F0] object-contain object-center"
                   />
                 </div>
               )}

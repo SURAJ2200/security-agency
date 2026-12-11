@@ -20,7 +20,12 @@ export function usePublicWebsite() {
   return useQuery({
     queryKey: ["public-website"],
     queryFn: () => api<{ sections: Record<string, PublicCmsItem[]> }>("/public/website"),
-    staleTime: 30_000,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
+    refetchInterval: 5000,
+    refetchIntervalInBackground: false,
     retry: 1,
   });
 }

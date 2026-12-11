@@ -1,3 +1,4 @@
+import { usePublicLiveQuery } from "@/lib/public-live-query";
 import { ArticleMarkdown } from "@/components/public/ArticleMarkdown";
 import { PUBLIC_IMAGES, PublicButton, PublicPageHeader, useDocumentSeo, usePublicWebsite } from "@/components/public/PublicUI";
 import { PUBLIC_INDUSTRY_CATALOG, findIndustryProfile } from "@/data/publicIndustryCatalog";
@@ -17,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { ResponsiveImage } from "@/components/ui/ResponsiveImage";
 
 const SERVICE_IMAGE_MAP: Record<string, string> = {
   "corporate-office-security": PUBLIC_IMAGES.services.corporate,
@@ -275,20 +277,13 @@ export function ServicesIndexPage() {
 
 export function ServiceDetailPage() {
   const { slug = "" } = useParams();
-  const [cmsService, setCmsService] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const serviceQuery = usePublicLiveQuery<{ service: any }>(
+    `/public/services/${slug}`, Boolean(slug)
+  );
+  const cmsService = serviceQuery.data?.service || null;
+  const loading = serviceQuery.isLoading;
 
-  useEffect(() => {
-    setLoading(true);
-    void api<{ service: any }>(`/public/services/${slug}`)
-      .then((d) => setCmsService(d.service))
-      .catch(() =>
-        api<{ service: any }>(`/cms/services/${slug}`)
-          .then((d) => setCmsService(d.service))
-          .catch(() => setCmsService(null)),
-      )
-      .finally(() => setLoading(false));
-  }, [slug]);
+
 
   const profile = getServiceContentProfile(slug);
   const title = cmsService?.title || profile.title;
@@ -736,17 +731,13 @@ export function SimpleContentPage({
 }
 
 export function CareersPage() {
-  const [jobs, setJobs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const jobsQuery = usePublicLiveQuery<{ jobs: any[] }>("/public/jobs");
+  const jobs = jobsQuery.data?.jobs || [];
+  const loading = jobsQuery.isLoading;
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  useEffect(() => {
-    void api<{ jobs: any[] }>("/public/jobs")
-      .then((d) => setJobs(d.jobs || []))
-      .catch(() => setJobs([]))
-      .finally(() => setLoading(false));
-  }, []);
+
 
   return (
     <>
@@ -1067,29 +1058,31 @@ function BlogCardImage({ src, alt }: { src: string | null; alt: string }) {
   const [failed, setFailed] = useState(false);
   if (!src || failed) {
     return (
-      <div className="flex h-[190px] w-full items-center justify-center border-b border-[#DEDEDA] bg-[#F5F4F0] text-[13px] font-medium text-[#666666]">
+      <div className="flex aspect-[16/10] w-full items-center justify-center border-b border-[#DEDEDA] bg-[#F5F4F0] text-[13px] font-medium text-[#666666]">
         RajForce Security Insights
       </div>
     );
   }
   return (
-    <img
+    <ResponsiveImage
       src={src}
       alt={alt}
       width={800}
       height={500}
-      loading="lazy"
-      decoding="async"
+      fit="cover"
+      position="50% 20%"
+      aspectRatio="16/10"
+      frameClassName="w-full border-b border-[#DEDEDA] bg-[#F5F4F0]"
       onError={() => setFailed(true)}
-      className="h-[190px] w-full object-cover object-top"
     />
   );
 }
 
 export function BlogPage() {
-  const [posts, setPosts] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const postsQuery = usePublicLiveQuery<{ posts?: any[] }>("/public/posts");
+  const posts = postsQuery.data?.posts || [];
+  const loading = postsQuery.isLoading;
+  const loadError = postsQuery.error?.message || null;
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState("");
   useDocumentSeo(
@@ -1097,12 +1090,7 @@ export function BlogPage() {
     "Practical customer guides on selecting a security agency, planning residential and commercial guarding, supervisor roles and CCTV monitoring.",
   );
 
-  useEffect(() => {
-    void api<{ posts?: any[] }>("/public/posts")
-      .then((d) => setPosts(d.posts || []))
-      .catch((err: any) => setLoadError(err?.message || "Unable to load published articles."))
-      .finally(() => setLoading(false));
-  }, []);
+
 
   const cmsSlugs = new Set(posts.map((p) => p.slug));
   const mergedArticles = [
@@ -1268,8 +1256,11 @@ export function BlogPage() {
 
 export function BlogPostPage() {
   const { slug } = useParams();
-  const [post, setPost] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const postQuery = usePublicLiveQuery<{ post: any }>(
+    `/public/posts/${slug}`, Boolean(slug)
+  );
+  const post = postQuery.data?.post || null;
+  const loading = postQuery.isLoading;
   const [coverFailed, setCoverFailed] = useState(false);
   const [tocOpenMobile, setTocOpenMobile] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -1278,15 +1269,7 @@ export function BlogPostPage() {
   useEffect(() => {
     setCoverFailed(false);
     setTocOpenMobile(false);
-    if (!slug) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    void api<{ post: any }>(`/public/posts/${slug}`)
-      .then((d) => setPost(d.post))
-      .catch(() => setPost(null))
-      .finally(() => setLoading(false));
+
   }, [slug]);
 
   const title = post?.title || fallbackArticle?.title || slug?.replaceAll("-", " ") || "Article";
@@ -1406,7 +1389,7 @@ export function BlogPostPage() {
                       height={675}
                       fetchPriority="high"
                       onError={() => setCoverFailed(true)}
-                      className="aspect-[16/9] w-full object-cover object-top"
+                      className="h-auto max-h-[620px] w-full object-contain object-center bg-[#F5F4F0]"
                     />
                     {post?.imageDisclosure && (
                       <figcaption className="border-t border-[#DEDEDA] bg-[#F5F4F0] px-4 py-2 text-[12px] text-[#666666]">
@@ -1561,12 +1544,10 @@ export function BlogPostPage() {
 
 export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
   const title = kind === "privacy" ? "Privacy Policy" : "Terms & Conditions";
-  const [pageData, setPageData] = useState<any>(null);
-  useEffect(() => {
-    void api<{ page: any }>(`/public/pages/${kind}`)
-      .then((d) => setPageData(d.page))
-      .catch(() => setPageData(null));
-  }, [kind]);
+  const { data } = usePublicLiveQuery<{ page: any }>(
+    `/public/pages/${kind}`
+  );
+  const pageData = data?.page || null;
 
   return (
     <>

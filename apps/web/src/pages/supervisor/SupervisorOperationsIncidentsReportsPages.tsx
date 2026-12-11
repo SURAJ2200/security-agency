@@ -444,7 +444,7 @@ export function SupervisorOperationsPage() {
                 <div className="flex flex-wrap gap-2">
                   {photos.map((p, i) => (
                     <div key={p.key} className="relative flex h-16 w-16 items-center justify-center overflow-hidden rounded border bg-cloud text-[10px] text-slate">
-                      {p.preview ? <img src={p.preview} alt="Evidence" className="h-full w-full object-cover" /> : <span>Photo #{i + 1}</span>}
+                      {p.preview ? <img src={p.preview} alt="Evidence" className="h-full w-full object-contain object-center bg-cloud" /> : <span>Photo #{i + 1}</span>}
                       <button
                         type="button"
                         onClick={() => setPhotos((prev) => prev.filter((_, idx) => idx !== i))}

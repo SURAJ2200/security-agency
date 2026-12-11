@@ -3,11 +3,13 @@ import { PUBLIC_INDUSTRY_CATALOG, type IndustryProfile } from "@/data/publicIndu
 import { PUBLIC_INSIGHTS_CATALOG } from "@/data/publicInsightsCatalog";
 import { calculateReadingStats, resolveBlogImageUrl, stripMarkdownForExcerpt } from "@/lib/blog-utils";
 import { ArrowRight, Check, ChevronDown } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { usePublicLiveQuery } from "@/lib/public-live-query";
 import { Link } from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { ResponsiveImage } from "@/components/ui/ResponsiveImage";
 
 const FEATURED_SERVICES = [
   {
@@ -80,22 +82,19 @@ const DEFAULT_FAQS = [
 ];
 
 export function HomePage() {
-  const [cms, setCms] = useState<Record<string, any>>({});
-  const [cmsPosts, setCmsPosts] = useState<any[]>([]);
+  const { data: blocksData } =
+    usePublicLiveQuery<{ blocks: Record<string, any> }>("/cms/blocks");
+  const { data: postsData } =
+    usePublicLiveQuery<{ posts?: any[] }>("/public/posts");
+  const cms = blocksData?.blocks || {};
+  const cmsPosts = postsData?.posts || [];
   const { data: websiteData } = usePublicWebsite();
   const [selectedIndustry, setSelectedIndustry] = useState(PUBLIC_INDUSTRY_CATALOG[0].id);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [submitting, setSubmitting] = useState(false);
   const [quoteStatus, setQuoteStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
-  useEffect(() => {
-    void api<{ blocks: Record<string, any> }>("/cms/blocks")
-      .then((d) => setCms(d.blocks || {}))
-      .catch(() => setCms({}));
-    void api<{ posts?: any[] }>("/public/posts")
-      .then((d) => setCmsPosts(d.posts || []))
-      .catch(() => setCmsPosts([]));
-  }, []);
+
 
   const sections = websiteData?.sections || {};
   const heroItem = (sections.homepage || []).find((i) => i.slug === "hero");
@@ -178,7 +177,7 @@ export function HomePage() {
           onError={(e) => {
             e.currentTarget.style.display = "none";
           }}
-          className="absolute inset-0 h-full w-full object-cover object-[72%_20%] sm:object-[center_20%]"
+          className="absolute inset-0 h-full w-full object-contain object-[50%_20%] bg-[#1E242B] sm:object-cover sm:object-[60%_20%] lg:object-[50%_20%]"
         />
         <div
           aria-hidden="true"
@@ -281,14 +280,15 @@ export function HomePage() {
                 key={service.slug}
                 className="flex min-w-0 flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#8B252B]"
               >
-                <img
+                <ResponsiveImage
                   src={service.image}
                   alt={service.alt}
                   width={800}
                   height={500}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-[210px] w-full object-cover"
+                  fit="cover"
+                  position="50% 20%"
+                  aspectRatio="16/10"
+                  frameClassName="w-full border-b border-[#DEDEDA] bg-[#F5F4F0]"
                 />
                 <div className="flex flex-1 flex-col p-6">
                   <h3 className="pub-card-title">{service.title}</h3>
@@ -714,7 +714,7 @@ export function HomePage() {
                   height={500}
                   loading="lazy"
                   decoding="async"
-                  className="h-[190px] w-full object-cover object-top"
+                  className="aspect-[16/10] h-auto w-full object-cover object-[50%_20%]"
                 />
                 <div className="flex flex-1 flex-col p-6">
                   <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">

@@ -35,6 +35,22 @@ export function sanitizePublicUrl(url: unknown): string | null {
 
 export const publicRoutes = new Hono();
 
+// Published CMS content must remain fresh across browsers and CDN instances.
+// Preserve the existing media caching policy.
+publicRoutes.use("*", async (c, next) => {
+  await next();
+
+  if (
+    c.req.method === "GET" &&
+    !c.req.path.includes("/media/")
+  ) {
+    c.header("Cache-Control", "no-store, max-age=0");
+    c.header("CDN-Cache-Control", "no-store");
+    c.header("Vercel-CDN-Cache-Control", "no-store");
+  }
+});
+
+
 publicRoutes.get("/website", async (c) => {
   const section = c.req.query("section");
   let sql = `
@@ -287,11 +303,12 @@ publicRoutes.get("/jobs", async (c) => {
   const today = new Date().toISOString().slice(0, 10);
   const jobs = await db
     .prepare(
-      `SELECT id, title, department, location, employment_type, vacancies,
-              salary_range, experience_required, deadline, description, created_at
+      `SELECT id, title, designation, location, vacancies,
+              salary_range, qualifications,
+              closing_date AS deadline, description, created_at
        FROM job_listings
-       WHERE status = 'open'
-         AND (deadline IS NULL OR deadline = '' OR deadline >= ?)
+       WHERE status = 'open' AND published = 1
+         AND (closing_date IS NULL OR closing_date = '' OR closing_date >= ?)
        ORDER BY created_at DESC`,
     )
     .all(today);
@@ -309,7 +326,7 @@ publicRoutes.post("/jobs/:id/apply", async (c) => {
 
   const today = new Date().toISOString().slice(0, 10);
   const job = (await db
-    .prepare(`SELECT id, status, deadline FROM job_listings WHERE id = ?`)
+    .prepare(`SELECT id, status, closing_date AS deadline FROM job_listings WHERE id = ? AND published = 1`)
     .get(c.req.param("id"))) as { id: string; status: string; deadline?: string | null } | undefined;
   if (!job || job.status !== "open") {
     return c.json({ error: "Job opening is closed or not found" }, 404);

@@ -40,7 +40,7 @@ function ArticleInlineImage({ src, alt }: { src?: string; alt?: string }) {
         loading="lazy"
         decoding="async"
         onError={() => setFailed(true)}
-        className="max-h-[480px] w-full object-cover object-top"
+        className="h-auto max-h-[480px] w-full object-contain object-center"
       />
       {alt && (
         <figcaption className="border-t border-[#DEDEDA] bg-white px-4 py-2.5 text-[13px] text-[#666666]">

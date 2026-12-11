@@ -139,7 +139,7 @@ export function SimpleEmployeeHomePage() {
           <Card className="flex items-center gap-4 border-[#E2E5E9] bg-[#1E242B] p-4 text-white md:p-5">
             <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#8B252B] text-xl font-bold ring-2 ring-[#B69A58]/50">
               {emp.photo_url ? (
-                <img src={emp.photo_url} alt={emp.full_name} className="h-full w-full object-cover" />
+                <img src={emp.photo_url} alt={emp.full_name} className="h-full w-full object-cover object-[50%_20%]" />
               ) : (
                 (emp.full_name || "EM").slice(0, 2).toUpperCase()
               )}
@@ -1117,7 +1117,7 @@ export function SimpleEmployeeSalaryPage() {
               <div className="space-y-3 p-5 text-center">
                 <div className="mx-auto flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border-2 border-navy/20 bg-cloud text-xl font-bold text-navy">
                   {emp.photo_url ? (
-                    <img src={emp.photo_url} alt={emp.full_name} className="h-full w-full object-cover" />
+                    <img src={emp.photo_url} alt={emp.full_name} className="h-full w-full object-cover object-[50%_20%]" />
                   ) : (
                     (emp.full_name || "EM").slice(0, 2).toUpperCase()
                   )}

@@ -463,7 +463,7 @@ export function BlogEditorPanel({
                 <img
                   src={safeCoverUrl}
                   alt={imageAlt || title || "Cover preview"}
-                  className="my-4 aspect-[16/9] w-full rounded border border-[#DEDEDA] object-cover object-top"
+                  className="my-4 aspect-[16/9] h-auto w-full rounded border border-[#DEDEDA] bg-[#F5F4F0] object-contain object-center"
                 />
               )}
               {body ? (

@@ -76,7 +76,7 @@ export function SimpleEmployeeIdCardPage() {
           <div className="space-y-3 text-center">
             <div className="mx-auto flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-navy/20 bg-cloud text-2xl font-bold text-navy">
               {emp.photo_url ? (
-                <img src={emp.photo_url} alt={emp.full_name} className="h-full w-full object-cover" />
+                <img src={emp.photo_url} alt={emp.full_name} className="h-full w-full object-cover object-[50%_20%]" />
               ) : (
                 (emp.full_name || "EM").slice(0, 2).toUpperCase()
               )}
@@ -578,7 +578,7 @@ export function SimpleEmployeeProfilePage() {
         <div className="flex items-center gap-4">
           <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-royal text-xl font-bold">
             {emp?.photo_url ? (
-              <img src={emp.photo_url} alt={fullName} className="h-full w-full object-cover" />
+              <img src={emp.photo_url} alt={fullName} className="h-full w-full object-cover object-[50%_20%]" />
             ) : (
               fullName.slice(0, 2).toUpperCase()
             )}
