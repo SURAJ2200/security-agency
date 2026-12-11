@@ -94,12 +94,21 @@ leadRoutes.post("/", async (c) => {
        VALUES (?, ?, ?, 'customer', ?, ?)`,
     ).run(id("lm_"), leadId, verifiedCustomer?.id || null, parsed.data.message.trim(), now);
   }
-  await notifyRole("sales_manager", {
-    title: "New lead received",
-    body: `${parsed.data.name} submitted a ${parsed.data.source} inquiry.`,
-    category: "lead",
-    meta: { leadId },
-  }, publicNotificationOrg);
+  const isContact = parsed.data.source === "contact";
+  await Promise.all(
+    ["super_admin", "branch_admin", "sales_manager", "operations_manager"].map((role) =>
+      notifyRole(
+        role,
+        {
+          title: isContact ? "New contact enquiry received" : "New lead received",
+          body: `${parsed.data.name} submitted a ${parsed.data.source} inquiry.`,
+          category: "lead",
+          meta: { leadId, source: parsed.data.source },
+        },
+        publicNotificationOrg,
+      ),
+    ),
+  );
   return c.json({ id: leadId, leadCode, status: "new" }, 201);
 });
 
@@ -195,6 +204,20 @@ leadRoutes.post("/admin", requireAuth, requirePermission("crm", "create"), async
     organizationId: actor.organization_id,
     newValue: { leadCode, status: initialStatus, ...d },
   });
+  await Promise.all(
+    ["super_admin", "branch_admin", "sales_manager", "operations_manager"].map((role) =>
+      notifyRole(
+        role,
+        {
+          title: d.source === "contact" ? "New contact enquiry received" : "New lead created",
+          body: `${d.name} (${d.source}) enquiry recorded.`,
+          category: "lead",
+          meta: { leadId, source: d.source },
+        },
+        actor.organization_id,
+      ),
+    ),
+  );
   return c.json({ id: leadId, leadCode, status: initialStatus }, 201);
 });
 
