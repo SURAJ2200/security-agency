@@ -218,6 +218,38 @@ leadRoutes.post("/admin", requireAuth, requirePermission("crm", "create"), async
       ),
     ),
   );
+
+  // Notify the registered customer associated with this contact enquiry.
+  if (d.source === "contact" && actor.organization_id) {
+    const customers = await db.prepare(`
+      SELECT id FROM users
+      WHERE LOWER(email) = LOWER(?)
+        AND organization_id = ?
+        AND is_active = 1
+        AND role = 'client_org_admin'
+      LIMIT 2
+    `).all(d.email.trim(), actor.organization_id) as Array<{ id: string }>;
+
+    if (customers.length === 1) {
+      const customer = customers[0];
+
+      await db.prepare(`
+        UPDATE leads SET customer_user_id = ?
+        WHERE id = ? AND customer_user_id IS NULL
+      `).run(customer.id, leadId);
+
+      await notify({
+        userId: customer.id,
+        title: "Contact enquiry received",
+        body: "Your contact enquiry has been recorded. Our team will contact you shortly.",
+        category: "lead",
+        meta: { leadId, source: "contact" },
+        channels: ["in_app"],
+        dedupeKey: `contact-enquiry:${leadId}:${customer.id}`,
+      });
+    }
+  }
+
   return c.json({ id: leadId, leadCode, status: initialStatus }, 201);
 });
 

@@ -11,7 +11,6 @@ import {
   type UserNotification,
 } from "@/lib/user-notifications";
 import {
-  countUnread,
   formatUnreadBadge,
   getNotificationListPath,
   getNotificationNavigationPath,
@@ -180,7 +179,7 @@ export function NotificationBell({ variant = "header" }: Props) {
             <div className="flex items-center justify-between border-b border-[#DEDEDA] px-4 py-3">
               <p className="text-[14px] font-semibold text-[#222222]">
                 Notifications{" "}
-                <span className="font-normal text-[#666666]">({countUnread(notifications)} unread)</span>
+                <span className="font-normal text-[#666666]">({unreadCount} unread)</span>
               </p>
               {unreadCount > 0 && (
                 <button

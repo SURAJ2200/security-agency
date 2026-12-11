@@ -162,7 +162,7 @@ export function AdminLayout() {
         unreadCount?: number;
       }>("/notifications"),
     enabled: Boolean(user),
-    refetchInterval: 30_000,
+    refetchInterval: 2_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
