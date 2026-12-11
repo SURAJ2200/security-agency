@@ -72,11 +72,11 @@ export function RequestDeploymentPage() {
         method: "POST",
         json: form,
       });
-      toast.success("Request submitted successfully");
+      toast.success("Deployment request submitted", `Reference ${data.requestCode}. Our operations team will review it and follow up.`);
       setResult(data);
       setStep(6);
     } catch (e: any) {
-      toast.error("Failed to submit request");
+      toast.error("Failed to submit request", e.message || "Please review the form and try again.");
       setError(e.message || "Submission failed");
     } finally {
       setSubmitting(false);

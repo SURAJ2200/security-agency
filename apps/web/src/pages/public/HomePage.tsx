@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { ResponsiveImage } from "@/components/ui/ResponsiveImage";
+import { toast } from "@/components/ui/toast";
 
 const FEATURED_SERVICES = [
   {
@@ -849,10 +850,9 @@ export function HomePage() {
                   });
                   formEl.reset();
                 } catch (err: any) {
-                  setQuoteStatus({
-                    type: "error",
-                    message: err?.message || "Unable to submit enquiry right now. Please try again.",
-                  });
+                  const message = err?.message || "Unable to submit enquiry right now. Please try again.";
+                  setQuoteStatus({ type: "error", message });
+                  toast.error("Unable to submit quotation", message);
                 } finally {
                   setSubmitting(false);
                 }
@@ -907,13 +907,8 @@ export function HomePage() {
                 {submitting ? "Submitting..." : "Submit quotation request"}
               </PublicButton>
 
-              {quoteStatus && (
-                <p
-                  role="status"
-                  className={`text-[14px] font-medium ${
-                    quoteStatus.type === "success" ? "text-[#287A45]" : "text-[#B42318]"
-                  }`}
-                >
+              {quoteStatus?.type === "error" && (
+                <p role="alert" className="text-[14px] font-medium text-[#B42318]">
                   {quoteStatus.message}
                 </p>
               )}

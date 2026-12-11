@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
+import { toast } from "@/components/ui/toast";
 
 export function AdminDashboard() {
   const [data, setData] = useState<any>(null);
@@ -83,20 +84,16 @@ export function AdminDashboard() {
 export function AdminCrm() {
   const [leads, setLeads] = useState<any[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
-  const [quotations, setQuotations] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
-  const [msg, setMsg] = useState("");
 
   const refresh = async () => {
-    const [l, r, q, e] = await Promise.all([
+    const [l, r, e] = await Promise.all([
       api<{ leads: any[] }>("/leads"),
       api<{ requests: any[] }>("/deployment-requests"),
-      api<{ quotations: any[] }>("/crm/quotations"),
       api<{ employees: any[] }>("/employees"),
     ]);
     setLeads(l.leads);
     setRequests(r.requests);
-    setQuotations(q.quotations);
     setEmployees(e.employees);
   };
 
@@ -107,7 +104,6 @@ export function AdminCrm() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">CRM & deployments</h1>
-      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
       <Card>
         <CardTitle>Leads</CardTitle>
         <div className="mt-3 space-y-2">
@@ -155,7 +151,7 @@ export function AdminCrm() {
                         scheduledAt: new Date(Date.now() + 86400000).toISOString(),
                       },
                     });
-                    setMsg("Site survey scheduled");
+                    toast.success("Site survey scheduled", "The survey has been added to operations.");
                     await refresh();
                   }}
                 >
@@ -174,7 +170,8 @@ export function AdminCrm() {
                         lineItems: [],
                       },
                     });
-                    setMsg(`Quotation created ${quote.id}`);
+                    // Global notification used for quotation success.
+                    toast.success("Quotation created", `Quotation ${quote.id} was created successfully.`);
                     await refresh();
                   }}
                 >
@@ -188,7 +185,7 @@ export function AdminCrm() {
       <Card>
         <CardTitle>Quotations → Contract → Assign</CardTitle>
         <div className="mt-3 space-y-3">
-          {quotations.map((q) => (
+          {requests.map((q) => (
             <div key={q.id} className="rounded-xl border p-3">
               <p className="font-semibold">
                 {q.quote_code} · {formatINR(q.amount)}
@@ -216,7 +213,8 @@ export function AdminCrm() {
                         },
                       });
                     }
-                    setMsg(`Contract ${contract.contractCode} approved and workforce assigned`);
+                    // Global notification used for contract success.
+                    toast.success("Contract approved", `Contract ${contract.contractCode} was approved and workforce assigned.`);
                     await refresh();
                   }}
                 >

@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
+import { toast } from "@/components/ui/toast";
 
 const PENDING_KEY = "sentricore_pending_attendance";
 
@@ -35,7 +36,6 @@ export function EmployeeDashboard() {
   const [data, setData] = useState<any>(null);
   const [pending, setPending] = useState<PendingAtt[]>(loadPending());
   const [locale, setLocale] = useState<"en" | "hi">("en");
-  const [msg, setMsg] = useState("");
   const [qrToken, setQrToken] = useState("");
 
   const t = useMemo(
@@ -85,7 +85,7 @@ export function EmployeeDashboard() {
       savePending(remaining);
       setPending(remaining);
       if (remaining.length < pending.length) {
-        setMsg("Pending offline attendance synced. Server validation applied.");
+        toast.success("Offline attendance synced", "Server validation applied.");
         await refresh();
       }
     };
@@ -110,23 +110,23 @@ export function EmployeeDashboard() {
       payload.longitude = pos.coords.longitude;
       payload.accuracyMeters = pos.coords.accuracy;
     } catch {
-      setMsg("GPS unavailable — QR or manual review path will be used.");
+      toast.warning("GPS unavailable", "QR or manual review may be required.");
     }
 
     if (!navigator.onLine) {
       const next = [...pending, payload];
       savePending(next);
       setPending(next);
-      setMsg("Saved offline. Remains unverified until server validation succeeds.");
+      toast.warning("Attendance saved offline", "It remains unverified until server synchronization succeeds.");
       return;
     }
 
     try {
       const res = await api<any>("/attendance/check", { method: "POST", json: payload });
-      setMsg(`Attendance ${type}: ${res.validationStatus}`);
+      toast.success("Attendance recorded", `${type === "check_in" ? "Check-in" : "Check-out"} status: ${res.validationStatus}.`);
       await refresh();
     } catch (e: any) {
-      setMsg(e.message || "Attendance failed");
+      toast.error("Attendance failed", e.message || "Please try again.");
     }
   };
 
@@ -172,12 +172,11 @@ export function EmployeeDashboard() {
               isEmergency: true,
             },
           });
-          setMsg(`${res.disclaimer} Delivery: ${res.deliveryStatus}`);
+          toast.info("Emergency assistance sent", `${res.disclaimer} Delivery: ${res.deliveryStatus}`);
         }}
       >
         {t.emergency}
       </Button>
-      {msg && <p className="text-sm text-slategray">{msg}</p>}
       <Card>
         <p className="font-semibold">Leave balance</p>
         <div className="mt-2 space-y-1">
@@ -334,14 +333,12 @@ export function EmployeeIncidents() {
   const [severity, setSeverity] = useState("normal");
   const [description, setDescription] = useState("");
   const [occurredAt, setOccurredAt] = useState(() => new Date().toISOString().slice(0, 16));
-  const [message, setMessage] = useState("");
 
   const refresh = async () => {
     try {
       const d = await api<{ incidents: any[] }>("/employee/incidents");
       setIncidents(d.incidents || []);
     } catch {
-      setIncidents([]);
     }
   };
 
@@ -360,10 +357,10 @@ export function EmployeeIncidents() {
           try {
             await api("/employee/incidents", { method: "POST", json: { category, severity, description, occurredAt } });
             setDescription("");
-            setMessage("Incident reported successfully.");
+            toast.success("Incident reported", "Your incident report was submitted successfully.");
             await refresh();
           } catch (err: any) {
-            setMessage(err.message || "Unable to report incident.");
+            toast.error("Unable to report incident", err.message || "Please try again.");
           }
         }}>
           <label className="text-sm font-medium">Category<select className="mt-1 h-11 w-full rounded-md border border-navy/15 px-3" value={category} onChange={(e) => setCategory(e.target.value)}><option>Security problem</option><option>Fire</option><option>Medical emergency</option><option>Suspicious activity</option><option>Equipment problem</option><option>Other issue</option></select></label>
@@ -372,13 +369,6 @@ export function EmployeeIncidents() {
           <label className="text-sm font-medium md:col-span-2">Description<Textarea className="mt-1" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe what happened" required /></label>
           <div className="md:col-span-2"><Button type="submit" variant="danger">Report Incident</Button></div>
         </form>
-        {message && <p className="mt-3 text-sm text-slategray">{message}</p>}
-      </Card>
-
-      <Card className="space-y-3">
-        <p className="font-semibold">My Reported Incidents</p>
-        {incidents.map((inc) => <div key={inc.id} className="flex items-center justify-between rounded-lg border border-navy/10 p-3"><div><p className="font-semibold">{inc.incident_code} · {inc.category}</p><p className="text-xs text-slategray">{inc.description}</p></div><Badge>{inc.status}</Badge></div>)}
-        {incidents.length === 0 && <p className="text-sm text-slategray">No incidents reported.</p>}
       </Card>
     </div>
   );

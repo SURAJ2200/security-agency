@@ -735,10 +735,6 @@ export function CareersPage() {
   const jobsQuery = usePublicLiveQuery<{ jobs: any[] }>("/public/jobs");
   const jobs = jobsQuery.data?.jobs || [];
   const loading = jobsQuery.isLoading;
-  const [submittingId, setSubmittingId] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
-
-
 
   return (
     <>
@@ -834,9 +830,6 @@ export function CareersPage() {
                 className="mt-6 grid gap-3 border-t border-[#DEDEDA] pt-5 md:grid-cols-4"
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (submittingId) return;
-                  setSubmittingId(job.id);
-                  setMsg(null);
                   const formEl = e.currentTarget;
                   const fd = new FormData(formEl);
                   try {
@@ -848,30 +841,25 @@ export function CareersPage() {
                         phone: fd.get("phone"),
                       },
                     });
-                    setMsg({ type: "success", text: `Application submitted for ${job.title}.` });
+                    toast.success(
+                      "Enquiry sent",
+                      "Thank you for contacting RajForce Security Services. Our team will review your requirements and contact you.",
+                    );
                     formEl.reset();
                   } catch (err: any) {
-                    setMsg({ type: "error", text: err?.message || "Unable to submit application." });
-                  } finally {
-                    setSubmittingId(null);
+                    toast.error(err?.message || "Unable to submit application.");
                   }
                 }}
               >
                 <Input name="applicantName" label="Full name" placeholder="Your full name" required className="h-11 rounded-[4px] border-[#DEDEDA]" />
                 <Input name="email" type="email" label="Email address" placeholder="name@example.com" required className="h-11 rounded-[4px] border-[#DEDEDA]" />
                 <Input name="phone" label="Mobile number" placeholder="+91 98XXXXXXXX" required className="h-11 rounded-[4px] border-[#DEDEDA]" />
-                <PublicButton type="submit" variant="primary" disabled={submittingId === job.id}>
-                  {submittingId === job.id ? "Applying..." : "Apply now"}
+                <PublicButton type="submit" variant="primary">
+                  Apply now
                 </PublicButton>
               </form>
             </article>
           ))}
-
-          {msg && (
-            <p role="status" className={`text-[15px] font-medium ${msg.type === "success" ? "text-[#287A45]" : "text-[#B42318]"}`}>
-              {msg.text}
-            </p>
-          )}
         </div>
       </section>
     </>
@@ -945,18 +933,22 @@ export function ContactPage() {
 
                 if (name.length < 2) {
                   setStatus({ type: "error", text: "Please enter your full name (at least 2 characters)." });
+                  toast.warning("Check your details", "Please enter your full name (at least 2 characters).");
                   return;
                 }
                 if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
                   setStatus({ type: "error", text: "Please enter a valid email address." });
+                  toast.warning("Check your details", "Please enter a valid email address.");
                   return;
                 }
                 if (phone.length < 8) {
                   setStatus({ type: "error", text: "Please enter a valid phone number (at least 8 digits)." });
+                  toast.warning("Check your details", "Please enter a valid phone number (at least 8 digits).");
                   return;
                 }
                 if (rawMessage.length < 10) {
                   setStatus({ type: "error", text: "Please enter your message or requirements (at least 10 characters)." });
+                  toast.warning("Check your details", "Please enter your message or requirements (at least 10 characters).");
                   return;
                 }
 
@@ -982,13 +974,16 @@ export function ContactPage() {
                       source: "contact",
                     },
                   });
-                  setStatus({
-                    type: "success",
-                    text: "Thank you for contacting RajForce Security Services. Your enquiry has been received. Our team will review your requirements and contact you.",
-                  });
+                  setStatus(null);
+                  toast.success(
+                    "Enquiry sent",
+                    "Thank you for contacting RajForce Security Services. Our team will review your requirements and contact you.",
+                  );
                   formEl.reset();
                 } catch (err: any) {
-                  setStatus({ type: "error", text: err?.message || "Unable to send message right now. Your entered details have been preserved." });
+                  const message = err?.message || "Unable to send message right now. Your entered details have been preserved.";
+                  setStatus({ type: "error", text: message });
+                  toast.error("Unable to send enquiry", message);
                 } finally {
                   setSubmitting(false);
                 }
@@ -1021,8 +1016,8 @@ export function ContactPage() {
               <PublicButton type="submit" variant="primary" disabled={submitting} className="w-full sm:w-auto">
                 {submitting ? "Sending..." : "Send message"}
               </PublicButton>
-              {status && (
-                <p role="status" className={`text-[14px] font-medium ${status.type === "success" ? "text-[#287A45]" : "text-[#B42318]"}`}>
+              {status?.type === "error" && (
+                <p role="alert" className="text-[14px] font-medium text-[#B42318]">
                   {status.text}
                 </p>
               )}

@@ -131,7 +131,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <>
       <div
-        className="fixed left-1/2 top-[calc(env(safe-area-inset-top)+76px)] z-[100] flex max-h-[calc(100vh-6rem)] w-[calc(100%-1.5rem)] max-w-80 -translate-x-1/2 flex-col gap-2 pointer-events-none sm:left-auto sm:right-4 sm:top-4 sm:w-80 sm:translate-x-0"
+        className="fixed left-1/2 right-auto top-[4.75rem] z-[80] flex max-h-[calc(100vh-6rem)] -translate-x-1/2 flex-col gap-2 pointer-events-none sm:left-auto sm:right-4 sm:top-4 sm:translate-x-0"
       >
         {toasts.map((t) => (
           <Toast
@@ -200,8 +200,8 @@ function Toast({
 
   return (
     <div
-      role="status"
-      aria-live="polite"
+      role={type === "error" ? "alert" : "status"}
+      aria-live={type === "error" ? "assertive" : "polite"}
       className="pointer-events-auto w-[calc(100vw-1.5rem)] max-w-80 overflow-hidden rounded-md border border-slate-200/80 bg-white shadow-[0_4px_12px_rgba(0,0,0,0.12)] sm:w-80 dark:border-slate-700/80 dark:bg-slate-900"
     >
       <div className={`flex gap-2.5 px-3.5 py-3 ${description ? "items-start" : "items-center"}`}>
@@ -230,7 +230,7 @@ function Toast({
         </button>
       </div>
 
-      {totalDuration > 0 && (
+      {totalDuration > 0 && type !== "error" && (
         <div className={`h-1 w-full ${track}`}>
           <div
             className={`h-full transition-[width] duration-75 ease-linear ${progress}`}
@@ -243,16 +243,16 @@ function Toast({
 }
 
 export const toast = {
-  success: (title: string, description?: string, duration?: number) => {
+  success: (title: string, description?: string, duration = 5000) => {
     emitToast({ title, description, type: "success", duration });
   },
-  error: (title: string, description?: string, duration?: number) => {
+  error: (title: string, description?: string, duration = 0) => {
     emitToast({ title, description, type: "error", duration });
   },
-  info: (title: string, description?: string, duration?: number) => {
+  info: (title: string, description?: string, duration = 5000) => {
     emitToast({ title, description, type: "info", duration });
   },
-  warning: (title: string, description?: string, duration?: number) => {
+  warning: (title: string, description?: string, duration = 5000) => {
     emitToast({ title, description, type: "warning", duration });
   },
 };
