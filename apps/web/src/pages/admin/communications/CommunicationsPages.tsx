@@ -14,7 +14,8 @@ import { useAuth } from "@/lib/auth";
 
 export function NotificationsPage() {
   const qc = useQueryClient();
-  const { data, isLoading, error } = useQuery({ queryKey: ["user-notifications"], queryFn: () => api<{ notifications: any[] }>("/notifications") });
+  const { user } = useAuth();
+  const { data, isLoading, error } = useQuery({ queryKey: ["user-notifications", user?.id], queryFn: () => api<{ notifications: any[] }>("/notifications") });
   const markAllMutation = useMutation({
     mutationFn: () => api("/notifications/read-all", { method: "POST" }),
     onSuccess: () => {

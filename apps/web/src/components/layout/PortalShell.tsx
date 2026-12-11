@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { getNotificationListPath } from "@sentricore/shared";
 
 type NavItem = { to: string; label: string };
 
@@ -25,7 +26,7 @@ export function PortalShell({
   const [open, setOpen] = useState(false);
   const [dark, setDark] = useState(false);
   const { data: notificationData } = useQuery({
-    queryKey: ["user-notifications"],
+    queryKey: ["user-notifications", user?.id],
     queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>('/notifications'),
     enabled: Boolean(user),
     refetchInterval: 30_000,
@@ -94,7 +95,7 @@ export function PortalShell({
                   {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
                 </Button>
               )}
-              <Button variant="outline" size="sm" className="gap-2" onClick={() => navigate("/app/notifications")}>
+              <Button variant="outline" size="sm" className="gap-2" onClick={() => navigate(getNotificationListPath(user))}>
                 <Bell className="h-4 w-4" /> {unread}
               </Button>
               <Button

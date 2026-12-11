@@ -145,7 +145,7 @@ export function AdminLayout() {
   });
 
   const { data: notifData } = useQuery({
-    queryKey: ["user-notifications"],
+    queryKey: ["user-notifications", user?.id],
     queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>('/notifications'),
     enabled: Boolean(user),
     refetchInterval: 30_000,

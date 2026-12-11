@@ -1,4 +1,4 @@
-import { PORTAL_BY_ROLE } from "@sentricore/shared";
+import { PORTAL_BY_ROLE, resolvePostLoginDestination } from "@sentricore/shared";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -22,6 +22,9 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = (location.state as { from?: string } | null)?.from;
+  // Dedicated admin entry points keep their dashboard behaviour; the public
+  // website login returns to the homepage instead of forcing the portal.
+  const dedicatedAdminLogin = location.pathname.startsWith("/login/admin");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -49,24 +52,17 @@ export function LoginPage() {
       const user = await login(trimmedEmail, password);
       toast({ title: "Signed in successfully", type: "success" });
 
-      const destination = resolvePortalDestination(user);
-      const portalPrefix = destination.startsWith("/app/admin")
-        ? "/app/admin"
-        : destination.startsWith("/app/client")
-          ? "/app/client"
-          : destination.startsWith("/app/supervisor")
-            ? "/app/supervisor"
-            : "/app/employee";
-
-      if (
-        redirectTo &&
-        ((redirectTo === "/request-deployment" && portalPrefix === "/app/client") ||
-          redirectTo.startsWith(portalPrefix))
-      ) {
-        navigate(redirectTo, { replace: true });
-        return;
-      }
-      navigate(destination, { replace: true });
+      // Public website login returns to the homepage and waits for the user
+      // to choose Dashboard. A validated protected-route return URL is still
+      // honoured, and the dedicated admin login keeps going straight to the
+      // admin dashboard. resolvePostLoginDestination rejects open redirects
+      // and cross-portal returns.
+      const fallback = dedicatedAdminLogin
+        ? resolvePortalDestination(user)
+        : "/";
+      navigate(resolvePostLoginDestination(user, redirectTo, fallback), {
+        replace: true,
+      });
     } catch (err) {
       const status = (err as { status?: number })?.status;
       const msg =
@@ -86,7 +82,7 @@ export function LoginPage() {
     <AuthShell
       badge="Account Sign In"
       headline="Enterprise Security Command & Workforce Operations"
-      subtitle="Sign in with your RajForce account to open your assigned workspace automatically."
+      subtitle="Sign in with your RajForce account to continue to the public website and your assigned workspace."
     >
       <Card className="border-navy/10 bg-white p-6 shadow-xl sm:p-8">
         <div>
@@ -99,7 +95,9 @@ export function LoginPage() {
           />
           <h1 className="font-display text-2xl font-bold text-navy">Sign in to RajForce</h1>
           <p className="mt-1 text-sm text-slategray">
-            Enter your email and password to continue to your portal.
+            {dedicatedAdminLogin
+              ? "Enter your administrator credentials to open the admin dashboard."
+              : "Enter your email and password. You’ll return to the RajForce homepage — open your portal from the header whenever you’re ready."}
           </p>
         </div>
 

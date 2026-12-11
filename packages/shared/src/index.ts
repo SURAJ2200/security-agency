@@ -4,3 +4,4 @@ export * from "./permissions.js";
 export * from "./rbac.js";
 export * from "./schemas.js";
 export * from "./pwa.js";
+export * from "./notifications.js";

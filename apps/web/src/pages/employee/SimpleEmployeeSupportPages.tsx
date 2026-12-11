@@ -727,7 +727,7 @@ export function SimpleEmployeeProfilePage() {
             className="min-h-[52px] w-full text-base font-bold"
             onClick={() => {
               localStorage.removeItem("sentricore_emp_offline_att");
-              void logout().then(() => navigate("/login/employee"));
+              void logout().then(() => navigate("/"));
             }}
           >
             <LogOut className="h-5 w-5" />

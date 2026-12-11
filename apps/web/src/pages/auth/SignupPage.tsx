@@ -20,7 +20,6 @@ import { api } from "@/lib/api";
 import { useAuth, type AuthUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { AuthShell } from "./AuthShell";
-import { resolvePortalDestination } from "./LoginPage";
 
 type AccountType = "employee" | "supervisor" | "client";
 
@@ -115,9 +114,12 @@ export function SignupPage() {
       });
 
       if (res.token && !res.requiresVerification) {
-        const loggedUser = setSession(res.token, res.user);
+        // Public registration follows the same rule as public login: establish
+        // the session, then land on the public homepage with the authenticated
+        // header. Verification-required accounts keep the existing notice flow.
+        setSession(res.token, res.user);
         toast({ title: "Account created successfully", type: "success" });
-        navigate(resolvePortalDestination(loggedUser), { replace: true });
+        navigate("/", { replace: true });
         return;
       }
 

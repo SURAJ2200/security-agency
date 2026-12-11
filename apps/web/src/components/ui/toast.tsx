@@ -1,5 +1,5 @@
-import { Check, AlertTriangle, Info, X } from "lucide-react";
-import { useState, useEffect, useCallback } from "react";
+import { CheckCircle2, AlertTriangle, Info, X, XCircle } from "lucide-react";
+import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 
 type ToastType = "success" | "error" | "warning" | "info";
 
@@ -8,6 +8,7 @@ type ToastOptions = {
   title: string;
   description?: string;
   type?: ToastType;
+  /** Auto-dismiss delay in ms. Use 0 to keep visible until dismissed (errors). */
   duration?: number;
   onClose?: () => void;
 };
@@ -19,35 +20,48 @@ const typeLabels: Record<ToastType, string> = {
   info: "Info",
 };
 
+/** RajForce brand palette: burgundy #8B252B accent, charcoal text. */
 const TOAST_STYLES: Record<
   ToastType,
-  { iconBg: string; track: string; progress: string; Icon: typeof Check }
+  { iconBg: string; track: string; progress: string; Icon: typeof CheckCircle2; accent: string }
 > = {
   success: {
-    iconBg: "bg-[#07bc0c]",
-    track: "bg-[#07bc0c]/20",
-    progress: "bg-[#07bc0c]",
-    Icon: Check,
+    iconBg: "bg-[#1E7A34]",
+    track: "bg-[#1E7A34]/15",
+    progress: "bg-[#1E7A34]",
+    Icon: CheckCircle2,
+    accent: "border-l-[#1E7A34]",
   },
   error: {
-    iconBg: "bg-[#e74c3c]",
-    track: "bg-[#e74c3c]/20",
-    progress: "bg-[#e74c3c]",
-    Icon: X,
+    iconBg: "bg-[#B42318]",
+    track: "bg-[#B42318]/15",
+    progress: "bg-[#B42318]",
+    Icon: XCircle,
+    accent: "border-l-[#B42318]",
   },
   warning: {
-    iconBg: "bg-[#f1c40f]",
-    track: "bg-[#f1c40f]/25",
-    progress: "bg-[#f1c40f]",
+    iconBg: "bg-[#B54708]",
+    track: "bg-[#B54708]/15",
+    progress: "bg-[#B54708]",
     Icon: AlertTriangle,
+    accent: "border-l-[#B54708]",
   },
   info: {
-    iconBg: "bg-[#3498db]",
-    track: "bg-[#3498db]/20",
-    progress: "bg-[#3498db]",
+    iconBg: "bg-[#8B252B]",
+    track: "bg-[#8B252B]/15",
+    progress: "bg-[#8B252B]",
     Icon: Info,
+    accent: "border-l-[#8B252B]",
   },
 };
+
+function defaultDuration(type: ToastType): number {
+  // Errors stay until the user dismisses them; everything else follows the
+  // 4–6 second float-notification window.
+  if (type === "error") return 0;
+  if (type === "warning") return 6000;
+  return 5000;
+}
 
 type ToastListener = (options: ToastOptions) => void;
 const toastListeners = new Set<ToastListener>();
@@ -56,72 +70,116 @@ function emitToast(options: ToastOptions) {
   toastListeners.forEach((listener) => listener(options));
 }
 
-export function useToast() {
-  const [toasts, setToasts] = useState<Array<{
-    id: string;
-    title: string;
-    description: string;
-    type: ToastType;
-    elapsed: number;
-    totalDuration: number;
-    open: boolean;
-  }>>([]);
+type ToastItem = {
+  id: string;
+  title: string;
+  description: string;
+  type: ToastType;
+  duration: number;
+  onClose?: () => void;
+};
 
-  const toast = useCallback(({ title, description, type = "info", duration, id }: ToastOptions) => {
-    const newId = id || `toast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const label = typeLabels[type];
-    const effectiveDuration = duration ?? (type === "error" ? 0 : type === "warning" ? 6000 : 5000);
+/**
+ * Every caller shares ONE toast store (module singleton). Previously each
+ * `useToast()` owned invisible local state, so `toast({…})` calls from
+ * pages like Login/Signup never rendered. Now `useToast().toast` emits to
+ * the provider's store, and the provider subscribes to the same store.
+ */
+let sharedToasts: ToastItem[] = [];
+const sharedListeners = new Set<() => void>();
+const sharedTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-    setToasts((prev) => {
-      const duplicate = prev.find((item) => item.title === (title || label) && item.description === (description || "") && item.type === type);
-      if (duplicate) return prev;
-      return [
-        ...prev,
-        {
-          id: newId,
-          title: title || label,
-          description: description || "",
-          type,
-          elapsed: 0,
-          totalDuration: effectiveDuration,
-          open: true,
-        },
-      ].slice(-4);
-    });
-
-    if (effectiveDuration > 0) {
-      setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== newId));
-      }, effectiveDuration);
-    }
-
-    return newId;
-  }, []);
-
-  useEffect(() => {
-    toastListeners.add(toast);
-    return () => {
-      toastListeners.delete(toast);
-    };
-  }, [toast]);
-
-  const remove = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
-
-  return { toasts, toast, remove };
+function setSharedToasts(next: ToastItem[] | ((prev: ToastItem[]) => ToastItem[])) {
+  sharedToasts = typeof next === "function" ? (next as (p: ToastItem[]) => ToastItem[])(sharedToasts) : next;
+  sharedListeners.forEach((l) => l());
 }
 
-export function ToastProvider({ children }: { children: React.ReactNode }) {
-  const { toasts, toast, remove } = useToast();
+function clearSharedTimer(id: string) {
+  const timer = sharedTimers.get(id);
+  if (timer) {
+    clearTimeout(timer);
+    sharedTimers.delete(id);
+  }
+}
+
+function removeSharedToast(id: string) {
+  clearSharedTimer(id);
+  setSharedToasts((prev) => {
+    const found = prev.find((t) => t.id === id);
+    found?.onClose?.();
+    return prev.filter((t) => t.id !== id);
+  });
+}
+
+function pushSharedToast(options: ToastOptions): string {
+  const { title, description, type = "info", duration, id, onClose } = options;
+  const newId = id || `toast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const effectiveDuration = duration ?? defaultDuration(type);
+  const finalTitle = title || typeLabels[type];
+  const finalDescription = description || "";
+
+  let added = false;
+  setSharedToasts((prev) => {
+    // De-duplicate identical notifications — never stack repeats.
+    if (prev.some((i) => i.title === finalTitle && i.description === finalDescription && i.type === type)) {
+      return prev;
+    }
+    added = true;
+    return [
+      ...prev,
+      { id: newId, title: finalTitle, description: finalDescription, type, duration: effectiveDuration, onClose },
+    ].slice(-4);
+  });
+
+  if (added && effectiveDuration > 0) {
+    clearSharedTimer(newId);
+    sharedTimers.set(newId, setTimeout(() => removeSharedToast(newId), effectiveDuration));
+  }
+  return newId;
+}
+
+export function useToast() {
+  const [, forceRender] = useState(0);
+
+  // Subscribe this component to the shared store so direct consumers (and
+  // the provider) re-render when any caller pushes a toast.
+  useEffect(() => {
+    const listener = () => forceRender((n) => n + 1);
+    sharedListeners.add(listener);
+    return () => {
+      sharedListeners.delete(listener);
+    };
+  }, []);
+
+  const toast = useCallback((options: ToastOptions) => pushSharedToast(options), []);
+  const remove = useCallback((id: string) => removeSharedToast(id), []);
+
+  /** Pause auto-dismiss while the user is interacting with the toast. */
+  const pause = useCallback((item: ToastItem) => {
+    if (item.duration > 0) clearSharedTimer(item.id);
+  }, []);
+
+  const resume = useCallback(
+    (item: ToastItem) => {
+      if (item.duration > 0) {
+        clearSharedTimer(item.id);
+        sharedTimers.set(item.id, setTimeout(() => removeSharedToast(item.id), item.duration));
+      }
+    },
+    [],
+  );
+
+  return { toasts: sharedToasts, toast, remove, pause, resume };
+}
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const { toasts, remove, pause, resume } = useToast();
 
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         const lastToast = toasts[toasts.length - 1];
-        if (lastToast) {
-          remove(lastToast.id);
-        }
+        if (lastToast) remove(lastToast.id);
       }
     };
     window.addEventListener("keydown", handleEscape);
@@ -130,20 +188,22 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <>
+      {/*
+        Floating, layout-neutral notifications.
+        Desktop: top-right below safe area. Mobile/PWA: top-center under the
+        sticky header (below the safe-area inset), full usable width.
+        `pointer-events-none` on the stack keeps the page fully interactive.
+      */}
       <div
-        className="fixed left-1/2 right-auto top-[4.75rem] z-[80] flex max-h-[calc(100vh-6rem)] -translate-x-1/2 flex-col gap-2 pointer-events-none sm:left-auto sm:right-4 sm:top-4 sm:translate-x-0"
+        className="pointer-events-none fixed left-1/2 right-auto top-[calc(var(--app-safe-top,0px)+4.25rem)] z-[90] flex max-h-[calc(100dvh-6rem)] w-[calc(100vw-1.5rem)] max-w-sm -translate-x-1/2 flex-col gap-2 sm:left-auto sm:right-4 sm:top-[calc(var(--app-safe-top,0px)+1rem)] sm:w-80 sm:translate-x-0"
       >
         {toasts.map((t) => (
           <Toast
             key={t.id}
-            id={t.id}
-            title={t.title}
-            description={t.description}
-            type={t.type}
-            elapsed={t.elapsed}
-            totalDuration={t.totalDuration}
-            open={t.open}
+            item={t}
             remove={remove}
+            onPause={() => pause(t)}
+            onResume={() => resume(t)}
           />
         ))}
       </div>
@@ -152,88 +212,91 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-interface ToastProps {
-  id: string;
-  title: string;
-  description: string;
-  type: ToastType;
-  elapsed: number;
-  totalDuration: number;
-  open: boolean;
-  remove: (id: string) => void;
-}
-
 function Toast({
-  id,
-  title,
-  description,
-  type,
-  totalDuration,
-  open,
+  item,
   remove,
-}: ToastProps) {
+  onPause,
+  onResume,
+}: {
+  item: ToastItem;
+  remove: (id: string) => void;
+  onPause: () => void;
+  onResume: () => void;
+}) {
+  const { iconBg, track, progress, Icon, accent } = TOAST_STYLES[item.type];
   const [progressWidth, setProgressWidth] = useState(100);
+  const remainingRef = useRef(item.duration);
+  const startedRef = useRef(0);
 
+  // Animate the progress bar from the actual deadline so pausing on hover
+  // restarts cleanly rather than jumping.
   useEffect(() => {
-    if (!open || totalDuration <= 0) return;
-
-    const start = performance.now();
+    if (item.duration <= 0) return;
+    remainingRef.current = item.duration;
+    startedRef.current = performance.now();
     let frameId = 0;
-
     const animate = (now: number) => {
-      const elapsedMs = now - start;
-      const remaining = Math.max(0, totalDuration - elapsedMs);
-      setProgressWidth((remaining / totalDuration) * 100);
-
-      if (remaining > 0) {
-        frameId = requestAnimationFrame(animate);
-      } else {
-        remove(id);
-      }
+      const elapsed = now - startedRef.current;
+      remainingRef.current = Math.max(0, item.duration - elapsed);
+      setProgressWidth((remainingRef.current / item.duration) * 100);
+      if (remainingRef.current > 0) frameId = requestAnimationFrame(animate);
     };
-
     frameId = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frameId);
-  }, [totalDuration, open, remove, id]);
+  }, [item.duration]);
 
-  const { iconBg, track, progress, Icon } = TOAST_STYLES[type];
+  const handleEnter = () => {
+    onPause();
+    // Freeze the bar at its current value while hovered.
+    const elapsed = performance.now() - startedRef.current;
+    remainingRef.current = Math.max(0, item.duration - elapsed);
+  };
+
+  const handleLeave = () => {
+    startedRef.current = performance.now();
+    onResume();
+  };
 
   return (
     <div
-      role={type === "error" ? "alert" : "status"}
-      aria-live={type === "error" ? "assertive" : "polite"}
-      className="pointer-events-auto w-[calc(100vw-1.5rem)] max-w-80 overflow-hidden rounded-md border border-slate-200/80 bg-white shadow-[0_4px_12px_rgba(0,0,0,0.12)] sm:w-80 dark:border-slate-700/80 dark:bg-slate-900"
+      role={item.type === "error" ? "alert" : "status"}
+      aria-live={item.type === "error" ? "assertive" : "polite"}
+      onMouseEnter={handleEnter}
+      onMouseLeave={handleLeave}
+      onFocus={handleEnter}
+      onBlur={handleLeave}
+      className={`pointer-events-auto w-full overflow-hidden rounded-[8px] border border-[#DEDEDA] border-l-4 bg-white shadow-[0_8px_24px_rgba(34,34,34,0.16)] ${accent}`}
     >
-      <div className={`flex gap-2.5 px-3.5 py-3 ${description ? "items-start" : "items-center"}`}>
-        <div className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white ${iconBg}`}>
-          <Icon className="h-3.5 w-3.5 stroke-[2.5]" />
-        </div>
+      <div className={`flex gap-2.5 px-3.5 py-3 ${item.description ? "items-start" : "items-center"}`}>
+        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white ${iconBg}`} aria-hidden="true">
+          <Icon className="h-4 w-4" />
+        </span>
 
         <div className="min-w-0 flex-1">
-          <p className="text-[13.5px] font-normal leading-5 text-slate-600 dark:text-slate-200 break-words">
-            {title}
+          <p className="text-[13.5px] font-semibold leading-5 text-[#222222] break-words">
+            {item.title}
           </p>
-          {description ? (
-            <p className="mt-0.5 text-xs leading-4 text-slate-500 dark:text-slate-400 break-words">
-              {description}
+          {item.description ? (
+            <p className="mt-0.5 text-xs leading-4 text-[#555555] break-words">
+              {item.description}
             </p>
           ) : null}
         </div>
 
         <button
           type="button"
-          onClick={() => remove(id)}
-          className="-mt-1 -mr-1 shrink-0 self-start rounded p-1 text-slate-400 transition-colors hover:text-slate-600 focus:outline-none dark:hover:text-slate-200"
-          aria-label="Close notification"
+          onClick={() => remove(item.id)}
+          className="-mr-1 -mt-1 shrink-0 self-start rounded p-1 text-[#888888] transition-colors hover:text-[#222222] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B252B]"
+          aria-label="Dismiss notification"
         >
-          <X className="h-3.5 w-3.5" />
+          <X className="h-4 w-4" />
         </button>
       </div>
 
-      {totalDuration > 0 && type !== "error" && (
-        <div className={`h-1 w-full ${track}`}>
+      {item.duration > 0 && (
+        <div className={`h-1 w-full ${track}`} aria-hidden="true">
           <div
-            className={`h-full transition-[width] duration-75 ease-linear ${progress}`}
+            className={`h-full ${progress}`}
             style={{ width: `${progressWidth}%` }}
           />
         </div>
@@ -252,7 +315,7 @@ export const toast = {
   info: (title: string, description?: string, duration = 5000) => {
     emitToast({ title, description, type: "info", duration });
   },
-  warning: (title: string, description?: string, duration = 5000) => {
+  warning: (title: string, description?: string, duration = 6000) => {
     emitToast({ title, description, type: "warning", duration });
   },
 };

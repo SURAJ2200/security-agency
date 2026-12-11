@@ -3,7 +3,8 @@ import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import { PublicButton, usePublicWebsite } from "@/components/public/PublicUI";
 import { BRAND, SERVICE_SLUGS } from "@sentricore/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Bell, ChevronDown, LayoutDashboard, LogOut, Menu, User, X } from "lucide-react";
+import { ChevronDown, LayoutDashboard, LogOut, Menu, User, X } from "lucide-react";
+import { NotificationBell } from "@/components/public/NotificationBell";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { api } from "@/lib/api";
@@ -81,16 +82,6 @@ export function PublicShell() {
       }>("/public/settings/branding"),
   });
 
-  const { data: notificationData } = useQuery({
-    queryKey: ["public-header-notifications", user?.id],
-    queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>("/notifications"),
-    enabled: Boolean(user),
-    refetchInterval: 30_000,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
-  });
-  const unreadNotificationCount = notificationData?.notifications.filter((item) => !item.read_at).length ?? 0;
-
   const branding = brandingData?.branding;
   const brandName = branding?.name || BRAND.shortName;
   const brandFullName = branding?.legalName || branding?.name || BRAND.name;
@@ -122,16 +113,6 @@ export function PublicShell() {
         : user.role === "security_guard" || user.role === "workforce_employee"
           ? "/app/employee/profile"
           : "/app/admin/profile"
-    : "/login";
-
-  const notificationTarget = user?.role
-    ? user.role.startsWith("client_")
-      ? "/app/client/notifications"
-      : user.role === "field_supervisor"
-        ? "/app/supervisor/dashboard"
-        : user.role === "security_guard" || user.role === "workforce_employee"
-          ? "/app/employee/messages"
-          : "/app/admin/communications"
     : "/login";
 
   useEffect(() => {
@@ -215,8 +196,11 @@ export function PublicShell() {
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-50 border-b border-[#DEDEDA] bg-white">
-        <div className="pub-container flex min-h-[76px] items-center justify-between gap-4">
+      <header
+        className="sticky top-0 z-50 border-b border-[#DEDEDA] bg-white"
+        style={{ paddingTop: "var(--app-safe-top)" }}
+      >
+        <div className="pub-container flex min-h-[64px] items-center justify-between gap-2 sm:min-h-[76px] sm:gap-4">
           <Link
             to="/"
             className="flex min-w-0 shrink items-center gap-2.5 text-[#222222]"
@@ -236,7 +220,7 @@ export function PublicShell() {
                 alt={brandFullName}
                 width={190}
                 height={44}
-                className="h-9 w-auto shrink-0 sm:h-11"
+                className="h-8 w-auto shrink-0 sm:h-11"
               />
             )}
             {brandLogoUrl && (
@@ -318,28 +302,17 @@ export function PublicShell() {
             </NavLink>
           </nav>
 
-          <div className="hidden shrink-0 items-center gap-3 lg:flex">
-            <button
-              type="button"
-              onClick={() => navigate(notificationTarget)}
-              aria-label={user ? `Notifications${unreadNotificationCount ? `, ${unreadNotificationCount} unread` : ""}` : "Notifications — sign in required"}
-              className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[#DEDEDA] text-[#222222] transition-colors hover:border-[#8B252B] hover:text-[#8B252B]"
-            >
-              <Bell className="h-5 w-5" aria-hidden="true" />
-              {unreadNotificationCount > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#8B252B] px-1 text-[10px] font-bold text-white">
-                  {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
-                </span>
-              )}
-            </button>
+          <div className="hidden shrink-0 items-center gap-2 lg:flex">
+            {user && <NotificationBell variant="header" />}
             {user ? (
               <div ref={accountRef} className="relative flex items-center gap-2">
                 <Link
                   to={portalTarget}
+                  title="My Dashboard"
                   className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[14px] font-semibold text-[#222222] transition-colors hover:border-[#8B252B] hover:text-[#8B252B]"
                 >
                   <LayoutDashboard className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
-                  <span>My Dashboard</span>
+                  <span>Dashboard</span>
                 </Link>
                 <button
                   type="button"
@@ -405,20 +378,27 @@ export function PublicShell() {
             </PublicButton>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 lg:hidden">
-            <button
-              type="button"
-              onClick={() => navigate(notificationTarget)}
-              aria-label={user ? `Notifications${unreadNotificationCount ? `, ${unreadNotificationCount} unread` : ""}` : "Notifications — sign in required"}
-              className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[#DEDEDA] text-[#222222]"
-            >
-              <Bell className="h-5 w-5" aria-hidden="true" />
-              {unreadNotificationCount > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#8B252B] px-1 text-[10px] font-bold text-white">
-                  {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
-                </span>
-              )}
-            </button>
+          <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
+            {user ? (
+              <>
+                <NotificationBell variant="header" />
+                <Link
+                  to={portalTarget}
+                  title="My Dashboard"
+                  aria-label="My Dashboard"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[#DEDEDA] bg-white text-[#8B252B]"
+                >
+                  <LayoutDashboard className="h-5 w-5" aria-hidden="true" />
+                </Link>
+              </>
+            ) : (
+              <Link
+                to="/login"
+                className="inline-flex min-h-[44px] items-center rounded-[4px] bg-[#8B252B] px-3.5 text-[14px] font-semibold text-white"
+              >
+                Login
+              </Link>
+            )}
             <button
               type="button"
               className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[4px] border border-[#DEDEDA] text-[#222222]"
@@ -521,9 +501,36 @@ export function PublicShell() {
                 <PublicButton to={headerCtaTo} variant="primary" className="w-full">
                   {headerCtaLabel}
                 </PublicButton>
-                <PublicButton to={portalTarget} variant="secondary" className="w-full">
-                  {portalLabel}
-                </PublicButton>
+                {user ? (
+                  <>
+                    <PublicButton to={portalTarget} variant="secondary" className="w-full">
+                      My Dashboard
+                    </PublicButton>
+                    <PublicButton to={profileTarget} variant="secondary" className="w-full">
+                      My Profile
+                    </PublicButton>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileOpen(false);
+                        void logout().then(() => navigate("/"));
+                      }}
+                      className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[6px] border border-[#DEDEDA] bg-white px-4 text-[15px] font-semibold text-[#B42318]"
+                    >
+                      <LogOut className="h-4 w-4" aria-hidden="true" />
+                      Logout
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <PublicButton to="/login" variant="secondary" className="w-full">
+                      Login
+                    </PublicButton>
+                    <PublicButton to="/signup" variant="secondary" className="w-full">
+                      Sign Up
+                    </PublicButton>
+                  </>
+                )}
               </div>
             </div>
           </nav>

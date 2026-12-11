@@ -97,6 +97,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("online", reconnect);
   }, [refresh]);
 
+  // Keep every tab on the same session: when another tab signs in or out,
+  // re-validate here so headers and protected routes update immediately.
+  // Token changes are detected via the storage event; a tab that signs out
+  // after we loaded also gets caught by a visibility refresh.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "sentricore_token") void refresh();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    window.addEventListener("storage", onStorage);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refresh]);
+
   const login = useCallback(async (email: string, password: string) => {
     const data = await api<{ token: string; user: AuthUser }>("/auth/login", {
       method: "POST",

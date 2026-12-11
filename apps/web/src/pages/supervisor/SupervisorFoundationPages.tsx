@@ -565,7 +565,7 @@ export function SupervisorProfilePage() {
             onClick={() => {
               localStorage.removeItem("sc_sup_insp_drafts");
               localStorage.removeItem("sc_sup_daily_drafts");
-              void logout().then(() => navigate("/login/supervisor"));
+              void logout().then(() => navigate("/"));
             }}
           >
             <LogOut className="h-4 w-4" />

@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { NotificationBell } from "@/components/public/NotificationBell";
 
 function TabIcon({ name, className }: { name: AppNavTab["icon"]; className?: string }) {
   switch (name) {
@@ -300,19 +301,23 @@ export function MobileAppHeader({ title }: { title?: string }) {
 
         <div className="flex shrink-0 items-center gap-1">
           {user ? (
-            <Link
-              to={homePath}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] px-3 text-[13px] font-semibold text-[#222222] hover:border-[#8B252B] hover:text-[#8B252B]"
-            >
-              <LayoutDashboard className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
-              <span>My Dashboard</span>
-            </Link>
+            <>
+              <NotificationBell variant="pwa" />
+              <Link
+                to={homePath}
+                title="My Dashboard"
+                aria-label="My Dashboard"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] border border-[#8B252B] bg-[#8B252B] text-white transition-colors hover:bg-[#702026]"
+              >
+                <LayoutDashboard className="h-5 w-5" aria-hidden="true" />
+              </Link>
+            </>
           ) : !location.pathname.startsWith("/login") && !location.pathname.startsWith("/signup") ? (
             <Link
               to="/login"
-              className="inline-flex min-h-[40px] items-center rounded-[4px] border border-[#DEDEDA] px-3 text-[13px] font-semibold text-[#222222] hover:bg-[#F5F4F0]"
+              className="inline-flex min-h-[44px] items-center rounded-[6px] bg-[#8B252B] px-4 text-[14px] font-semibold text-white hover:bg-[#702026]"
             >
-              Sign In
+              Login
             </Link>
           ) : null}
         </div>
