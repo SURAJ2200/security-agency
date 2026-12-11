@@ -63,6 +63,7 @@ const DeploymentChangesPage = lazy(() => import("@/pages/admin/deployments/Deplo
 const SiteAssignmentsPage = lazy(() => import("@/pages/admin/deployments/DeploymentPages").then(m => ({ default: m.SiteAssignmentsPage })));
 const WorkforceAvailabilityPage = lazy(() => import("@/pages/admin/deployments/DeploymentPages").then(m => ({ default: m.WorkforceAvailabilityPage })));
 const DutyRosterPage = lazy(() => import("@/pages/admin/rosters/RosterPages").then(m => ({ default: m.DutyRosterPage })));
+const WorkforceOperationsPage = lazy(() => import("@/pages/admin/workforce/WorkforceOperationsPage").then(m => ({ default: m.WorkforceOperationsPage })));
 const ShiftAssignmentsPage = lazy(() => import("@/pages/admin/rosters/RosterPages").then(m => ({ default: m.ShiftAssignmentsPage })));
 const ShiftChangesPage = lazy(() => import("@/pages/admin/rosters/RosterPages").then(m => ({ default: m.ShiftChangesPage })));
 const ShiftTemplatesPage = lazy(() => import("@/pages/admin/rosters/RosterPages").then(m => ({ default: m.ShiftTemplatesPage })));
@@ -485,6 +486,9 @@ export default function App() {
           <Route path="deployments/assignments" element={<SiteAssignmentsPage />} />
           <Route path="deployments/availability" element={<WorkforceAvailabilityPage />} />
           <Route path="deployments/changes" element={<DeploymentChangesPage />} />
+
+          {/* Unified Workforce Operations (existing routes preserved below) */}
+          <Route path="workforce-operations" element={<WorkforceOperationsPage />} />
 
           <Route path="rosters/templates" element={<ShiftTemplatesPage />} />
           <Route path="rosters" element={<DutyRosterPage />} />

@@ -22,35 +22,62 @@ payrollRoutes.post(
     }
 
     if (typeof period !== "string" ||
-        !/^\\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+        !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
       return c.json({ error: "Invalid payroll period" }, 400);
     }
 
+    const periodRow = (await db
+      .prepare(`SELECT status FROM attendance_periods WHERE period_month = ?`)
+      .get(period)) as { status: string } | undefined;
+    if (!periodRow || periodRow.status !== "finalized") {
+      return c.json(
+        { error: `Attendance period ${period} must be finalized before generating payroll` },
+        409,
+      );
+    }
+
+    const existingRun = (await db
+      .prepare(
+        `SELECT id, status FROM payroll_runs WHERE organization_id = ? AND period_month = ? AND status != 'rejected'`,
+      )
+      .get(user.organization_id, period)) as { id: string; status: string } | undefined;
+    if (existingRun) {
+      return c.json(
+        { error: `Payroll run already exists for ${period} (status: ${existingRun.status})` },
+        409,
+      );
+    }
+
     const runId = id("pay_");
-    const baseSalary = 18000;
+    const defaultBaseSalary = 18000;
     let total = 0;
 
     await db.transaction(async () => {
       const employees = await db.prepare(`
-        SELECT e.id,
+        SELECT e.id, e.designation,
           COUNT(DISTINCT CASE
             WHEN a.type = 'check_in'
               AND a.validation_status = 'validated'
             THEN substr(a.recorded_at, 1, 10)
           END) AS attendance_days,
-          COALESCE(SUM(a.overtime_minutes), 0) AS overtime_minutes
+          COALESCE(SUM(CASE WHEN a.validation_status = 'validated' THEN a.overtime_minutes ELSE 0 END), 0) AS overtime_minutes
         FROM employees e
         LEFT JOIN attendance a
           ON a.employee_id = e.id
           AND substr(a.recorded_at, 1, 7) = ?
         WHERE e.status = 'active'
           AND e.organization_id = ?
-        GROUP BY e.id
+        GROUP BY e.id, e.designation
       `).all(period, user.organization_id) as Array<{
         id: string;
+        designation: string | null;
         attendance_days: number;
         overtime_minutes: number;
       }>;
+
+      const structures = (await db
+        .prepare(`SELECT * FROM salary_structures WHERE status = 'active' ORDER BY effective_from DESC`)
+        .all()) as Array<Record<string, any>>;
 
       await db.prepare(`
         INSERT INTO payroll_runs
@@ -61,14 +88,27 @@ payrollRoutes.post(
       const rows: any[][] = [];
 
       for (const emp of employees) {
+        const structure = structures.find(
+          (st) => emp.designation && String(st.designation).toLowerCase() === String(emp.designation).toLowerCase(),
+        );
+        const baseSalary = structure
+          ? Number(structure.basic_salary || 0) +
+            Number(structure.hra || 0) +
+            Number(structure.conveyance || 0) +
+            Number(structure.special_allowance || 0)
+          : defaultBaseSalary;
+        const epfRate = structure ? Number(structure.epf_rate ?? 12) / 100 : 0.12;
+        const esiRate = structure ? Number(structure.esi_rate ?? 0.75) / 100 : 0.0075;
+        const otPerMin = structure ? Number(structure.overtime_hourly_rate ?? 120) / 60 : 2;
+
         const days = Number(emp.attendance_days || 0);
         const overtime = Number(emp.overtime_minutes || 0);
         const presentFactor = Math.min(1, days / 26);
         const gross = Math.round(
-          baseSalary * Math.max(presentFactor, 0.5) + overtime * 2
+          baseSalary * Math.max(presentFactor, 0.5) + overtime * otPerMin
         );
-        const epf = Math.round(gross * 0.12);
-        const esi = Math.round(gross * 0.0075);
+        const epf = Math.round(gross * epfRate);
+        const esi = Math.round(gross * esiRate);
         const deductions = epf + esi;
         const net = gross - deductions;
 

@@ -187,28 +187,11 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     ],
   },
   {
-    id: "rosters",
-    label: "Shift & Roster",
-    icon: "CalendarClock",
-    pages: [
-      { label: "Shift Templates", to: "/app/admin/rosters/templates", module: "rosters" },
-      { label: "Duty Roster", to: "/app/admin/rosters", module: "rosters" },
-      { label: "Shift Assignments", to: "/app/admin/rosters/assignments", module: "rosters" },
-      { label: "Uncovered Shifts", to: "/app/admin/rosters/uncovered", module: "rosters" },
-      { label: "Shift Changes", to: "/app/admin/rosters/changes", module: "rosters" },
-    ],
-  },
-  {
     id: "attendance",
-    label: "Attendance",
+    label: "Workforce Operations",
     icon: "CalendarCheck",
     pages: [
-      { label: "Live Attendance", to: "/app/admin/attendance", module: "attendance" },
-      { label: "Daily Attendance", to: "/app/admin/attendance/daily", module: "attendance" },
-      { label: "Monthly Attendance", to: "/app/admin/attendance/monthly", module: "attendance" },
-      { label: "Attendance Corrections", to: "/app/admin/attendance/corrections", module: "attendance" },
-      { label: "Overtime", to: "/app/admin/attendance/overtime", module: "attendance" },
-      { label: "Attendance Finalization", to: "/app/admin/attendance/finalization", module: "attendance" },
+      { label: "Workforce Operations", to: "/app/admin/workforce-operations", module: "attendance" },
     ],
   },
   {
@@ -258,20 +241,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       { label: "Escalation Rules", to: "/app/admin/incidents/escalation-rules", module: "incidents" },
     ],
   },
-  {
-    id: "payroll",
-    label: "Payroll",
-    icon: "Wallet",
-    pages: [
-      { label: "Salary Structures", to: "/app/admin/payroll/structures", module: "payroll" },
-      { label: "Payroll Runs", to: "/app/admin/payroll", module: "payroll" },
-      { label: "Salary Adjustments", to: "/app/admin/payroll/adjustments", module: "payroll" },
-      { label: "Statutory Components", to: "/app/admin/payroll/statutory", module: "payroll" },
-      { label: "Payroll Approval", to: "/app/admin/payroll/approval", module: "payroll" },
-      { label: "Payslips", to: "/app/admin/payroll/payslips", module: "payroll" },
-      { label: "Salary Payment Records", to: "/app/admin/payroll/payments", module: "payroll" },
-    ],
-  },
+
   {
     id: "finance",
     label: "Finance",
