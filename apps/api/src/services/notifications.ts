@@ -7,17 +7,22 @@ export type NotifyInput = {
   category: string;
   meta?: Record<string, unknown>;
   channels?: Array<"in_app" | "email" | "sms" | "whatsapp">;
+  dedupeKey?: string;
 };
 
 export async function notify(input: NotifyInput) {
+  if (input.dedupeKey) {
+    const existing = await db.prepare(`SELECT id FROM notifications WHERE dedupe_key = ? LIMIT 1`).get(input.dedupeKey) as { id: string } | undefined;
+    if (existing) return existing.id;
+  }
   const notificationId = id("ntf_");
   const channels = input.channels || ["in_app", "email"];
 
   await db.transaction(async () => {
     await db.prepare(
       `INSERT INTO notifications
-       (id, user_id, title, body, category, meta, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       (id, user_id, title, body, category, meta, dedupe_key, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       notificationId,
       input.userId,
@@ -25,6 +30,7 @@ export async function notify(input: NotifyInput) {
       input.body,
       input.category,
       JSON.stringify(input.meta || {}),
+      input.dedupeKey || null,
       nowIso(),
     );
 

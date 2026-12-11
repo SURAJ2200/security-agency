@@ -63,7 +63,12 @@ const DeploymentChangesPage = lazy(() => import("@/pages/admin/deployments/Deplo
 const SiteAssignmentsPage = lazy(() => import("@/pages/admin/deployments/DeploymentPages").then(m => ({ default: m.SiteAssignmentsPage })));
 const WorkforceAvailabilityPage = lazy(() => import("@/pages/admin/deployments/DeploymentPages").then(m => ({ default: m.WorkforceAvailabilityPage })));
 const DutyRosterPage = lazy(() => import("@/pages/admin/rosters/RosterPages").then(m => ({ default: m.DutyRosterPage })));
-const WorkforceOperationsPage = lazy(() => import("@/pages/admin/workforce/WorkforceOperationsPage").then(m => ({ default: m.WorkforceOperationsPage })));
+const ShiftRosterPage = lazy(() => import("@/pages/admin/workforce/DutyPayrollPages").then(m => ({ default: m.ShiftRosterPage })));
+const AttendanceMonitorPage = lazy(() => import("@/pages/admin/workforce/DutyPayrollPages").then(m => ({ default: m.AttendanceMonitorPage })));
+const TimesheetsPage = lazy(() => import("@/pages/admin/workforce/DutyPayrollPages").then(m => ({ default: m.TimesheetsPage })));
+const FinalizationPage = lazy(() => import("@/pages/admin/workforce/DutyPayrollPages").then(m => ({ default: m.FinalizationPage })));
+const PayrollManagementPage = lazy(() => import("@/pages/admin/workforce/DutyPayrollPages").then(m => ({ default: m.PayrollManagementPage })));
+const SalaryPaymentsPage = lazy(() => import("@/pages/admin/workforce/DutyPayrollPages").then(m => ({ default: m.SalaryPaymentsPage })));
 const ShiftAssignmentsPage = lazy(() => import("@/pages/admin/rosters/RosterPages").then(m => ({ default: m.ShiftAssignmentsPage })));
 const ShiftChangesPage = lazy(() => import("@/pages/admin/rosters/RosterPages").then(m => ({ default: m.ShiftChangesPage })));
 const ShiftTemplatesPage = lazy(() => import("@/pages/admin/rosters/RosterPages").then(m => ({ default: m.ShiftTemplatesPage })));
@@ -141,6 +146,7 @@ const ClientWorkforcePage = lazy(() => import("@/pages/client/ClientWorkforcePag
 const ClientAttendancePage = lazy(() => import("@/pages/client/ClientAttendanceServicesPages").then(m => ({ default: m.ClientAttendancePage })));
 const ClientReplacementsPage = lazy(() => import("@/pages/client/ClientAttendanceServicesPages").then(m => ({ default: m.ClientReplacementsPage })));
 const ClientServiceRequestsPage = lazy(() => import("@/pages/client/ClientAttendanceServicesPages").then(m => ({ default: m.ClientServiceRequestsPage })));
+const ClientEnquiriesPage = lazy(() => import("@/pages/client/ClientEnquiriesPage").then(m => ({ default: m.ClientEnquiriesPage })));
 const ClientIncidentsPage = lazy(() => import("@/pages/client/ClientOperationsIncidentsPages").then(m => ({ default: m.ClientIncidentsPage })));
 const ClientOperationsPage = lazy(() => import("@/pages/client/ClientOperationsIncidentsPages").then(m => ({ default: m.ClientOperationsPage })));
 const ClientBillingPage = lazy(() => import("@/pages/client/ClientBillingDocumentsPages").then(m => ({ default: m.ClientBillingPage })));
@@ -337,6 +343,7 @@ export default function App() {
           <Route path="workforce" element={<ClientWorkforcePage />} />
           <Route path="attendance" element={<ClientAttendancePage />} />
           <Route path="service-requests" element={<ClientServiceRequestsPage />} />
+          <Route path="enquiries" element={<ClientEnquiriesPage />} />
           <Route path="replacements" element={<ClientReplacementsPage />} />
           <Route path="deployments" element={<ClientDeploymentsPage />} />
           <Route path="rosters" element={<ClientRostersPage />} />
@@ -487,8 +494,14 @@ export default function App() {
           <Route path="deployments/availability" element={<WorkforceAvailabilityPage />} />
           <Route path="deployments/changes" element={<DeploymentChangesPage />} />
 
-          {/* Unified Workforce Operations (existing routes preserved below) */}
-          <Route path="workforce-operations" element={<WorkforceOperationsPage />} />
+          {/* Duty & Payroll (6 independent pages; legacy routes preserved below) */}
+          <Route path="workforce-operations" element={<Navigate to="/app/admin/duty/roster" replace />} />
+          <Route path="duty/roster" element={<ShiftRosterPage />} />
+          <Route path="duty/attendance" element={<AttendanceMonitorPage />} />
+          <Route path="duty/timesheets" element={<TimesheetsPage />} />
+          <Route path="duty/finalization" element={<FinalizationPage />} />
+          <Route path="duty/payroll" element={<PayrollManagementPage />} />
+          <Route path="duty/payments" element={<SalaryPaymentsPage />} />
 
           <Route path="rosters/templates" element={<ShiftTemplatesPage />} />
           <Route path="rosters" element={<DutyRosterPage />} />

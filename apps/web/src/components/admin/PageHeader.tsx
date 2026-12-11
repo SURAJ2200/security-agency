@@ -1,6 +1,16 @@
 import { ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+
+const EmbeddedHeaderContext = createContext(false);
+
+export function EmbeddedSection({ children }: { children: ReactNode }) {
+  return (
+    <EmbeddedHeaderContext.Provider value={true}>
+      {children}
+    </EmbeddedHeaderContext.Provider>
+  );
+}
 
 export type Breadcrumb = {
   label: string;
@@ -18,6 +28,9 @@ export function PageHeader({
   breadcrumbs?: Breadcrumb[];
   actions?: ReactNode;
 }) {
+  const isEmbedded = useContext(EmbeddedHeaderContext);
+  if (isEmbedded) return null;
+
   return (
     <div className="mb-6 flex flex-col gap-3 border-b border-[#E2E5E9] pb-4 sm:flex-row sm:items-center sm:justify-between">
       <div>

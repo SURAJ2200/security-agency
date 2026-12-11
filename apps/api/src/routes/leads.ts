@@ -66,9 +66,14 @@ leadRoutes.post("/", async (c) => {
 
   const leadId = id("lead_");
   const leadCode = `LD-${id("").slice(0, 6).toUpperCase()}`;
+  const now = nowIso();
+  const verifiedCustomer = await db.prepare(
+    `SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND is_active = 1 LIMIT 1`,
+  ).get(parsed.data.email) as { id: string } | undefined;
+
   await db.prepare(
-    `INSERT INTO leads (id, lead_code, name, email, phone, organization, message, source, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`,
+    `INSERT INTO leads (id, lead_code, name, email, phone, organization, message, source, status, customer_user_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
   ).run(
     leadId,
     leadCode,
@@ -78,9 +83,17 @@ leadRoutes.post("/", async (c) => {
     parsed.data.organization || null,
     parsed.data.message,
     parsed.data.source,
-    nowIso(),
-    nowIso(),
+    verifiedCustomer?.id || null,
+    now,
+    now,
   );
+
+  if (parsed.data.message?.trim()) {
+    await db.prepare(
+      `INSERT INTO lead_messages (id, lead_id, sender_user_id, sender_type, message, created_at)
+       VALUES (?, ?, ?, 'customer', ?, ?)`,
+    ).run(id("lm_"), leadId, verifiedCustomer?.id || null, parsed.data.message.trim(), now);
+  }
   await notifyRole("sales_manager", {
     title: "New lead received",
     body: `${parsed.data.name} submitted a ${parsed.data.source} inquiry.`,
@@ -681,4 +694,212 @@ leadRoutes.post("/followups/:id/complete", requireAuth, requirePermission("crm",
     `UPDATE lead_followups SET status = 'completed', outcome = ?, completed_by = ?, completed_at = ?, updated_at = ? WHERE id = ?`,
   ).run(outcome ?? followup.outcome, actor.id, now, now, c.req.param("id"));
   return c.json({ ok: true });
+});
+
+// Authenticated customers can only list enquiries verified to their account,
+// by customer_user_id or their verified login email for legacy records.
+leadRoutes.get("/my", requireAuth, async (c) => {
+  const user = c.get("user");
+  const rows = await db.prepare(`
+    SELECT l.*,
+           (SELECT lm.message FROM lead_messages lm
+            WHERE lm.lead_id = l.id AND lm.sender_type = 'admin'
+            ORDER BY lm.created_at DESC LIMIT 1) AS latest_admin_response,
+           (SELECT lm.created_at FROM lead_messages lm
+            WHERE lm.lead_id = l.id AND lm.sender_type = 'admin'
+            ORDER BY lm.created_at DESC LIMIT 1) AS latest_response_at
+    FROM leads l
+    WHERE l.customer_user_id = ? OR LOWER(l.email) = LOWER(?)
+    ORDER BY l.created_at DESC
+  `).all(user.id, user.email);
+  return c.json({ enquiries: rows });
+});
+
+leadRoutes.get("/my/:id", requireAuth, async (c) => {
+  const user = c.get("user");
+  const leadId = c.req.param("id");
+  const lead = await db.prepare(`
+    SELECT * FROM leads
+    WHERE id = ? AND (customer_user_id = ? OR LOWER(email) = LOWER(?))
+  `).get(leadId, user.id, user.email) as Record<string, unknown> | undefined;
+  if (!lead) return c.json({ error: "Enquiry not found or access denied" }, 404);
+
+  const messages = await db.prepare(`
+    SELECT id, lead_id, sender_user_id, sender_type, message, read_at, created_at
+    FROM lead_messages
+    WHERE lead_id = ?
+    ORDER BY created_at ASC, id ASC
+  `).all(leadId);
+  return c.json({ enquiry: lead, messages });
+});
+
+leadRoutes.post("/my/:id/messages", requireAuth, async (c) => {
+  const user = c.get("user");
+  const leadId = c.req.param("id");
+  const lead = await db.prepare(`
+    SELECT id, lead_code, name, email, status, assigned_to
+    FROM leads
+    WHERE id = ? AND (customer_user_id = ? OR LOWER(email) = LOWER(?))
+  `).get(leadId, user.id, user.email) as
+    | { id: string; lead_code: string | null; name: string; email: string; status: string; assigned_to: string | null }
+    | undefined;
+  if (!lead) return c.json({ error: "Enquiry not found or access denied" }, 404);
+  if (lead.status === "won" || lead.status === "lost") {
+    return c.json({ error: "This enquiry is closed and no longer accepts replies" }, 409);
+  }
+
+  const body = (await c.req.json().catch(() => ({}))) as { message?: string };
+  const message = body.message?.trim();
+  if (!message) return c.json({ error: "Reply is required" }, 400);
+  if (message.length > 4000) return c.json({ error: "Reply must be at most 4000 characters" }, 400);
+
+  const idempotencyKey = c.req.header("idempotency-key")?.trim() || null;
+  if (idempotencyKey) {
+    const existing = await db.prepare(`
+      SELECT id, created_at FROM lead_messages
+      WHERE lead_id = ? AND sender_type = 'customer' AND idempotency_key = ?
+    `).get(leadId, idempotencyKey) as { id: string; created_at: string } | undefined;
+    if (existing) return c.json({ ok: true, id: existing.id, duplicatePrevented: true, createdAt: existing.created_at }, 200);
+  }
+
+  const now = nowIso();
+  const messageId = id("lm_");
+  await db.transaction(async () => {
+    await db.prepare(`
+      INSERT INTO lead_messages (id, lead_id, sender_user_id, sender_type, message, idempotency_key, created_at)
+      VALUES (?, ?, ?, 'customer', ?, ?, ?)
+    `).run(messageId, leadId, user.id, message, idempotencyKey, now);
+    await db.prepare(`
+      UPDATE leads SET status = CASE WHEN status IN ('new', 'assigned') THEN 'follow_up' ELSE status END,
+                       admin_unread = COALESCE(admin_unread, 0) + 1,
+                       updated_at = ? WHERE id = ?
+    `).run(now, leadId);
+  })();
+
+  if (lead.assigned_to) {
+    await notify({
+      userId: lead.assigned_to,
+      title: "Customer replied to an enquiry",
+      body: `${lead.lead_code || lead.name} has a new customer reply.`,
+      category: "enquiry_response",
+      meta: { leadId },
+    });
+  } else {
+    await notifyRole("sales_manager", {
+      title: "Customer replied to an enquiry",
+      body: `${lead.lead_code || lead.name} has a new customer reply.`,
+      category: "enquiry_response",
+      meta: { leadId },
+    }, user.organization_id);
+  }
+  await auditExtended({ actorUserId: user.id, action: "enquiry_customer_reply", entityType: "lead", entityId: leadId, organizationId: user.organization_id, newValue: { messageId } });
+  return c.json({ ok: true, id: messageId, createdAt: now }, 201);
+});
+
+leadRoutes.post("/my/:id/messages/read", requireAuth, async (c) => {
+  const user = c.get("user");
+  const leadId = c.req.param("id");
+  const lead = await db.prepare(`SELECT id FROM leads WHERE id = ? AND (customer_user_id = ? OR LOWER(email) = LOWER(?))`).get(leadId, user.id, user.email);
+  if (!lead) return c.json({ error: "Enquiry not found or access denied" }, 404);
+  const now = nowIso();
+  await db.transaction(async () => {
+    await db.prepare(`UPDATE lead_messages SET read_at = COALESCE(read_at, ?) WHERE lead_id = ? AND sender_type = 'admin' AND read_at IS NULL`).run(now, leadId);
+    await db.prepare(`UPDATE leads SET customer_unread = 0, updated_at = ? WHERE id = ?`).run(now, leadId);
+  })();
+  return c.json({ ok: true });
+});
+
+leadRoutes.get("/:id/messages", requireAuth, requirePermission("crm", "view"), async (c) => {
+  const actor = c.get("user");
+  const leadId = c.req.param("id");
+  const lead = await db.prepare(`SELECT * FROM leads WHERE id = ?`).get(leadId) as Record<string, any> | undefined;
+  if (!lead) return c.json({ error: "Enquiry not found" }, 404);
+  const canOrgWide = ["super_admin", "branch_admin", "sales_manager", "operations_manager"].includes(actor.role);
+  if (!canOrgWide && lead.assigned_to !== actor.id) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+  const messages = await db.prepare(`
+    SELECT lm.*, u.full_name as sender_name
+    FROM lead_messages lm
+    LEFT JOIN users u ON u.id = lm.sender_user_id
+    WHERE lm.lead_id = ?
+    ORDER BY lm.created_at ASC, lm.id ASC
+  `).all(leadId);
+  await db.prepare(`UPDATE leads SET admin_unread = 0, updated_at = ? WHERE id = ?`).run(nowIso(), leadId);
+  await db.prepare(`UPDATE lead_messages SET read_at = COALESCE(read_at, ?) WHERE lead_id = ? AND sender_type = 'customer' AND read_at IS NULL`).run(nowIso(), leadId);
+  return c.json({ lead, messages });
+});
+
+leadRoutes.post("/:id/messages", requireAuth, requirePermission("crm", "edit"), async (c) => {
+  const actor = c.get("user");
+  const leadId = c.req.param("id");
+  const lead = await db.prepare(`SELECT * FROM leads WHERE id = ?`).get(leadId) as Record<string, any> | undefined;
+  if (!lead) return c.json({ error: "Enquiry not found" }, 404);
+  const canOrgWide = ["super_admin", "branch_admin", "sales_manager", "operations_manager"].includes(actor.role);
+  if (!canOrgWide && lead.assigned_to !== actor.id) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+
+  const body = (await c.req.json().catch(() => ({}))) as { message?: string };
+  const message = body.message?.trim();
+  if (!message) return c.json({ error: "Reply is required" }, 400);
+  if (message.length > 4000) return c.json({ error: "Reply must be at most 4000 characters" }, 400);
+
+  const idempotencyKey = c.req.header("idempotency-key")?.trim() || null;
+  if (idempotencyKey) {
+    const existing = await db.prepare(`
+      SELECT id, created_at FROM lead_messages
+      WHERE lead_id = ? AND sender_type = 'admin' AND idempotency_key = ?
+    `).get(leadId, idempotencyKey) as { id: string; created_at: string } | undefined;
+    if (existing) return c.json({ ok: true, id: existing.id, duplicatePrevented: true, createdAt: existing.created_at }, 200);
+  }
+
+  const now = nowIso();
+  const messageId = id("lm_");
+  await db.transaction(async () => {
+    await db.prepare(`
+      INSERT INTO lead_messages (id, lead_id, sender_user_id, sender_type, message, idempotency_key, created_at)
+      VALUES (?, ?, ?, 'admin', ?, ?, ?)
+    `).run(messageId, leadId, actor.id, message, idempotencyKey, now);
+    await db.prepare(`
+      UPDATE leads SET responded_at = ?, status = CASE
+        WHEN status IN ('new', 'assigned') THEN 'contacted'
+        WHEN status = 'follow_up' THEN 'follow_up'
+        ELSE status
+      END, customer_unread = COALESCE(customer_unread, 0) + 1, updated_at = ? WHERE id = ?
+    `).run(now, now, leadId);
+  })();
+
+  if (lead.customer_user_id) {
+    await notify({
+      userId: String(lead.customer_user_id),
+      title: "Admin responded to your enquiry",
+      body: "RajForce Security Services has responded to your enquiry. View the conversation for more details.",
+      category: "enquiry-response",
+      meta: {
+        leadId,
+        leadCode: lead.lead_code,
+        enquiryId: leadId,
+        referenceNumber: lead.lead_code,
+        customerAccountId: lead.customer_user_id,
+        path: `/app/client/enquiries?lead=${encodeURIComponent(String(leadId))}`,
+      },
+      channels: ["in_app"],
+    });
+  }
+
+  await auditExtended({
+    actorUserId: actor.id,
+    action: "enquiry_customer_reply",
+    entityType: "lead",
+    entityId: leadId,
+    organizationId: actor.organization_id,
+    newValue: { messageId, customerNotified: Boolean(lead.customer_user_id) },
+  });
+  return c.json({
+    ok: true,
+    id: messageId,
+    createdAt: now,
+    delivery: lead.customer_user_id ? "customer_account_notification" : "guest_no_account",
+  }, 201);
 });

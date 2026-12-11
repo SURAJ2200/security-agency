@@ -188,10 +188,15 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   },
   {
     id: "attendance",
-    label: "Workforce Operations",
+    label: "Duty & Payroll",
     icon: "CalendarCheck",
     pages: [
-      { label: "Workforce Operations", to: "/app/admin/workforce-operations", module: "attendance" },
+      { label: "Shift & Roster", to: "/app/admin/duty/roster", module: "rosters" },
+      { label: "Attendance", to: "/app/admin/duty/attendance", module: "attendance" },
+      { label: "Timesheets", to: "/app/admin/duty/timesheets", module: "attendance" },
+      { label: "Attendance Finalization", to: "/app/admin/duty/finalization", module: "attendance" },
+      { label: "Payroll", to: "/app/admin/duty/payroll", module: "payroll" },
+      { label: "Salary Payments", to: "/app/admin/duty/payments", module: "payroll" },
     ],
   },
   {
@@ -535,6 +540,7 @@ export const CLIENT_NAV_ITEMS: ClientNavItem[] = [
   { id: "reports", label: "Reports & Analytics", to: "/app/client/reports", icon: "BarChart3", permission: "client.reports.export" },
   { id: "notifications", label: "Notifications", to: "/app/client/notifications", icon: "Bell", permission: "client.notifications.manage" },
   { id: "settings", label: "Account Settings", to: "/app/client/settings", icon: "Settings" },
+  { id: "enquiries", label: "My Enquiries", to: "/app/client/enquiries", icon: "MessageSquare" },
 ];
 
 // Supervisor Portal Permissions & Navigation (11 Modules)

@@ -36,6 +36,7 @@ export function useUserNotifications() {
     staleTime: 15_000,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
+    refetchInterval: 2000,
   });
 
   // Cross-tab consistency via BroadcastChannel (with a storage fallback for

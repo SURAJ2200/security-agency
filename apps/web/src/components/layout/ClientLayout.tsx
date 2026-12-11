@@ -27,6 +27,7 @@ import {
   LogOut,
   MapPin,
   Menu,
+  MessageSquare,
   Moon,
   Plus,
   RefreshCw,
@@ -74,6 +75,7 @@ const ICON_MAP: Record<string, typeof LayoutDashboard> = {
   BarChart3,
   Bell,
   Settings,
+  MessageSquare,
 };
 
 export type ClientSessionData = {
@@ -164,7 +166,7 @@ export function ClientLayout() {
     queryKey: ["user-notifications", user?.id],
     queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>('/notifications'),
     enabled: Boolean(user),
-    refetchInterval: 30_000,
+    refetchInterval: 2000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });

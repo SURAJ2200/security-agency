@@ -52,6 +52,17 @@ type LeadNote = {
   author_name?: string;
 };
 
+type ConversationMessage = {
+  id: string;
+  lead_id: string;
+  sender_user_id?: string | null;
+  sender_type: "customer" | "admin";
+  sender_name?: string;
+  message: string;
+  read_at?: string | null;
+  created_at: string;
+};
+
 const ENQUIRY_SOURCES = new Set(["contact", "quotation", "whatsapp", "careers"]);
 
 function parseEnquiryMeta(message?: string | null): {
@@ -89,6 +100,7 @@ export function ContactEnquiriesPage() {
   const [page, setPage] = useState(1);
   const [selectedEnquiry, setSelectedEnquiry] = useState<EnquiryRow | null>(null);
   const [noteText, setNoteText] = useState("");
+  const [replyText, setReplyText] = useState("");
   const pageSize = 15;
 
   const { data, isLoading } = useQuery({
@@ -105,6 +117,13 @@ export function ContactEnquiriesPage() {
     queryKey: ["enquiry-followups", selectedEnquiry?.id],
     queryFn: () => api<{ notes: LeadNote[] }>(`/leads/${selectedEnquiry!.id}/notes`),
     enabled: Boolean(selectedEnquiry?.id),
+  });
+
+  const { data: conversationData } = useQuery({
+    queryKey: ["enquiry-conversation", selectedEnquiry?.id],
+    queryFn: () => api<{ messages: ConversationMessage[] }>(`/leads/${selectedEnquiry!.id}/messages`),
+    enabled: Boolean(selectedEnquiry?.id),
+    refetchInterval: 2000,
   });
 
   const assignMutation = useMutation({
@@ -157,6 +176,24 @@ export function ContactEnquiriesPage() {
       void qc.invalidateQueries({ queryKey: ["enquiry-followups", selectedEnquiry?.id] });
     },
     onError: (err: any) => toast.error("Note could not be saved", err?.message || "Your entered note has been preserved."),
+  });
+
+  const sendReplyMutation = useMutation({
+    mutationFn: ({ leadId, message }: { leadId: string; message: string }) => {
+      const key = `admin-enquiry-${leadId}-${crypto.randomUUID()}`;
+      return api(`/leads/${leadId}/messages`, {
+        method: "POST",
+        json: { message },
+        headers: { "Idempotency-Key": key },
+      });
+    },
+    onSuccess: () => {
+      toast.success("Reply sent", "The customer-facing response has been saved and notifications were updated.");
+      setReplyText("");
+      void qc.invalidateQueries({ queryKey: ["enquiry-conversation", selectedEnquiry?.id] });
+      void qc.invalidateQueries({ queryKey: ["admin-contact-enquiries"] });
+    },
+    onError: (err: any) => toast.error("Reply could not be sent", err?.message || "Please try again."),
   });
 
   const allWebsiteEnquiries = useMemo(
@@ -534,6 +571,54 @@ export function ContactEnquiriesPage() {
                         </div>
                       ))}
                     </div>
+                  </div>
+
+                  <div className="border-t border-slate-200 pt-4">
+                    <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slategray">
+                      <MessageSquare className="h-3.5 w-3.5" /> Customer Conversation
+                    </p>
+                    <div className="max-h-72 space-y-2 overflow-y-auto rounded border border-slate-200 bg-slate-50 p-3">
+                      {(conversationData?.messages || []).map((message) => (
+                        <div
+                          key={message.id}
+                          className={`max-w-[88%] rounded-lg p-3 text-sm ${message.sender_type === "admin" ? "ml-auto bg-[#8B252B] text-white" : "mr-auto bg-white text-navy border border-slate-200"}`}
+                        >
+                          <p className="whitespace-pre-wrap break-words">{message.message}</p>
+                          <p className={`mt-1 text-[10px] ${message.sender_type === "admin" ? "text-white/75" : "text-slategray"}`}>
+                            {message.sender_type === "admin" ? message.sender_name || "Administrator" : "Customer"} · {new Date(message.created_at).toLocaleString("en-IN")}
+                          </p>
+                        </div>
+                      ))}
+                      {!conversationData?.messages?.length && (
+                        <p className="text-xs text-slategray">No customer-facing replies yet.</p>
+                      )}
+                    </div>
+
+                    <form
+                      className="mt-3"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const message = replyText.trim();
+                        if (!message) return;
+                        sendReplyMutation.mutate({ leadId: selectedEnquiry.id, message });
+                      }}
+                    >
+                      <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slategray">Reply to Customer</label>
+                      <textarea
+                        className="min-h-24 w-full resize-y rounded border border-slate-200 px-3 py-2 text-sm text-navy outline-none focus:border-[#8B252B]"
+                        placeholder="Write a customer-visible response..."
+                        value={replyText}
+                        maxLength={4000}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        disabled={sendReplyMutation.isPending}
+                      />
+                      <div className="mt-2 flex items-center justify-between gap-3">
+                        <p className="text-[11px] text-slategray">This response will be visible to the customer and generate an in-app notification if a verified account is linked.</p>
+                        <Button type="submit" size="sm" disabled={sendReplyMutation.isPending || !replyText.trim()}>
+                          {sendReplyMutation.isPending ? "Sending..." : "Send Reply"}
+                        </Button>
+                      </div>
+                    </form>
                   </div>
                 </div>
               );
