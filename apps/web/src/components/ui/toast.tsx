@@ -67,9 +67,10 @@ export function useToast() {
     open: boolean;
   }>>([]);
 
-  const toast = useCallback(({ title, description, type = "info", duration = 3000, id }: ToastOptions) => {
+  const toast = useCallback(({ title, description, type = "info", duration, id }: ToastOptions) => {
     const newId = id || `toast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const label = typeLabels[type];
+    const effectiveDuration = duration ?? (type === "error" ? 0 : type === "warning" ? 6000 : 5000);
 
     setToasts((prev) => {
       const duplicate = prev.find((item) => item.title === (title || label) && item.description === (description || "") && item.type === type);
@@ -82,15 +83,17 @@ export function useToast() {
           description: description || "",
           type,
           elapsed: 0,
-          totalDuration: duration,
+          totalDuration: effectiveDuration,
           open: true,
         },
-      ].slice(-5);
+      ].slice(-4);
     });
 
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== newId));
-    }, duration);
+    if (effectiveDuration > 0) {
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== newId));
+      }, effectiveDuration);
+    }
 
     return newId;
   }, []);
@@ -128,7 +131,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <>
       <div
-        className="fixed right-3 top-[4.75rem] z-[80] flex max-h-[calc(100vh-6rem)] flex-col gap-2 pointer-events-none sm:right-4 sm:top-4"
+        className="fixed left-1/2 top-[calc(env(safe-area-inset-top)+76px)] z-[100] flex max-h-[calc(100vh-6rem)] w-[calc(100%-1.5rem)] max-w-80 -translate-x-1/2 flex-col gap-2 pointer-events-none sm:left-auto sm:right-4 sm:top-4 sm:w-80 sm:translate-x-0"
       >
         {toasts.map((t) => (
           <Toast
@@ -172,7 +175,7 @@ function Toast({
   const [progressWidth, setProgressWidth] = useState(100);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || totalDuration <= 0) return;
 
     const start = performance.now();
     let frameId = 0;
@@ -227,12 +230,14 @@ function Toast({
         </button>
       </div>
 
-      <div className={`h-1 w-full ${track}`}>
-        <div
-          className={`h-full transition-[width] duration-75 ease-linear ${progress}`}
-          style={{ width: `${progressWidth}%` }}
-        />
-      </div>
+      {totalDuration > 0 && (
+        <div className={`h-1 w-full ${track}`}>
+          <div
+            className={`h-full transition-[width] duration-75 ease-linear ${progress}`}
+            style={{ width: `${progressWidth}%` }}
+          />
+        </div>
+      )}
     </div>
   );
 }
