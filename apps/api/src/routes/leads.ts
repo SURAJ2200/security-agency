@@ -925,9 +925,30 @@ leadRoutes.post("/:id/messages", requireAuth, requirePermission("crm", "edit"), 
     `).run(now, now, leadId);
   })();
 
-  if (lead.customer_user_id) {
+  // Resolve the recipient for linked and legacy contact enquiries.
+  const recipients = await db.prepare(`
+    SELECT id FROM users
+    WHERE is_active = 1
+      AND organization_id = ?
+      AND role = 'client_org_admin'
+      AND (
+        id = ?
+        OR (? IS NULL AND LOWER(TRIM(email)) = LOWER(TRIM(?)))
+      )
+    LIMIT 2
+  `).all(
+    actor.organization_id,
+    lead.customer_user_id ?? null,
+    lead.customer_user_id ?? null,
+    lead.email
+  ) as Array<{ id: string }>;
+
+  const customerUserId =
+    recipients.length === 1 ? recipients[0].id : null;
+
+  if (customerUserId) {
     await notify({
-      userId: String(lead.customer_user_id),
+      userId: customerUserId,
       title: "Admin responded to your enquiry",
       body: "RajForce Security Services has responded to your enquiry. View the conversation for more details.",
       category: "enquiry-response",
@@ -936,10 +957,11 @@ leadRoutes.post("/:id/messages", requireAuth, requirePermission("crm", "edit"), 
         leadCode: lead.lead_code,
         enquiryId: leadId,
         referenceNumber: lead.lead_code,
-        customerAccountId: lead.customer_user_id,
+        customerAccountId: customerUserId,
         path: `/app/client/enquiries?lead=${encodeURIComponent(String(leadId))}`,
       },
       channels: ["in_app"],
+      dedupeKey: `enquiry-reply:${messageId}:${customerUserId}`,
     });
   }
 
@@ -949,12 +971,12 @@ leadRoutes.post("/:id/messages", requireAuth, requirePermission("crm", "edit"), 
     entityType: "lead",
     entityId: leadId,
     organizationId: actor.organization_id,
-    newValue: { messageId, customerNotified: Boolean(lead.customer_user_id) },
+    newValue: { messageId, customerNotified: Boolean(customerUserId) },
   });
   return c.json({
     ok: true,
     id: messageId,
     createdAt: now,
-    delivery: lead.customer_user_id ? "customer_account_notification" : "guest_no_account",
+    delivery: customerUserId ? "customer_account_notification" : "guest_no_account",
   }, 201);
 });

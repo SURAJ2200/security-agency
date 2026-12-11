@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bell, CheckCheck, Loader2 } from "lucide-react";
+import { Bell, CheckCheck, Loader2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -51,7 +52,7 @@ type Props = {
 
 /**
  * Authenticated notification bell for the public website and installed PWA.
- * Desktop opens a dropdown; mobile/PWA opens a bottom sheet. Reads and
+ * Desktop, mobile and PWA open a centered notification panel. Reads and
  * mark-all go through the existing `/notifications` API and broadcast to
  * every other tab. Guests never get a bell (render nothing).
  */
@@ -61,6 +62,7 @@ export function NotificationBell({ variant = "header" }: Props) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const { notifications, unreadCount, isLoading, isError, refetch } = useUserNotifications();
 
@@ -106,7 +108,11 @@ export function NotificationBell({ variant = "header" }: Props) {
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (!rootRef.current?.contains(target) &&
+          !panelRef.current?.contains(target)) {
+        setOpen(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
@@ -116,6 +122,17 @@ export function NotificationBell({ variant = "header" }: Props) {
     return () => {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    panelRef.current?.focus();
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
     };
   }, [open]);
 
@@ -161,22 +178,31 @@ export function NotificationBell({ variant = "header" }: Props) {
         )}
       </button>
 
-      {open && (
-        <>
-          {/* Mobile / PWA bottom-sheet backdrop */}
+      {open && createPortal(
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center overflow-hidden"
+          style={{
+            height: "100dvh",
+            paddingTop: "max(12px, env(safe-area-inset-top, 0px))",
+            paddingBottom: "max(12px, env(safe-area-inset-bottom, 0px))",
+            paddingLeft: "max(12px, env(safe-area-inset-left, 0px))",
+            paddingRight: "max(12px, env(safe-area-inset-right, 0px))",
+          }}
+        >
           <button
             type="button"
             aria-label="Close notifications"
             onClick={() => setOpen(false)}
-            className="fixed inset-0 z-40 bg-black/40 sm:hidden"
+            className="absolute inset-0 bg-black/45"
           />
           <div
+            ref={panelRef}
+            tabIndex={-1}
             role="dialog"
             aria-label="Notifications"
-            className="fixed inset-x-3 bottom-3 z-50 flex max-h-[80dvh] flex-col overflow-hidden rounded-[12px] border border-[#DEDEDA] bg-white shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-[calc(100%+8px)] sm:max-h-[70vh] sm:w-[380px]"
-            style={{ marginBottom: "var(--app-safe-bottom)" }}
+            className="relative z-10 flex min-h-0 w-full max-w-[440px] max-h-full flex-col overflow-hidden rounded-[14px] border border-[#DEDEDA] bg-white shadow-2xl outline-none"
           >
-            <div className="flex items-center justify-between border-b border-[#DEDEDA] px-4 py-3">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#DEDEDA] px-4 py-3">
               <p className="text-[14px] font-semibold text-[#222222]">
                 Notifications{" "}
                 <span className="font-normal text-[#666666]">({unreadCount} unread)</span>
@@ -193,9 +219,17 @@ export function NotificationBell({ variant = "header" }: Props) {
                   Mark all read
                 </button>
               )}
+              <button
+                type="button"
+                aria-label="Close notifications"
+                onClick={() => setOpen(false)}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#555555] hover:bg-[#F5F4F0]"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {isLoading ? (
                 <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-[#666666]" role="status">
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading notifications…
@@ -245,13 +279,14 @@ export function NotificationBell({ variant = "header" }: Props) {
                 setOpen(false);
                 navigate(listPath);
               }}
-              className="min-h-[44px] border-t border-[#DEDEDA] px-4 py-2.5 text-center text-[13px] font-semibold hover:bg-[#F5F4F0]"
+              className="min-h-[44px] shrink-0 border-t border-[#DEDEDA] px-4 py-2.5 text-center text-[13px] font-semibold hover:bg-[#F5F4F0]"
               style={{ color: BURGUNDY }}
             >
               View all notifications
             </button>
           </div>
-        </>
+        </div>,
+        document.body
       )}
     </div>
   );
