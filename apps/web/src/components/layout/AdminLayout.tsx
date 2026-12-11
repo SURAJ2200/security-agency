@@ -146,8 +146,11 @@ export function AdminLayout() {
 
   const { data: notifData } = useQuery({
     queryKey: ["user-notifications"],
-    queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>("/notifications"),
+    queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>('/notifications'),
     enabled: Boolean(user),
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
   const { data: newEnquiryData } = useQuery({
     queryKey: ["admin-new-enquiries-count"],

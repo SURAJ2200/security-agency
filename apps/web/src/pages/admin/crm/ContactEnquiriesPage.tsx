@@ -45,12 +45,11 @@ type Executive = {
   role: string;
 };
 
-type FollowUp = {
+type LeadNote = {
   id: string;
-  notes?: string;
-  outcome?: string;
+  note: string;
   created_at: string;
-  actor_name?: string;
+  author_name?: string;
 };
 
 const ENQUIRY_SOURCES = new Set(["contact", "quotation", "whatsapp", "careers"]);
@@ -104,15 +103,15 @@ export function ContactEnquiriesPage() {
 
   const { data: followupsData } = useQuery({
     queryKey: ["enquiry-followups", selectedEnquiry?.id],
-    queryFn: () => api<{ followups: FollowUp[] }>(`/leads/${selectedEnquiry!.id}/followups`),
+    queryFn: () => api<{ notes: LeadNote[] }>(`/leads/${selectedEnquiry!.id}/notes`),
     enabled: Boolean(selectedEnquiry?.id),
   });
 
   const assignMutation = useMutation({
     mutationFn: ({ id, assignedTo }: { id: string; assignedTo: string }) =>
-      api(`/leads/${id}/assign`, { method: "PATCH", json: { assignedTo } }),
+      api(`/leads/${id}/assign`, { method: "POST", json: { assignedTo } }),
     onSuccess: (_res, vars) => {
-      toast.success("Enquiry assigned");
+      toast.success("Enquiry assigned", "The assigned staff member will receive a notification.");
       void qc.invalidateQueries({ queryKey: ["admin-contact-enquiries"] });
       void qc.invalidateQueries({ queryKey: ["admin-new-enquiries-count"] });
       if (selectedEnquiry?.id === vars.id) {
@@ -129,35 +128,35 @@ export function ContactEnquiriesPage() {
         );
       }
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to assign enquiry"),
+    onError: (err: any) => toast.error("Assignment failed", err?.message || "Please try again."),
   });
 
   const statusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
-      api(`/leads/${id}/status`, { method: "PATCH", json: { status } }),
+    mutationFn: ({ id, status, lostReason }: { id: string; status: string; lostReason?: string }) =>
+      api(`/leads/${id}/status`, { method: "POST", json: { status, lostReason } }),
     onSuccess: (_res, vars) => {
-      toast.success("Enquiry status updated");
+      toast.success("Enquiry status updated", `Status changed to ${vars.status.replaceAll("_", " ")}.`);
       void qc.invalidateQueries({ queryKey: ["admin-contact-enquiries"] });
       void qc.invalidateQueries({ queryKey: ["admin-new-enquiries-count"] });
       if (selectedEnquiry?.id === vars.id) {
         setSelectedEnquiry((prev) => (prev ? { ...prev, status: vars.status } : null));
       }
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to update status"),
+    onError: (err: any) => toast.error("Status update failed", err?.message || "Please try again."),
   });
 
   const addNoteMutation = useMutation({
     mutationFn: ({ leadId, notes }: { leadId: string; notes: string }) =>
-      api(`/leads/${leadId}/followups`, {
+      api(`/leads/${leadId}/notes`, {
         method: "POST",
-        json: { followupType: "note", outcome: "reviewed", notes },
+        json: { note: notes },
       }),
     onSuccess: () => {
-      toast.success("Follow-up note added");
+      toast.success("Follow-up note saved", "The note is now visible in the enquiry history.");
       setNoteText("");
       void qc.invalidateQueries({ queryKey: ["enquiry-followups", selectedEnquiry?.id] });
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to save note"),
+    onError: (err: any) => toast.error("Note could not be saved", err?.message || "Your entered note has been preserved."),
   });
 
   const allWebsiteEnquiries = useMemo(
@@ -447,9 +446,19 @@ export function ContactEnquiriesPage() {
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-navy">Enquiry Status</label>
                       <select
-                        className="h-10 w-full rounded border border-slate-200 bg-white px-2.5 text-sm"
+                        className="h-10 w-full rounded border border-slate-200 bg-white px-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                         value={selectedEnquiry.status}
-                        onChange={(e) => statusMutation.mutate({ id: selectedEnquiry.id, status: e.target.value })}
+                        disabled={statusMutation.isPending}
+                        onChange={(e) => {
+                          const nextStatus = e.target.value;
+                          if (nextStatus === "lost") {
+                            const reason = window.prompt("Reason for closing this enquiry as lost:");
+                            if (!reason?.trim()) return;
+                            statusMutation.mutate({ id: selectedEnquiry.id, status: nextStatus, lostReason: reason.trim() });
+                          } else {
+                            statusMutation.mutate({ id: selectedEnquiry.id, status: nextStatus });
+                          }
+                        }}
                       >
                         <option value="new">New</option>
                         <option value="assigned">Assigned</option>
@@ -467,6 +476,7 @@ export function ContactEnquiriesPage() {
                       <select
                         className="h-10 w-full rounded border border-slate-200 bg-white px-2.5 text-sm"
                         value={selectedEnquiry.assigned_to || ""}
+                        disabled={assignMutation.isPending}
                         onChange={(e) => {
                           if (e.target.value) assignMutation.mutate({ id: selectedEnquiry.id, assignedTo: e.target.value });
                         }}
@@ -486,8 +496,9 @@ export function ContactEnquiriesPage() {
                       type="button"
                       size="sm"
                       onClick={() => statusMutation.mutate({ id: selectedEnquiry.id, status: "contacted" })}
+                      disabled={statusMutation.isPending}
                     >
-                      Mark as Reviewed / Contacted
+                      {statusMutation.isPending ? "Updating..." : "Mark as Reviewed / Contacted"}
                     </Button>
                   )}
 
@@ -507,17 +518,18 @@ export function ContactEnquiriesPage() {
                         placeholder="Add follow-up note..."
                         value={noteText}
                         onChange={(e) => setNoteText(e.target.value)}
+                        disabled={addNoteMutation.isPending}
                       />
-                      <Button type="submit" size="sm" disabled={addNoteMutation.isPending}>
-                        Save
+                      <Button type="submit" size="sm" disabled={addNoteMutation.isPending || !noteText.trim()}>
+                        {addNoteMutation.isPending ? "Saving..." : "Save"}
                       </Button>
                     </form>
                     <div className="mt-3 space-y-2">
-                      {(followupsData?.followups || []).map((f) => (
+                      {(followupsData?.notes || []).map((f) => (
                         <div key={f.id} className="rounded border border-slate-200 bg-slate-50 p-2.5 text-xs">
-                          <p className="text-navy">{f.notes}</p>
+                          <p className="text-navy">{f.note}</p>
                           <p className="mt-1 text-[11px] text-slategray">
-                            {f.actor_name || "Staff"} · {new Date(f.created_at).toLocaleString("en-IN")}
+                            {f.author_name || "Staff"} · {new Date(f.created_at).toLocaleString("en-IN")}
                           </p>
                         </div>
                       ))}

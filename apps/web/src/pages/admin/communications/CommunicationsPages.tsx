@@ -16,11 +16,12 @@ export function NotificationsPage() {
   const qc = useQueryClient();
   const { data, isLoading, error } = useQuery({ queryKey: ["user-notifications"], queryFn: () => api<{ notifications: any[] }>("/notifications") });
   const markAllMutation = useMutation({
-    mutationFn: () => api("/notifications/mark-all-read", { method: "POST" }),
+    mutationFn: () => api("/notifications/read-all", { method: "POST" }),
     onSuccess: () => {
-      toast.success("All notifications marked read");
+      toast.success("All notifications marked read", "Your notification history is up to date.");
       void qc.invalidateQueries({ queryKey: ["user-notifications"] });
     },
+    onError: (err: Error) => toast.error("Could not mark notifications read", err.message),
   });
 
   const columns: ColumnDef<any>[] = [

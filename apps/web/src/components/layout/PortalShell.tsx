@@ -26,8 +26,11 @@ export function PortalShell({
   const [dark, setDark] = useState(false);
   const { data: notificationData } = useQuery({
     queryKey: ["user-notifications"],
-    queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>("/notifications"),
+    queryFn: () => api<{ notifications: Array<{ read_at: string | null }> }>('/notifications'),
     enabled: Boolean(user),
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
 
   const unread = notificationData?.notifications.filter((n) => !n.read_at).length ?? 0;
@@ -91,7 +94,7 @@ export function PortalShell({
                   {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
                 </Button>
               )}
-              <Button variant="outline" size="sm" className="gap-2">
+              <Button variant="outline" size="sm" className="gap-2" onClick={() => navigate("/app/notifications")}>
                 <Bell className="h-4 w-4" /> {unread}
               </Button>
               <Button

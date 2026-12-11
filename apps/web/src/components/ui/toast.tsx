@@ -71,18 +71,22 @@ export function useToast() {
     const newId = id || `toast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const label = typeLabels[type];
 
-    setToasts((prev) => [
-      ...prev,
-      {
-        id: newId,
-        title: title || label,
-        description: description || "",
-        type,
-        elapsed: 0,
-        totalDuration: duration,
-        open: true,
-      },
-    ]);
+    setToasts((prev) => {
+      const duplicate = prev.find((item) => item.title === (title || label) && item.description === (description || "") && item.type === type);
+      if (duplicate) return prev;
+      return [
+        ...prev,
+        {
+          id: newId,
+          title: title || label,
+          description: description || "",
+          type,
+          elapsed: 0,
+          totalDuration: duration,
+          open: true,
+        },
+      ].slice(-5);
+    });
 
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== newId));
@@ -124,7 +128,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <>
       <div
-        className="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"
+        className="fixed right-3 top-[4.75rem] z-[80] flex max-h-[calc(100vh-6rem)] flex-col gap-2 pointer-events-none sm:right-4 sm:top-4"
       >
         {toasts.map((t) => (
           <Toast
@@ -195,7 +199,7 @@ function Toast({
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-auto w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-md border border-slate-200/80 bg-white shadow-[0_4px_12px_rgba(0,0,0,0.12)] dark:border-slate-700/80 dark:bg-slate-900"
+      className="pointer-events-auto w-[calc(100vw-1.5rem)] max-w-80 overflow-hidden rounded-md border border-slate-200/80 bg-white shadow-[0_4px_12px_rgba(0,0,0,0.12)] sm:w-80 dark:border-slate-700/80 dark:bg-slate-900"
     >
       <div className={`flex gap-2.5 px-3.5 py-3 ${description ? "items-start" : "items-center"}`}>
         <div className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white ${iconBg}`}>
