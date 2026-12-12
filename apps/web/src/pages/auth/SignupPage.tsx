@@ -10,6 +10,7 @@ import {
   Phone,
   User,
 } from "lucide-react";
+import { signupEmailSchema, signupPhoneSchema } from "@sentricore/shared";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -82,12 +83,12 @@ export function SignupPage() {
       setError("Full name must be at least 2 characters.");
       return;
     }
-    if (!email.trim().includes("@")) {
+    if (!signupEmailSchema.safeParse(email).success) {
       setError("Please enter a valid email address.");
       return;
     }
-    if (phone.trim().length < 8) {
-      setError("Please enter a valid phone number (at least 8 digits).");
+    if (!signupPhoneSchema.safeParse(phone).success) {
+      setError("Please enter a 10-digit mobile number.");
       return;
     }
     if (password.length < 8) {
@@ -222,6 +223,7 @@ export function SignupPage() {
                   <Input
                     id="signup-email"
                     type="email"
+                    maxLength={180}
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -234,17 +236,18 @@ export function SignupPage() {
 
               <div className="space-y-1.5">
                 <label htmlFor="signup-phone" className="block text-xs font-semibold uppercase tracking-wide text-navy">
-                  Phone Number
+                  Mobile Number (10 digits)
                 </label>
                 <div className="relative">
                   <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slategray" />
                   <Input
                     id="signup-phone"
                     type="tel"
-                    autoComplete="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 98765 43210"
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                    placeholder="9876543210"
                     className="pl-9"
                     required
                   />

@@ -9,11 +9,14 @@ export const loginSchema = z.object({
 
 export const signupAccountTypes = ["employee", "supervisor", "client"] as const;
 
+export const signupEmailSchema = z.string().trim().email("Enter a valid email address").max(180);
+export const signupPhoneSchema = z.string().regex(/^[0-9]{10}$/, "Enter exactly 10 digits.");
+
 export const signupSchema = z
   .object({
     fullName: z.string().trim().min(2, "Full name is required").max(160),
-    email: z.string().trim().email("Enter a valid email address").max(180),
-    phone: z.string().trim().min(8, "Valid phone number is required").max(20),
+    email: signupEmailSchema,
+    phone: signupPhoneSchema,
     password: z.string().min(8, "Password must be at least 8 characters").max(128),
     confirmPassword: z.string().min(8, "Confirm your password").max(128),
     accountType: z.enum(signupAccountTypes),
