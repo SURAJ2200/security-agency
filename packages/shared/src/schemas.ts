@@ -14,11 +14,15 @@ export const signupPhoneSchema = z.string().regex(/^[0-9]{10}$/, "Enter exactly 
 
 export const signupSchema = z
   .object({
-    fullName: z.string().trim().min(2, "Full name is required").max(160),
+    fullName: z.string().trim().min(2, "Enter at least 2 characters for your name.")
+      .max(160, "Use at most 160 characters for your name.")
+      .regex(/^\p{L}[\p{L}\p{M} .’'‌‍-]*$/u, "Enter your name without numbers or special symbols."),
     email: signupEmailSchema,
     phone: signupPhoneSchema,
-    password: z.string().min(8, "Password must be at least 8 characters").max(128),
-    confirmPassword: z.string().min(8, "Confirm your password").max(128),
+    password: z.string().min(8, "Use at least 8 characters for your password.")
+      .max(128, "Use at most 128 characters for your password.")
+      .regex(/\S/, "Your password cannot contain only spaces."),
+    confirmPassword: z.string().min(1, "Re-enter your password.").max(128, "Passwords do not match."),
     accountType: z.enum(signupAccountTypes),
   })
   .refine((data) => data.password === data.confirmPassword, {
