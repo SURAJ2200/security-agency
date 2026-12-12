@@ -90,7 +90,7 @@ export function SignupPage() {
   const [submitting, setSubmitting] = useState(false);
   const [verificationNotice, setVerificationNotice] = useState("");
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     setVerificationNotice("");
