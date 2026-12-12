@@ -68,6 +68,58 @@ export const SERVICE_SLUGS = [
 
 export type ServiceSlug = (typeof SERVICE_SLUGS)[number];
 
+export const INDUSTRY_SLUGS = [
+  "corporate-offices",
+  "residential-societies",
+  "healthcare",
+  "retail-malls",
+  "warehousing",
+  "industrial-estates",
+  "education-campuses",
+] as const;
+
+export type IndustrySlug = (typeof INDUSTRY_SLUGS)[number];
+
+export const INSIGHT_SLUGS = [
+  "how-to-choose-a-professional-security-services-company",
+  "understanding-security-requirements-for-residential-societies",
+  "what-businesses-should-consider-when-requesting-security-personnel",
+  "importance-of-professional-training-and-communication",
+  "understanding-the-role-of-security-supervisors",
+  "security-personnel-requirements-for-commercial-workplaces",
+  "information-to-prepare-before-requesting-a-security-quotation",
+  "understanding-cctv-monitoring-and-responsible-information-handling",
+] as const;
+
+export type InsightSlug = (typeof INSIGHT_SLUGS)[number];
+
+export const PUBLIC_STATIC_ROUTES = [
+  { path: "/", changefreq: "weekly", priority: "1.0" },
+  { path: "/services", changefreq: "weekly", priority: "0.9" },
+  { path: "/industries", changefreq: "weekly", priority: "0.9" },
+  { path: "/about", changefreq: "monthly", priority: "0.8" },
+  { path: "/careers", changefreq: "weekly", priority: "0.8" },
+  { path: "/blog", changefreq: "weekly", priority: "0.8" },
+  { path: "/contact", changefreq: "monthly", priority: "0.8" },
+  { path: "/why-choose-us", changefreq: "monthly", priority: "0.7" },
+  { path: "/technology", changefreq: "monthly", priority: "0.7" },
+  { path: "/training-recruitment", changefreq: "monthly", priority: "0.7" },
+  { path: "/compliance", changefreq: "monthly", priority: "0.7" },
+  { path: "/faq", changefreq: "monthly", priority: "0.7" },
+  { path: "/privacy", changefreq: "yearly", priority: "0.3" },
+  { path: "/terms", changefreq: "yearly", priority: "0.3" },
+] as const;
+
+export const NOINDEX_ROUTE_PREFIXES = [
+  "/app",
+  "/login",
+  "/signup",
+  "/setup-admin",
+  "/accept-invitation",
+  "/reset-password",
+  "/request-deployment",
+] as const;
+
 export const CLIENT_SERVICE_REQUEST_STAGES = [
   { key: "request_submitted", label: "Request Submitted" },
   { key: "under_review", label: "Under Review" },

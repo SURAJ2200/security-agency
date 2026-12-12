@@ -3,7 +3,35 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  BRAND,
+  INDUSTRY_SEO_CATALOG,
+  INDUSTRY_SLUGS,
+  INSIGHT_SEO_CATALOG,
+  INSIGHT_SLUGS,
+  PUBLIC_STATIC_PAGE_META,
+  PUBLIC_STATIC_ROUTES,
+  SERVICE_SEO_CATALOG,
+  SERVICE_SLUGS,
+  type IndustrySlug,
+  type InsightSlug,
+  type ServiceSlug,
+} from "@sentricore/shared";
 import { db, id, nowIso } from "../db/index.js";
+import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  buildUnifiedBusinessEntitySchema,
+  formatSitemapDate,
+  isNoIndexRoute,
+  isNonCanonicalHost,
+  isPreviewDeployment,
+  normalizePagePathname,
+  renderSeoHtmlDocument,
+  resolveSiteUrl,
+  type PublicSeoBranding,
+  type SitemapEntry,
+} from "../lib/seo.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const LOCAL_MEDIA_DIR = resolve(__dirname, "../../uploads/public-media");
@@ -42,7 +70,10 @@ publicRoutes.use("*", async (c, next) => {
 
   if (
     c.req.method === "GET" &&
-    !c.req.path.includes("/media/")
+    !c.req.path.includes("/media/") &&
+    !c.req.path.endsWith("/sitemap.xml") &&
+    !c.req.path.endsWith("/robots.txt") &&
+    !c.req.path.endsWith("/page-html")
   ) {
     c.header("Cache-Control", "no-store, max-age=0");
     c.header("CDN-Cache-Control", "no-store");
@@ -351,13 +382,134 @@ publicRoutes.post("/jobs/:id/apply", async (c) => {
   return c.json({ id: appId }, 201);
 });
 
-publicRoutes.get("/settings/branding", async (c) => {
-  const org = (await db
-    .prepare(
-      `SELECT id, name, legal_name, display_name, tagline, email, phone, website, logo_url
-       FROM organizations LIMIT 1`,
-    )
-    .get()) as
+publicRoutes.get("/sitemap.xml", async (c) => {
+  const siteUrl = resolveSiteUrl({
+    host: c.req.header("x-forwarded-host") || c.req.header("host"),
+    proto: c.req.header("x-forwarded-proto"),
+  });
+  const isPreview = isPreviewDeployment();
+
+  const entriesMap = new Map<string, SitemapEntry>();
+  const upsertEntry = (path: string, entry: Omit<SitemapEntry, "loc">) => {
+    const cleanPath = path === "/" ? "/" : `/${path.replace(/^\/+|\/+$/g, "")}`;
+    const loc = `${siteUrl}${cleanPath}`;
+    const existing = entriesMap.get(loc);
+    if (!existing) {
+      entriesMap.set(loc, { loc, ...entry });
+    } else if (entry.lastmod && !existing.lastmod) {
+      entriesMap.set(loc, { ...existing, lastmod: entry.lastmod });
+    }
+  };
+
+  for (const route of PUBLIC_STATIC_ROUTES) {
+    upsertEntry(route.path, {
+      changefreq: route.changefreq,
+      priority: route.priority,
+    });
+  }
+
+  for (const slug of SERVICE_SLUGS) {
+    upsertEntry(`/services/${slug}`, { changefreq: "weekly", priority: "0.85" });
+  }
+  for (const slug of INDUSTRY_SLUGS) {
+    upsertEntry(`/industries/${slug}`, { changefreq: "monthly", priority: "0.8" });
+  }
+  for (const slug of INSIGHT_SLUGS) {
+    upsertEntry(`/blog/${slug}`, { changefreq: "monthly", priority: "0.7" });
+  }
+
+  try {
+    const cmsRows = (await db
+      .prepare(
+        `SELECT section_type, slug, published_at, updated_at
+         FROM cms_items
+         WHERE status = 'published'
+           AND section_type IN ('service', 'industry', 'blog', 'company_page')`,
+      )
+      .all()) as Array<{
+      section_type: string;
+      slug: string;
+      published_at: string | null;
+      updated_at: string | null;
+    }>;
+
+    for (const row of cmsRows) {
+      const slug = String(row.slug || "").trim();
+      if (!slug) continue;
+      const lastmod = formatSitemapDate(row.updated_at || row.published_at);
+
+      if (row.section_type === "service") {
+        upsertEntry(`/services/${slug}`, {
+          lastmod,
+          changefreq: "weekly",
+          priority: "0.85",
+        });
+      } else if (row.section_type === "industry") {
+        upsertEntry(`/industries/${slug}`, {
+          lastmod,
+          changefreq: "monthly",
+          priority: "0.8",
+        });
+      } else if (row.section_type === "blog") {
+        upsertEntry(`/blog/${slug}`, {
+          lastmod,
+          changefreq: "monthly",
+          priority: "0.75",
+        });
+      } else if (row.section_type === "company_page") {
+        const companyRouteMap: Record<string, string> = {
+          about: "/about",
+          "why-choose-us": "/why-choose-us",
+          technology: "/technology",
+          "training-recruitment": "/training-recruitment",
+          compliance: "/compliance",
+          privacy: "/privacy",
+          terms: "/terms",
+        };
+        const target = companyRouteMap[slug];
+        if (target) {
+          upsertEntry(target, { lastmod });
+        }
+      }
+    }
+  } catch {
+    // Serve static public sitemap entries cleanly even if DB is temporarily unavailable.
+  }
+
+  const xml = buildSitemapXml(Array.from(entriesMap.values()));
+  const headers: Record<string, string> = {
+    "Content-Type": "application/xml; charset=utf-8",
+    "Cache-Control": isPreview
+      ? "no-store, max-age=0"
+      : "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400",
+  };
+  if (isPreview) {
+    headers["X-Robots-Tag"] = "noindex, nofollow";
+  }
+  return new Response(xml, { status: 200, headers });
+});
+
+publicRoutes.get("/robots.txt", (c) => {
+  const siteUrl = resolveSiteUrl({
+    host: c.req.header("x-forwarded-host") || c.req.header("host"),
+    proto: c.req.header("x-forwarded-proto"),
+  });
+  const isPreview = isPreviewDeployment();
+  const body = buildRobotsTxt({ siteUrl, isPreview });
+  const headers: Record<string, string> = {
+    "Content-Type": "text/plain; charset=utf-8",
+    "Cache-Control": isPreview
+      ? "no-store, max-age=0"
+      : "public, max-age=3600, s-maxage=3600",
+  };
+  if (isPreview) {
+    headers["X-Robots-Tag"] = "noindex, nofollow";
+  }
+  return new Response(body, { status: 200, headers });
+});
+
+async function loadPublicBrandingData(): Promise<PublicSeoBranding> {
+  let org:
     | {
         id: string;
         name: string;
@@ -368,38 +520,521 @@ publicRoutes.get("/settings/branding", async (c) => {
         phone: string | null;
         website: string | null;
         logo_url: string | null;
+        registered_office: string | null;
+        city: string | null;
+        state: string | null;
+        pin_code: string | null;
       }
     | undefined;
-  const row = (await db.prepare(`SELECT value FROM system_settings WHERE key = 'branding'`).get()) as
-    | { value: string }
-    | undefined;
-  const fallback = row ? parseJsonSafe(row.value) : {};
+  let fallback: Record<string, unknown> = {};
+  let siteSettings: Record<string, unknown> = {};
+  let branchAreas: string[] = [];
 
-  const siteSettingRow = (await db
-    .prepare(
-      `SELECT body_json FROM cms_items WHERE section_type = 'website_setting' AND slug = 'site-settings' AND status = 'published'`,
-    )
-    .get()) as { body_json: string } | undefined;
-  const siteSettings = siteSettingRow ? parseJsonSafe(siteSettingRow.body_json) : {};
+  try {
+    org = (await db
+      .prepare(
+        `SELECT id, name, legal_name, display_name, tagline, email, phone, website, logo_url,
+                registered_office, city, state, pin_code
+         FROM organizations LIMIT 1`,
+      )
+      .get()) as typeof org;
 
-  return c.json({
-    branding: {
-      ...fallback,
-      name: (siteSettings.companyName as string) || org?.display_name || org?.name || (fallback.name as string) || "RajForce Security Services",
-      legalName: (siteSettings.legalName as string) || org?.legal_name || org?.name || (fallback.legalName as string) || "RajForce Security Services",
-      tagline: (siteSettings.tagline as string) || org?.tagline || (fallback.tagline as string) || "Protection. Discipline. Trust.",
-      email: (siteSettings.contactEmail as string) || org?.email || (fallback.email as string) || null,
-      phone: (siteSettings.contactPhone as string) || org?.phone || (fallback.phone as string) || null,
-      whatsapp: (siteSettings.whatsappNumber as string) || null,
-      address: (siteSettings.officeAddress as string) || null,
-      workingHours: (siteSettings.workingHours as string) || null,
-      mapUrl: sanitizePublicUrl(siteSettings.mapUrl),
-      website: sanitizePublicUrl(siteSettings.websiteUrl) || org?.website || (fallback.website as string) || null,
-      logoUrl: sanitizePublicUrl(siteSettings.logoUrl) || org?.logo_url || (fallback.logoUrl as string) || null,
-      headerCtaLabel: (siteSettings.headerCtaLabel as string) || "Request a Quote",
-      headerCtaTo: (siteSettings.headerCtaTo as string) || "/request-deployment",
-      footerDescription: (siteSettings.footerDescription as string) || null,
-      copyrightText: (siteSettings.copyrightText as string) || null,
-    },
+    const row = (await db.prepare(`SELECT value FROM system_settings WHERE key = 'branding'`).get()) as
+      | { value: string }
+      | undefined;
+    fallback = row ? parseJsonSafe(row.value) : {};
+
+    const siteSettingRow = (await db
+      .prepare(
+        `SELECT body_json FROM cms_items WHERE section_type = 'website_setting' AND slug = 'site-settings' AND status = 'published'`,
+      )
+      .get()) as { body_json: string } | undefined;
+    siteSettings = siteSettingRow ? parseJsonSafe(siteSettingRow.body_json) : {};
+
+    if (org?.id) {
+      const branchRows = (await db
+        .prepare(
+          `SELECT city, state, operating_region
+           FROM branches
+           WHERE organization_id = ? AND status = 'active' AND LOWER(name) NOT LIKE 'demo %'`,
+        )
+        .all(org.id)) as Array<{ city: string | null; state: string | null; operating_region: string | null }>;
+      branchAreas = Array.from(
+        new Set(
+          branchRows
+            .flatMap((b) => [
+              b.city && b.state ? `${b.city}, ${b.state}` : b.city || b.state,
+              b.operating_region,
+            ])
+            .filter((v): v is string => Boolean(v && v.trim())),
+        ),
+      );
+    }
+  } catch {
+    // Gracefully fall back to defaults if DB is unavailable
+  }
+
+  const configuredServiceAreas = Array.isArray(siteSettings.serviceAreas)
+    ? siteSettings.serviceAreas.map((s) => String(s).trim()).filter(Boolean)
+    : typeof siteSettings.serviceAreas === "string" && siteSettings.serviceAreas.trim()
+      ? siteSettings.serviceAreas
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : branchAreas;
+
+  const rawSocials = Array.isArray(siteSettings.socialProfiles)
+    ? siteSettings.socialProfiles
+    : [
+        siteSettings.linkedinUrl,
+        siteSettings.facebookUrl,
+        siteSettings.instagramUrl,
+        siteSettings.twitterUrl,
+        siteSettings.youtubeUrl,
+      ];
+  const socialProfiles = rawSocials
+    .map((u) => sanitizePublicUrl(u))
+    .filter((u): u is string => Boolean(u && /^https?:\/\//i.test(u)));
+
+  const city = (siteSettings.city as string) || org?.city || null;
+  const state = (siteSettings.state as string) || org?.state || null;
+  const postalCode = (siteSettings.postalCode as string) || org?.pin_code || null;
+  const country = (siteSettings.country as string) || "IN";
+  const address =
+    (siteSettings.officeAddress as string) ||
+    org?.registered_office ||
+    ([city, state, postalCode].filter(Boolean).join(", ") || null);
+
+  return {
+    name:
+      (siteSettings.companyName as string) ||
+      org?.display_name ||
+      org?.name ||
+      (fallback.name as string) ||
+      BRAND.name,
+    legalName:
+      (siteSettings.legalName as string) ||
+      org?.legal_name ||
+      org?.name ||
+      (fallback.legalName as string) ||
+      BRAND.name,
+    tagline:
+      (siteSettings.tagline as string) ||
+      org?.tagline ||
+      (fallback.tagline as string) ||
+      BRAND.tagline,
+    email: (siteSettings.contactEmail as string) || org?.email || (fallback.email as string) || null,
+    phone: (siteSettings.contactPhone as string) || org?.phone || (fallback.phone as string) || null,
+    whatsapp: (siteSettings.whatsappNumber as string) || null,
+    address,
+    city,
+    state,
+    postalCode,
+    country,
+    workingHours: (siteSettings.workingHours as string) || null,
+    mapUrl: sanitizePublicUrl(siteSettings.mapUrl),
+    website:
+      sanitizePublicUrl(siteSettings.websiteUrl) ||
+      org?.website ||
+      (typeof fallback.website === "string" ? sanitizePublicUrl(fallback.website) : null) ||
+      null,
+    logoUrl:
+      sanitizePublicUrl(siteSettings.logoUrl) ||
+      org?.logo_url ||
+      (typeof fallback.logoUrl === "string" ? sanitizePublicUrl(fallback.logoUrl) : null) ||
+      null,
+    socialProfiles,
+    serviceAreas: configuredServiceAreas,
+    headerCtaLabel: (siteSettings.headerCtaLabel as string) || "Request a Quote",
+    headerCtaTo: (siteSettings.headerCtaTo as string) || "/request-deployment",
+    footerDescription: (siteSettings.footerDescription as string) || null,
+    copyrightText: (siteSettings.copyrightText as string) || null,
+  };
+}
+
+function buildSsrBreadcrumbs(
+  items: Array<{ name: string; path?: string }>,
+  origin: string,
+): Record<string, unknown> {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: items.map((item, idx) => ({
+      "@type": "ListItem",
+      position: idx + 1,
+      name: item.name,
+      ...(item.path
+        ? {
+            item:
+              item.path === "/"
+                ? `${origin}/`
+                : `${origin}${item.path.startsWith("/") ? item.path : `/${item.path}`}`,
+          }
+        : {}),
+    })),
+  };
+}
+
+publicRoutes.get("/page-html", async (c) => {
+  const reqHost = c.req.header("x-forwarded-host") || c.req.header("host");
+  const siteUrl = resolveSiteUrl({
+    host: reqHost,
+    proto: c.req.header("x-forwarded-proto"),
   });
+  const rawPath = c.req.query("path") || "/";
+  const pathname = normalizePagePathname(rawPath);
+  const canonicalUrl = pathname === "/" ? `${siteUrl}/` : `${siteUrl}${pathname}`;
+  const forceNoIndexEnv = isPreviewDeployment() || isNonCanonicalHost(reqHost);
+  const gscVerificationToken = process.env.VITE_GOOGLE_SITE_VERIFICATION?.trim() || null;
+
+  const respondHtml = (
+    status: number,
+    html: string,
+    noindex: boolean,
+  ) => {
+    const headers: Record<string, string> = {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control":
+        noindex || status !== 200
+          ? "no-store, max-age=0"
+          : "public, max-age=0, s-maxage=300, stale-while-revalidate=600",
+    };
+    if (noindex) {
+      headers["X-Robots-Tag"] = "noindex, nofollow";
+    }
+    return new Response(html, { status, headers });
+  };
+
+  if (isNoIndexRoute(pathname)) {
+    const html = renderSeoHtmlDocument({
+      status: 200,
+      title: pathname.startsWith("/app")
+        ? `Workspace | ${BRAND.name}`
+        : pathname.startsWith("/login")
+          ? `Sign In | ${BRAND.name}`
+          : pathname.startsWith("/request-deployment")
+            ? `Request a Security Quote | ${BRAND.name}`
+            : `${BRAND.name}`,
+      description: BRAND.heroSupport,
+      canonicalUrl,
+      noindex: true,
+    });
+    return respondHtml(200, html, true);
+  }
+
+  const branding = await loadPublicBrandingData();
+  const city = branding.city?.trim() || null;
+  const businessSchema = buildUnifiedBusinessEntitySchema(branding, siteUrl);
+
+  const staticMeta = PUBLIC_STATIC_PAGE_META[pathname];
+  if (staticMeta) {
+    let title = staticMeta.title;
+    let description = staticMeta.description;
+    let heading = staticMeta.heading;
+    let imageUrl = staticMeta.imagePath;
+    let imageAlt = staticMeta.imageAlt;
+
+    if (pathname === "/" && city) {
+      title = `RajForce Security Services in ${city} — Trained Security Guards & Facility Protection`;
+      description = `Professional security agency in ${city} providing trained security guards, corporate security services, industrial security, residential security, event security, and CCTV monitoring.`;
+    } else if (pathname === "/services" && city) {
+      title = `Security Guard & Manpower Services in ${city} | ${BRAND.name}`;
+    } else if (pathname === "/contact" && city) {
+      title = `Contact RajForce Security Services in ${city}`;
+    }
+
+    try {
+      if (pathname === "/") {
+        const seoRow = (await db
+          .prepare(
+            `SELECT title, summary FROM cms_items WHERE section_type = 'seo' AND slug = 'default-seo' AND status = 'published'`,
+          )
+          .get()) as { title?: string; summary?: string } | undefined;
+        if (seoRow?.title) title = seoRow.title;
+        if (seoRow?.summary) description = seoRow.summary;
+      } else {
+        const pageSlugMap: Record<string, string> = {
+          "/about": "about",
+          "/why-choose-us": "why-choose-us",
+          "/technology": "technology",
+          "/training-recruitment": "training-recruitment",
+          "/compliance": "compliance",
+          "/privacy": "privacy",
+          "/terms": "terms",
+        };
+        const cmsSlug = pageSlugMap[pathname];
+        if (cmsSlug) {
+          const row = (await db
+            .prepare(
+              `SELECT title, summary, body_json FROM cms_items WHERE section_type = 'company_page' AND slug = ? AND status = 'published'`,
+            )
+            .get(cmsSlug)) as { title?: string; summary?: string; body_json?: string } | undefined;
+          if (row?.title) {
+            heading = row.title;
+            title = `${row.title} | ${BRAND.name}`;
+          }
+          if (row?.summary) description = row.summary;
+        }
+      }
+    } catch {
+      // Keep static meta on transient DB error
+    }
+
+    const structuredData: Array<Record<string, unknown>> = [];
+    if (pathname === "/") {
+      structuredData.push(businessSchema, {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "@id": `${siteUrl}/#website`,
+        name: branding.name,
+        url: `${siteUrl}/`,
+        publisher: { "@id": `${siteUrl}/#organization` },
+      });
+    } else if (pathname === "/about" || pathname === "/contact") {
+      structuredData.push(businessSchema);
+    }
+    if (staticMeta.breadcrumbs) {
+      structuredData.push(buildSsrBreadcrumbs(staticMeta.breadcrumbs, siteUrl));
+    }
+
+    const html = renderSeoHtmlDocument({
+      status: 200,
+      title,
+      description,
+      canonicalUrl,
+      noindex: forceNoIndexEnv,
+      imageUrl,
+      imageAlt,
+      heading,
+      bodyText: description,
+      structuredData,
+      branding,
+      gscVerificationToken,
+    });
+    return respondHtml(200, html, forceNoIndexEnv);
+  }
+
+  if (pathname.startsWith("/services/")) {
+    const slug = pathname.slice("/services/".length);
+    if (slug && !slug.includes("/")) {
+      const staticSvc = (SERVICE_SEO_CATALOG as Record<string, (typeof SERVICE_SEO_CATALOG)[ServiceSlug]>)[slug];
+      let cmsSvc: { title?: string; summary?: string; body_json?: string } | undefined;
+      let blockSvc: Record<string, unknown> | null = null;
+      try {
+        cmsSvc = (await db
+          .prepare(
+            `SELECT title, summary, body_json FROM cms_items WHERE section_type = 'service' AND slug = ? AND status = 'published'`,
+          )
+          .get(slug)) as typeof cmsSvc;
+        if (!cmsSvc) {
+          const blk = (await db
+            .prepare(`SELECT content FROM cms_blocks WHERE key = ? AND published = 1`)
+            .get(`service:${slug}`)) as { content: string } | undefined;
+          if (blk) blockSvc = parseJsonSafe(blk.content);
+        }
+      } catch {
+        // Fallback to static catalog
+      }
+
+      if (staticSvc || cmsSvc || blockSvc) {
+        const bj = cmsSvc ? parseJsonSafe(cmsSvc.body_json) : blockSvc || {};
+        const name = cmsSvc?.title || (bj.title as string) || staticSvc?.title || slug;
+        const description =
+          cmsSvc?.summary ||
+          (bj.overview as string) ||
+          staticSvc?.description ||
+          `${name} by ${BRAND.name}`;
+        const imageUrl = (bj.imageUrl as string) || staticSvc?.imagePath;
+        const imageAlt = (bj.imageAlt as string) || staticSvc?.imageAlt || name;
+        const title = city ? `${name} in ${city} | ${BRAND.name}` : `${name} | ${BRAND.name}`;
+
+        const html = renderSeoHtmlDocument({
+          status: 200,
+          title,
+          description,
+          canonicalUrl,
+          noindex: forceNoIndexEnv,
+          imageUrl,
+          imageAlt,
+          heading: name,
+          bodyText: description,
+          structuredData: [
+            businessSchema,
+            {
+              "@context": "https://schema.org",
+              "@type": "Service",
+              name,
+              serviceType: name,
+              description,
+              url: canonicalUrl,
+              areaServed: branding.serviceAreas.length > 0 ? branding.serviceAreas : city || "India",
+              provider: { "@id": `${siteUrl}/#organization` },
+            },
+            buildSsrBreadcrumbs(
+              [
+                { name: "Home", path: "/" },
+                { name: "Services", path: "/services" },
+                { name },
+              ],
+              siteUrl,
+            ),
+          ],
+          branding,
+          gscVerificationToken,
+        });
+        return respondHtml(200, html, forceNoIndexEnv);
+      }
+    }
+  }
+
+  if (pathname.startsWith("/industries/")) {
+    const slug = pathname.slice("/industries/".length);
+    if (slug && !slug.includes("/")) {
+      const staticInd = (INDUSTRY_SEO_CATALOG as Record<string, (typeof INDUSTRY_SEO_CATALOG)[IndustrySlug]>)[slug];
+      let cmsInd: { title?: string; summary?: string; body_json?: string } | undefined;
+      try {
+        cmsInd = (await db
+          .prepare(
+            `SELECT title, summary, body_json FROM cms_items WHERE section_type = 'industry' AND slug = ? AND status = 'published'`,
+          )
+          .get(slug)) as typeof cmsInd;
+      } catch {
+        // Fallback to static catalog
+      }
+
+      if (staticInd || cmsInd) {
+        const bj = cmsInd ? parseJsonSafe(cmsInd.body_json) : {};
+        const label = cmsInd?.title || staticInd?.label || slug;
+        const heading = (bj.heading as string) || staticInd?.heading || label;
+        const description = cmsInd?.summary || staticInd?.description || heading;
+        const imageUrl = (bj.imageUrl as string) || staticInd?.imagePath;
+        const imageAlt = (bj.imageAlt as string) || staticInd?.imageAlt || label;
+        const title = `${label} Security Services${city ? ` in ${city}` : ""} | ${BRAND.shortName}`;
+
+        const html = renderSeoHtmlDocument({
+          status: 200,
+          title,
+          description,
+          canonicalUrl,
+          noindex: forceNoIndexEnv,
+          imageUrl,
+          imageAlt,
+          heading,
+          bodyText: description,
+          structuredData: [
+            buildSsrBreadcrumbs(
+              [
+                { name: "Home", path: "/" },
+                { name: "Industries", path: "/industries" },
+                { name: label },
+              ],
+              siteUrl,
+            ),
+          ],
+          branding,
+          gscVerificationToken,
+        });
+        return respondHtml(200, html, forceNoIndexEnv);
+      }
+    }
+  }
+
+  if (pathname.startsWith("/blog/")) {
+    const slug = pathname.slice("/blog/".length);
+    if (slug && !slug.includes("/")) {
+      const staticPost = (INSIGHT_SEO_CATALOG as Record<string, (typeof INSIGHT_SEO_CATALOG)[InsightSlug]>)[slug];
+      let cmsPost: { title?: string; summary?: string; body_json?: string; published_at?: string | null } | undefined;
+      let blockPost: Record<string, unknown> | null = null;
+      try {
+        cmsPost = (await db
+          .prepare(
+            `SELECT title, summary, body_json, published_at FROM cms_items WHERE section_type = 'blog' AND slug = ? AND status = 'published'`,
+          )
+          .get(slug)) as typeof cmsPost;
+        if (!cmsPost) {
+          const blk = (await db
+            .prepare(`SELECT content FROM cms_blocks WHERE key = ? AND published = 1`)
+            .get(`post:${slug}`)) as { content: string } | undefined;
+          if (blk) blockPost = parseJsonSafe(blk.content);
+        }
+      } catch {
+        // Fallback to static catalog
+      }
+
+      if (staticPost || cmsPost || blockPost) {
+        const bj = cmsPost ? parseJsonSafe(cmsPost.body_json) : blockPost || {};
+        const postTitle = cmsPost?.title || (bj.title as string) || staticPost?.title || slug;
+        const description =
+          (bj.metaDescription as string) ||
+          cmsPost?.summary ||
+          (bj.excerpt as string) ||
+          staticPost?.description ||
+          postTitle;
+        const seoTitle = (bj.seoTitle as string) || `${postTitle} | RajForce Security Insights`;
+        const imageUrl =
+          (bj.imageUrl as string) ||
+          (bj.coverImage as string) ||
+          (bj.featuredImage as string) ||
+          staticPost?.imagePath;
+        const imageAlt = (bj.imageAlt as string) || staticPost?.imageAlt || postTitle;
+        const publishedTime = cmsPost?.published_at || null;
+        const author = (bj.author as string) || null;
+
+        const html = renderSeoHtmlDocument({
+          status: 200,
+          title: seoTitle,
+          description,
+          canonicalUrl,
+          noindex: forceNoIndexEnv,
+          ogType: "article",
+          imageUrl,
+          imageAlt,
+          publishedTime,
+          heading: postTitle,
+          bodyText: description,
+          structuredData: [
+            businessSchema,
+            {
+              "@context": "https://schema.org",
+              "@type": "BlogPosting",
+              headline: postTitle,
+              description,
+              mainEntityOfPage: { "@type": "WebPage", "@id": canonicalUrl },
+              ...(publishedTime ? { datePublished: publishedTime } : {}),
+              author: author
+                ? { "@type": "Person", name: author }
+                : { "@id": `${siteUrl}/#organization` },
+              publisher: { "@id": `${siteUrl}/#organization` },
+            },
+            buildSsrBreadcrumbs(
+              [
+                { name: "Home", path: "/" },
+                { name: "Security Insights", path: "/blog" },
+                { name: postTitle },
+              ],
+              siteUrl,
+            ),
+          ],
+          branding,
+          gscVerificationToken,
+        });
+        return respondHtml(200, html, forceNoIndexEnv);
+      }
+    }
+  }
+
+  const notFoundHtml = renderSeoHtmlDocument({
+    status: 404,
+    title: `Page Not Found | ${BRAND.name}`,
+    description: "The requested page could not be found on RajForce Security Services.",
+    canonicalUrl,
+    noindex: true,
+    heading: "Page Not Found",
+  });
+  return respondHtml(404, notFoundHtml, true);
+});
+
+publicRoutes.get("/settings/branding", async (c) => {
+  const branding = await loadPublicBrandingData();
+  return c.json({ branding });
 });

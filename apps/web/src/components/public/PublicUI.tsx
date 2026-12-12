@@ -1,7 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useSeoMeta } from "@/components/seo/SeoHead";
 import { api } from "@/lib/api";
+import { publicLiveOptions } from "@/lib/public-live-query";
+import type { PublicBranding } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 export type PublicCmsItem = {
@@ -20,29 +23,22 @@ export function usePublicWebsite() {
   return useQuery({
     queryKey: ["public-website"],
     queryFn: () => api<{ sections: Record<string, PublicCmsItem[]> }>("/public/website"),
-    staleTime: 0,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: "always",
-    refetchOnReconnect: "always",
-    refetchInterval: 5000,
-    refetchIntervalInBackground: false,
+    ...publicLiveOptions,
+    retry: 1,
+  });
+}
+
+export function usePublicBranding() {
+  return useQuery({
+    queryKey: ["public-branding"],
+    ...publicLiveOptions,
+    queryFn: () => api<{ branding: PublicBranding | null }>("/public/settings/branding"),
     retry: 1,
   });
 }
 
 export function useDocumentSeo(title?: string, description?: string) {
-  useEffect(() => {
-    if (title) document.title = title;
-    if (description) {
-      let meta = document.querySelector('meta[name="description"]');
-      if (!meta) {
-        meta = document.createElement("meta");
-        meta.setAttribute("name", "description");
-        document.head.appendChild(meta);
-      }
-      meta.setAttribute("content", description);
-    }
-  }, [title, description]);
+  useSeoMeta({ title, description });
 }
 
 export const PUBLIC_IMAGES = {

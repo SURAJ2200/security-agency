@@ -93,7 +93,17 @@ app.use(
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   }),
 );
-app.use("*", async (_c, next) => {
+app.use("*", async (c, next) => {
+  const path = c.req.path;
+  if (path === "/api/public/robots.txt") {
+    await next();
+    return;
+  }
+  if (path === "/api/public/sitemap.xml" || path === "/api/public/page-html") {
+    await ensureAppInitialized().catch(() => undefined);
+    await next();
+    return;
+  }
   await ensureAppInitialized();
   await next();
 });

@@ -2,12 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 
 export const publicLiveOptions = {
-  staleTime: 0,
-  refetchOnMount: "always" as const,
-  refetchOnWindowFocus: "always" as const,
-  refetchOnReconnect: "always" as const,
-  refetchInterval: 5000,
-  refetchIntervalInBackground: false,
+  staleTime: 60_000,
+  refetchOnMount: true,
+  refetchOnWindowFocus: true,
+  refetchOnReconnect: true,
+  refetchInterval: false as const,
 };
 
 export function usePublicLiveQuery<T>(

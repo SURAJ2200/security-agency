@@ -4,10 +4,9 @@ import {
   resolveScreenTitle,
   type AppNavTab,
 } from "@sentricore/shared";
-import { api } from "@/lib/api";
 import { useAppMode } from "@/lib/app-mode-context";
 import { useAuth } from "@/lib/auth";
-import { useQuery } from "@tanstack/react-query";
+import { usePublicBranding } from "@/components/public/PublicUI";
 import {
   ArrowLeft,
   ArrowRight,
@@ -16,6 +15,7 @@ import {
   CalendarDays,
   Clock,
   Download,
+  Ellipsis,
   FileBarChart2,
   Home,
   LayoutDashboard,
@@ -39,6 +39,8 @@ import { NotificationBell } from "@/components/public/NotificationBell";
 
 function TabIcon({ name, className }: { name: AppNavTab["icon"]; className?: string }) {
   switch (name) {
+    case "more":
+      return <Ellipsis className={className} aria-hidden="true" />;
     case "home":
       return <Home className={className} aria-hidden="true" />;
     case "services":
@@ -346,19 +348,7 @@ export function MobileAppShell({ children, title }: { children: ReactNode; title
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
   const dashboardPath = getRoleHomePath(user?.role);
-  const { data: brandingData } = useQuery({
-    queryKey: ["public-branding"],
-    queryFn: () =>
-      api<{
-        branding: {
-          name?: string;
-          tagline?: string;
-          phone?: string | null;
-          email?: string | null;
-          address?: string | null;
-        } | null;
-      }>("/public/settings/branding"),
-  });
+  const { data: brandingData } = usePublicBranding();
   const branding = brandingData?.branding;
 
   return (
@@ -404,13 +394,14 @@ export function MobileAppShell({ children, title }: { children: ReactNode; title
                 <Link
                   to={dashboardPath}
                   onClick={() => setMoreOpen(false)}
-                  className="flex min-h-[48px] items-center justify-between py-2 text-[14px] font-semibold text-[#8B252B]"
+                  className="flex min-h-[48px] items-center gap-3 py-3 text-[14px] font-semibold text-[#8B252B]"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
-                    My Dashboard
+                  <LayoutDashboard className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    <span className="block">{dashboardPath.startsWith("/app/employee") ? "Employee Dashboard" : "My Dashboard"}</span>
+                    <span className="block text-sm font-normal text-[#555555]">{user.full_name}</span>
                   </span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </Link>
               )}
               {PUBLIC_MORE_LINKS.filter((item) => !(user && item.to === "/login")).map((item) => (

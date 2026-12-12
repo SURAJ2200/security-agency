@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
@@ -7,10 +7,95 @@ import { fileURLToPath } from "node:url";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
+function resolveBuildSiteOrigin(): string {
+  const candidates = [
+    process.env.VITE_SITE_URL,
+    process.env.SITE_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : undefined,
+  ];
+  for (const raw of candidates) {
+    if (!raw?.trim()) continue;
+    try {
+      const parsed = new URL(
+        /^https?:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`,
+      );
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.origin;
+      }
+    } catch {
+      // Ignore invalid origin
+    }
+  }
+  return "";
+}
+
+function escapeAttr(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function seoHtmlPlugin(): Plugin {
+  const isPreview = process.env.VERCEL_ENV === "preview";
+  const gscToken = process.env.VITE_GOOGLE_SITE_VERIFICATION?.trim() || "";
+  const siteOrigin = resolveBuildSiteOrigin();
+
+  return {
+    name: "rajforce-seo-html",
+    transformIndexHtml(html) {
+      let out = html;
+      if (isPreview) {
+        out = out.replace(
+          '<meta name="robots" content="index, follow" />',
+          '<meta name="robots" content="noindex, nofollow" />',
+        );
+      }
+
+      const tags: string[] = [];
+      if (gscToken && !isPreview) {
+        tags.push(
+          `<meta name="google-site-verification" content="${escapeAttr(gscToken)}" />`,
+        );
+      }
+      if (siteOrigin) {
+        const canonical = `${siteOrigin}/`;
+        const ogImage = `${siteOrigin}/images/rajforce/01-hero-security-team.webp`;
+        tags.push(`<link rel="canonical" href="${escapeAttr(canonical)}" />`);
+        tags.push(`<meta property="og:url" content="${escapeAttr(canonical)}" />`);
+        out = out
+          .replace(
+            '<meta property="og:image" content="/images/rajforce/01-hero-security-team.webp" />',
+            `<meta property="og:image" content="${escapeAttr(ogImage)}" />`,
+          )
+          .replace(
+            '<meta name="twitter:image" content="/images/rajforce/01-hero-security-team.webp" />',
+            `<meta name="twitter:image" content="${escapeAttr(ogImage)}" />`,
+          );
+      }
+
+      if (tags.length > 0) {
+        out = out.replace("</head>", `    ${tags.join("\n    ")}\n  </head>`);
+      }
+      return out;
+    },
+  };
+}
+
 export default defineConfig({
+  define: {
+    "import.meta.env.VITE_VERCEL_ENV": JSON.stringify(process.env.VERCEL_ENV || ""),
+    "import.meta.env.VITE_VERCEL_PROD_URL": JSON.stringify(
+      process.env.VERCEL_PROJECT_PRODUCTION_URL || "",
+    ),
+  },
   plugins: [
     react(),
     tailwindcss(),
+    seoHtmlPlugin(),
     VitePWA({
       registerType: "prompt",
       injectRegister: false,
@@ -84,7 +169,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,ico,png,svg,webp,webmanifest}"],
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api\//, /^\/sitemap\.xml$/],
+        navigateFallbackDenylist: [/^\/api\//, /^\/sitemap.*\.xml$/, /^\/robots\.txt$/],
         cleanupOutdatedCaches: true,
         runtimeCaching: [],
       },
@@ -131,6 +216,16 @@ export default defineConfig({
       "/api": {
         target: "http://localhost:8787",
         changeOrigin: true,
+      },
+      "/sitemap.xml": {
+        target: "http://localhost:8787",
+        changeOrigin: true,
+        rewrite: () => "/api/public/sitemap.xml",
+      },
+      "/robots.txt": {
+        target: "http://localhost:8787",
+        changeOrigin: true,
+        rewrite: () => "/api/public/robots.txt",
       },
     },
   },

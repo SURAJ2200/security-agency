@@ -1,4 +1,5 @@
 import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
+import { EmployeeWebsiteBar } from "./EmployeeWebsiteBar";
 import type { DashboardWidgetKey, DataAccessScope, EmployeeModuleKey, RbacAction } from "@sentricore/shared";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -160,8 +161,8 @@ function EmployeeLayoutInner() {
             </aside>
           )}
 
-          {mobileOpen && <button type="button" aria-label="Close menu" className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden" onClick={() => setMobileOpen(false)} />}
-          <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col bg-navy text-white transition-transform lg:hidden", mobileOpen ? "translate-x-0" : "-translate-x-full")}>
+          {mobileOpen && <button type="button" aria-label="Close menu" className={cn("fixed inset-0 z-50 bg-slate-950/50", !isMobileApp && "lg:hidden")} onClick={() => setMobileOpen(false)} />}
+          <aside inert={!mobileOpen} className={cn("fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col bg-navy pt-[var(--app-safe-top)] pb-[var(--app-safe-bottom)] text-white transition-transform", !isMobileApp && "lg:hidden", mobileOpen ? "translate-x-0" : "-translate-x-full")}>
             <div className="flex h-[68px] items-center justify-between border-b border-white/10 px-4"><div className="flex items-center gap-2.5"><img src="/branding/rajforce-symbol.svg" alt="RajForce" className="h-8 w-auto shrink-0" /><div><p className="text-sm font-bold">RajForce</p><p className="text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p></div></div><button type="button" onClick={() => setMobileOpen(false)}><X className="h-5 w-5" /></button></div>
             {renderNav(true)}
             <div className="space-y-1 border-t border-white/10 p-3">
@@ -173,9 +174,9 @@ function EmployeeLayoutInner() {
           <div className={cn("flex min-h-screen min-w-0 flex-1 flex-col pb-16 md:pb-0 lg:pb-0", !isMobileApp && (collapsed ? "lg:ml-[76px]" : "lg:ml-64"), isMobileApp && "pb-20 md:pb-20 lg:pb-20")}>
             <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between gap-2 border-b border-navy/10 bg-white/95 px-3 backdrop-blur sm:px-4 md:px-6 dark:border-white/10 dark:bg-slate-900/95">
               <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                <Button size="icon" variant="outline" className="lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu className="h-5 w-5" /></Button>
+                <Button size="icon" variant="outline" className={cn("shrink-0", !isMobileApp && "lg:hidden")} onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu className="h-5 w-5" /></Button>
                 <div className="hidden md:block"><p className="text-[11px] uppercase tracking-wider text-slate-500">{t.employeePortal}</p><p className="truncate text-sm font-bold">{breadcrumb}</p></div>
-                <div className="md:hidden"><p className="text-sm font-bold">{t.employeePortal}</p><p className="truncate text-xs text-slate-500">{bootstrap?.employee?.designation || roleLabel}</p></div>
+                <div className="min-w-0 md:hidden"><p className="truncate text-sm font-bold">{t.employeePortal}</p><p className="truncate text-xs text-slate-500">{bootstrap?.employee?.designation || roleLabel}</p></div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <Button size="icon" variant="ghost" onClick={() => setDark((v) => !v)} aria-label="Toggle theme">{dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}</Button>
@@ -211,6 +212,7 @@ function EmployeeLayoutInner() {
                 </div>
               </div>
             </header>
+            <EmployeeWebsiteBar name={bootstrap?.employee?.full_name || user?.full_name || t.employeeLabel} lang={lang} isMobileApp={isMobileApp} />
             <main className={cn("flex-1 p-3 pb-20 sm:p-4 sm:pb-20 md:p-6 md:pb-6 xl:p-8", isMobileApp && "pb-24 md:pb-24")}>
               {isMobileApp && (
                 <>

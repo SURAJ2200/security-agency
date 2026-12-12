@@ -17,8 +17,11 @@ export async function handleVercelRequest(req: IncomingMessage, res: ServerRespo
   const rawUrl = req.url || "/";
   if (rawUrl === "/sitemap.xml" || rawUrl.startsWith("/sitemap.xml?")) {
     req.url = "/api/public/sitemap.xml";
+  } else if (rawUrl === "/robots.txt" || rawUrl.startsWith("/robots.txt?")) {
+    req.url = "/api/public/robots.txt";
   } else if (!rawUrl.startsWith("/api")) {
-    req.url = `/api${rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`}`;
+    const targetPath = rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`;
+    req.url = `/api/public/page-html?path=${encodeURIComponent(targetPath)}`;
   }
   const fn = await loadHandler();
   return fn(req, res);

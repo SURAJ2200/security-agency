@@ -1,4 +1,5 @@
 import { rememberDuty } from "@/lib/offline-duty";
+import { EmployeeWebsiteBar } from "./EmployeeWebsiteBar";
 import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -228,8 +229,13 @@ export function SimpleEmployeeLayout() {
         )}
       </div>
 
-      {/* Strictly only the 6 required primary items */}
-      <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-4">
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2.5 py-4">
+        {isDrawer && (
+          <Link to="/app/employee/profile" onClick={() => setDrawerOpen(false)} className="flex items-center gap-2 px-3 py-2 text-sm font-semibold text-white">
+            <User className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span className="[overflow-wrap:anywhere]">{displayName}</span>
+          </Link>
+        )}
         {desktopNavItems.map((item) => {
           const Icon = item.icon;
           const incidentAliasActive =
@@ -254,7 +260,7 @@ export function SimpleEmployeeLayout() {
               }
             >
               <Icon className="h-4 w-4 shrink-0" />
-              {(!collapsed || isDrawer) && <span className="truncate">{item.label}</span>}
+              {(!collapsed || isDrawer) && <span className="min-w-0 break-words">{item.label}</span>}
             </NavLink>
           );
         })}
@@ -315,10 +321,9 @@ export function SimpleEmployeeLayout() {
             </aside>
           )}
 
-          {/* Tablet Responsive Drawer (768px to 1023px) */}
           {drawerOpen && (
-            <div className="fixed inset-0 z-50 flex lg:hidden">
-              <div className="w-64 max-w-[85vw] bg-navy text-white shadow-2xl">{renderSidebarContent(true)}</div>
+            <div className={cn("fixed inset-0 z-50 flex", !isMobileApp && "lg:hidden")}>
+              <div className="w-72 max-w-[90vw] bg-navy pt-[var(--app-safe-top)] pb-[var(--app-safe-bottom)] text-white shadow-2xl">{renderSidebarContent(true)}</div>
               <div className="flex-1 bg-black/50" onClick={() => setDrawerOpen(false)} />
             </div>
           )}
@@ -337,7 +342,7 @@ export function SimpleEmployeeLayout() {
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(true)}
-                  className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+                  className={cn("rounded-lg p-2 text-slate-600 hover:bg-slate-100", !isMobileApp && "lg:hidden")}
                   aria-label="Open navigation menu"
                 >
                   <Menu className="h-5 w-5" />
@@ -418,7 +423,7 @@ export function SimpleEmployeeLayout() {
                     <div className="flex h-6 w-6 items-center justify-center rounded-full bg-royal text-[11px] font-bold text-white">
                       {displayName.slice(0, 2).toUpperCase()}
                     </div>
-                    <span className="hidden xl:inline">{displayName}</span>
+                    <span className="hidden max-w-36 truncate xl:inline">{displayName}</span>
                   </button>
                   {profileMenuOpen && (
                     <div className="absolute right-0 mt-1.5 w-48 rounded-lg border border-navy/10 bg-white py-1 text-sm text-navy shadow-lg">
@@ -449,12 +454,11 @@ export function SimpleEmployeeLayout() {
               data-testid="employee-mobile-header"
               className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-navy/10 bg-white px-3 py-3 sm:px-4 md:hidden"
             >
-              <Link to="/app/employee" className="flex min-w-0 items-center gap-2">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-navy text-white">
-                  <Shield className="h-5 w-5" />
-                </div>
-                <span className="truncate text-base font-bold text-navy">{t.appTitle}</span>
-              </Link>
+              <button type="button" onClick={() => setDrawerOpen(true)} aria-expanded={drawerOpen}
+                className="flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-sm font-semibold text-navy">
+                <Menu className="h-5 w-5 shrink-0" aria-hidden="true" />
+                {lang === "hi" ? "और" : "More"}
+              </button>
 
               <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
                 <div
@@ -507,6 +511,7 @@ export function SimpleEmployeeLayout() {
               </div>
             </header>
 
+            <EmployeeWebsiteBar name={displayName} lang={lang} isMobileApp={isMobileApp} />
             {isMobileApp ? (
               <>
                 <AppOfflineState />
@@ -524,7 +529,8 @@ export function SimpleEmployeeLayout() {
             {/* EmployeePageContent — Full available width on tablet/desktop, safe bottom padding on mobile */}
             <main
               data-testid="employee-page-content"
-              className="w-full flex-1 p-3 pb-24 sm:p-4 sm:pb-24 md:p-6 md:pb-8"
+              className="w-full flex-1 p-3 sm:p-4 md:p-6"
+              style={{ paddingBottom: "calc(5rem + var(--app-safe-bottom))" }}
             >
               <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
             </main>
@@ -547,13 +553,13 @@ export function SimpleEmployeeLayout() {
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  `flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 px-1 py-2 text-[11px] font-semibold ${
+                  `flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-2 text-[11px] font-semibold ${
                     isActive ? "text-royal" : "text-slate"
                   }`
                 }
               >
                 <Icon className="h-5 w-5" />
-                <span className="truncate">{item.label}</span>
+                <span className="max-w-full text-center [overflow-wrap:anywhere]">{item.label}</span>
               </NavLink>
             );
           })}

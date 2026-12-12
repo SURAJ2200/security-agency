@@ -6,14 +6,60 @@
   "outputDirectory": "apps/web/dist",
   "functions": {
     "api/index.ts": {
-      "includeFiles": "apps/api/dist/**,apps/api/src/db/schema.sql",
+      "includeFiles": "apps/api/dist/**,apps/api/src/db/schema.sql,apps/web/dist/index.html",
       "maxDuration": 30
     },
     "api/[...route].ts": {
-      "includeFiles": "apps/api/dist/**,apps/api/src/db/schema.sql",
+      "includeFiles": "apps/api/dist/**,apps/api/src/db/schema.sql,apps/web/dist/index.html",
       "maxDuration": 30
     }
   },
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    },
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/branding/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=300, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/images/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/(sw\\.js|manifest\\.webmanifest)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/(favicon\\.svg|favicon-32x32\\.png|apple-touch-icon\\.png|icon-.*\\.png|icons\\.svg)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=3600, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/(app/.*|login|login/.*|signup|setup-admin|accept-invitation|reset-password|request-deployment|api/.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",
@@ -24,8 +70,12 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api(?:/|$)).*)",
-      "destination": "/index.html"
+      "source": "/robots.txt",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/((?!api(?:/|$)|assets/|images/|branding/|favicon\\.svg$|favicon-32x32\\.png$|apple-touch-icon\\.png$|icon-.*\\.png$|icons\\.svg$|manifest\\.webmanifest$|sw\\.js$|workbox-.*\\.js$).*)",
+      "destination": "/api/index"
     }
   ],
   "regions": [

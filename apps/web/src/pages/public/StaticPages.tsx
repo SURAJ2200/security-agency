@@ -1,6 +1,6 @@
 import { usePublicLiveQuery } from "@/lib/public-live-query";
-import { ArticleMarkdown } from "@/components/public/ArticleMarkdown";
-import { PUBLIC_IMAGES, PublicButton, PublicPageHeader, useDocumentSeo, usePublicWebsite } from "@/components/public/PublicUI";
+import { PUBLIC_IMAGES, PublicButton, PublicPageHeader, usePublicBranding, usePublicWebsite } from "@/components/public/PublicUI";
+import { useSeoMeta } from "@/components/seo/SeoHead";
 import { PUBLIC_INDUSTRY_CATALOG, findIndustryProfile } from "@/data/publicIndustryCatalog";
 import { PUBLIC_INSIGHTS_CATALOG, findInsightArticle } from "@/data/publicInsightsCatalog";
 import { getServiceContentProfile } from "@/data/publicServiceCatalog";
@@ -10,10 +10,22 @@ import {
   resolveBlogImageUrl,
   stripMarkdownForExcerpt,
 } from "@/lib/blog-utils";
+import { getCanonicalSiteOrigin } from "@/lib/seo";
+import {
+  buildArticleSchema,
+  buildBreadcrumbListSchema,
+  buildFaqPageSchema,
+  buildOrganizationSchema,
+  buildServiceSchema,
+} from "@/lib/structured-data";
 import { SERVICE_SLUGS } from "@sentricore/shared";
 import { ArrowLeft, ArrowRight, Calendar, Check, CheckCircle2, ChevronDown, Clock, Search, Share2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+
+const ArticleMarkdown = lazy(() =>
+  import("@/components/public/ArticleMarkdown").then((m) => ({ default: m.ArticleMarkdown })),
+);
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
@@ -34,9 +46,26 @@ const SERVICE_IMAGE_MAP: Record<string, string> = {
 
 export function AboutPage() {
   const { data: websiteData } = usePublicWebsite();
+  const { data: brandingData } = usePublicBranding();
+  const branding = brandingData?.branding;
   const pageItem = (websiteData?.sections?.company_page || []).find((p) => p.slug === "about");
   const leadership = websiteData?.sections?.leadership || [];
-  useDocumentSeo(pageItem?.title || "About RajForce", pageItem?.summary || undefined);
+  const origin = getCanonicalSiteOrigin();
+  const city = branding?.city?.trim();
+
+  useSeoMeta({
+    title: pageItem?.title || `About RajForce Security Services${city ? ` in ${city}` : ""}`,
+    description:
+      pageItem?.summary ||
+      `Learn about RajForce Security Services${city ? ` in ${city}` : ""} — trained security guards, dedicated field supervision, and accountable workforce operations.`,
+    path: "/about",
+    imageUrl: pageItem?.data?.imageUrl || PUBLIC_IMAGES.aboutBriefing.src,
+    imageAlt: pageItem?.data?.imageAlt || PUBLIC_IMAGES.aboutBriefing.alt,
+    structuredData: [
+      buildOrganizationSchema(branding, origin),
+      buildBreadcrumbListSchema([{ name: "Home", path: "/" }, { name: "About Us" }], origin),
+    ],
+  });
 
   return (
     <>
@@ -214,7 +243,23 @@ export function AboutPage() {
 
 export function ServicesIndexPage() {
   const { data: websiteData, isLoading } = usePublicWebsite();
+  const { data: brandingData } = usePublicBranding();
+  const branding = brandingData?.branding;
   const cmsServices = websiteData?.sections?.service || [];
+  const origin = getCanonicalSiteOrigin();
+  const city = branding?.city?.trim();
+
+  useSeoMeta({
+    title: city
+      ? `Security Guard & Manpower Services in ${city} | RajForce`
+      : "Security Guard & Facility Manpower Services | RajForce",
+    description: `Explore professional security services${city ? ` in ${city}` : ""}: corporate office security, residential society guards, industrial & warehouse guarding, event security, and CCTV monitoring.`,
+    path: "/services",
+    imageUrl: PUBLIC_IMAGES.services.corporate,
+    structuredData: [
+      buildBreadcrumbListSchema([{ name: "Home", path: "/" }, { name: "Services" }], origin),
+    ],
+  });
   const items =
     cmsServices.length > 0
       ? cmsServices.map((s) => ({
@@ -224,13 +269,16 @@ export function ServicesIndexPage() {
           imageUrl: s.data?.imageUrl || SERVICE_IMAGE_MAP[s.slug] || PUBLIC_IMAGES.services.corporate,
           imageAlt: s.data?.imageAlt || s.title,
         }))
-      : SERVICE_SLUGS.map((slug) => ({
-          slug,
-          title: slug.replaceAll("-", " "),
-          summary: null,
-          imageUrl: SERVICE_IMAGE_MAP[slug] || PUBLIC_IMAGES.services.corporate,
-          imageAlt: slug.replaceAll("-", " "),
-        }));
+      : SERVICE_SLUGS.map((slug) => {
+          const profile = getServiceContentProfile(slug);
+          return {
+            slug,
+            title: profile.title,
+            summary: profile.overview,
+            imageUrl: SERVICE_IMAGE_MAP[slug] || profile.imageUrl,
+            imageAlt: profile.imageAlt,
+          };
+        });
 
   return (
     <>
@@ -281,10 +329,13 @@ export function ServiceDetailPage() {
   const serviceQuery = usePublicLiveQuery<{ service: any }>(
     `/public/services/${slug}`, Boolean(slug)
   );
+  const { data: brandingData } = usePublicBranding();
+  const branding = brandingData?.branding;
   const cmsService = serviceQuery.data?.service || null;
   const loading = serviceQuery.isLoading;
 
-
+  const isKnownStaticSlug = (SERVICE_SLUGS as readonly string[]).includes(slug);
+  const isNotFound = !loading && !cmsService && !isKnownStaticSlug;
 
   const profile = getServiceContentProfile(slug);
   const title = cmsService?.title || profile.title;
@@ -296,11 +347,68 @@ export function ServiceDetailPage() {
   const process: string[] = cmsService?.process?.length ? cmsService.process : profile.process;
   const faqs: Array<{ q: string; a: string }> = cmsService?.faqs?.length ? cmsService.faqs : profile.faqs;
   const related = profile.relatedSlugs.map((s) => getServiceContentProfile(s));
+  const origin = getCanonicalSiteOrigin();
+  const city = branding?.city?.trim();
 
-  useDocumentSeo(title, overview);
+  useSeoMeta({
+    title: isNotFound
+      ? "Service Not Found | RajForce Security Services"
+      : city
+        ? `${title} in ${city} | RajForce Security Services`
+        : `${title} | RajForce Security Services`,
+    description: overview,
+    path: `/services/${slug}`,
+    imageUrl,
+    imageAlt,
+    noindex: isNotFound,
+    structuredData: isNotFound
+      ? []
+      : [
+          buildOrganizationSchema(branding, origin),
+          buildServiceSchema({
+            name: title,
+            description: overview,
+            slug,
+            imageUrl,
+            branding,
+            origin,
+          }),
+          buildBreadcrumbListSchema(
+            [
+              { name: "Home", path: "/" },
+              { name: "Services", path: "/services" },
+              { name: title },
+            ],
+            origin,
+          ),
+          buildFaqPageSchema(faqs),
+        ],
+  });
 
-  if (loading && !cmsService && !profile) {
+  if (loading && !cmsService && !isKnownStaticSlug) {
     return <div className="pub-container py-16 text-[16px] text-[#555555]">Loading service details...</div>;
+  }
+
+  if (isNotFound) {
+    return (
+      <>
+        <PublicPageHeader
+          title="Service Not Found"
+          subtitle="The requested security service page does not exist."
+          breadcrumbs={[{ label: "Home", to: "/" }, { label: "Services", to: "/services" }, { label: "Not Found" }]}
+        />
+        <section className="pub-section bg-white">
+          <div className="pub-container space-y-4">
+            <p className="text-[16px] text-[#555555]">
+              Please browse our active security and facility services directory.
+            </p>
+            <PublicButton to="/services" variant="primary">
+              View All Security Services
+            </PublicButton>
+          </div>
+        </section>
+      </>
+    );
   }
 
   return (
@@ -509,7 +617,10 @@ export function ServiceDetailPage() {
 export function IndustriesPage() {
   const { slug } = useParams();
   const { data: websiteData } = usePublicWebsite();
+  const { data: brandingData } = usePublicBranding();
+  const branding = brandingData?.branding;
   const cmsIndustries = websiteData?.sections?.industry || [];
+  const origin = getCanonicalSiteOrigin();
 
   const industries =
     cmsIndustries.length > 0
@@ -530,16 +641,35 @@ export function IndustriesPage() {
       : PUBLIC_INDUSTRY_CATALOG;
 
   const industry = slug ? industries.find((i) => i.slug === slug) || findIndustryProfile(slug) : undefined;
-  useDocumentSeo(
-    slug
+  const city = branding?.city?.trim();
+  const isNotFound = Boolean(slug && !industry);
+
+  useSeoMeta({
+    title: slug
       ? industry
-        ? `${industry.label} Security | RajForce`
+        ? `${industry.label} Security Services${city ? ` in ${city}` : ""} | RajForce`
         : "Industry Not Found | RajForce"
-      : "Industries We Serve | RajForce Security Services",
-    slug
-      ? industry?.introduction
+      : `Industries We Serve${city ? ` in ${city}` : ""} | RajForce Security Services`,
+    description: slug
+      ? industry?.introduction || "Sector-specific security guard services from RajForce Security Services."
       : "Explore sector-specific physical security coverage across corporate offices, residential societies, healthcare, retail, warehouses, industrial plants and educational campuses.",
-  );
+    path: slug ? `/industries/${slug}` : "/industries",
+    imageUrl: industry?.imageUrl || PUBLIC_IMAGES.services.corporate,
+    imageAlt: industry?.imageAlt,
+    noindex: isNotFound,
+    structuredData: [
+      buildBreadcrumbListSchema(
+        slug
+          ? [
+              { name: "Home", path: "/" },
+              { name: "Industries", path: "/industries" },
+              { name: industry?.label || "Not found" },
+            ]
+          : [{ name: "Home", path: "/" }, { name: "Industries" }],
+        origin,
+      ),
+    ],
+  });
 
   if (slug) {
     return (
@@ -569,6 +699,8 @@ export function IndustriesPage() {
                         alt={industry.imageAlt}
                         width={960}
                         height={640}
+                        fetchPriority="high"
+                        decoding="sync"
                         className="aspect-[16/10] w-full object-cover object-top"
                       />
                     </div>
@@ -710,13 +842,25 @@ export function SimpleContentPage({
   const pageItem = (websiteData?.sections?.company_page || []).find((p) => p.slug === targetSlug);
   const displayPoints: string[] =
     Array.isArray(pageItem?.data?.points) && pageItem.data.points.length > 0 ? pageItem.data.points : points;
+  const pageTitle = pageItem?.title || title;
+  const pageSubtitle = pageItem?.summary || subtitle;
+  const origin = getCanonicalSiteOrigin();
+
+  useSeoMeta({
+    title: `${pageTitle} | RajForce Security Services`,
+    description: pageSubtitle,
+    path: `/${targetSlug}`,
+    structuredData: [
+      buildBreadcrumbListSchema([{ name: "Home", path: "/" }, { name: pageTitle }], origin),
+    ],
+  });
 
   return (
     <>
       <PublicPageHeader
-        title={pageItem?.title || title}
-        subtitle={pageItem?.summary || subtitle}
-        breadcrumbs={[{ label: "Home", to: "/" }, { label: pageItem?.title || title }]}
+        title={pageTitle}
+        subtitle={pageSubtitle}
+        breadcrumbs={[{ label: "Home", to: "/" }, { label: pageTitle }]}
       />
       <section className="pub-section bg-white">
         <div className="pub-container grid gap-6 md:grid-cols-2">
@@ -733,8 +877,25 @@ export function SimpleContentPage({
 
 export function CareersPage() {
   const jobsQuery = usePublicLiveQuery<{ jobs: any[] }>("/public/jobs");
+  const { data: brandingData } = usePublicBranding();
+  const branding = brandingData?.branding;
   const jobs = jobsQuery.data?.jobs || [];
   const loading = jobsQuery.isLoading;
+  const origin = getCanonicalSiteOrigin();
+  const city = branding?.city?.trim();
+
+  useSeoMeta({
+    title: city
+      ? `Security Guard & Supervisor Careers in ${city} | RajForce`
+      : "Careers at RajForce — Security Guard & Supervisor Jobs",
+    description: `Explore security guard, female security personnel, and field supervisor job openings${city ? ` in ${city}` : ""} with RajForce Security Services.`,
+    path: "/careers",
+    imageUrl: PUBLIC_IMAGES.professionalGuard.src,
+    imageAlt: PUBLIC_IMAGES.professionalGuard.alt,
+    structuredData: [
+      buildBreadcrumbListSchema([{ name: "Home", path: "/" }, { name: "Careers" }], origin),
+    ],
+  });
 
   return (
     <>
@@ -867,8 +1028,33 @@ export function CareersPage() {
 }
 
 export function ContactPage() {
+  const { data: brandingData } = usePublicBranding();
+  const branding = brandingData?.branding;
   const [submitting, setSubmitting] = useState(false);
   const [status, setStatus] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const origin = getCanonicalSiteOrigin();
+  const city = branding?.city?.trim();
+  const hasNapDetails = Boolean(
+    branding?.address ||
+      branding?.phone ||
+      branding?.email ||
+      branding?.workingHours ||
+      (branding?.serviceAreas && branding.serviceAreas.length > 0),
+  );
+
+  useSeoMeta({
+    title: city
+      ? `Contact RajForce Security Services in ${city}`
+      : "Contact Us | RajForce Security Services",
+    description: `Contact RajForce Security Services${city ? ` in ${city}` : ""} for trained security guards, site assessments, commercial and residential guarding proposals, or recruitment inquiries.`,
+    path: "/contact",
+    imageUrl: PUBLIC_IMAGES.clientMeeting.src,
+    imageAlt: PUBLIC_IMAGES.clientMeeting.alt,
+    structuredData: [
+      buildOrganizationSchema(branding, origin),
+      buildBreadcrumbListSchema([{ name: "Home", path: "/" }, { name: "Contact" }], origin),
+    ],
+  });
 
   return (
     <>
@@ -885,6 +1071,46 @@ export function ContactPage() {
               Submit your inquiry for security deployment proposals, site assessments, existing client support or
               recruitment coordination. Share your site city, preferred shift coverage and contact number.
             </p>
+            {hasNapDetails && (
+              <address className="mt-4 not-italic rounded-[6px] border border-[#DEDEDA] bg-white p-4 space-y-1.5 text-[14px] text-[#555555]">
+                <p className="text-[13px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                  {branding?.legalName || branding?.name || "RajForce Security Services"}
+                </p>
+                {branding?.address && <p>{branding.address}</p>}
+                {branding?.phone && (
+                  <p>
+                    Phone:{" "}
+                    <a href={`tel:${branding.phone}`} className="font-medium text-[#222222] hover:text-[#8B252B]">
+                      {branding.phone}
+                    </a>
+                  </p>
+                )}
+                {branding?.email && (
+                  <p>
+                    Email:{" "}
+                    <a href={`mailto:${branding.email}`} className="font-medium text-[#222222] hover:text-[#8B252B]">
+                      {branding.email}
+                    </a>
+                  </p>
+                )}
+                {branding?.workingHours && <p>Hours: {branding.workingHours}</p>}
+                {branding?.serviceAreas && branding.serviceAreas.length > 0 && (
+                  <p>Service Areas: {branding.serviceAreas.join(", ")}</p>
+                )}
+                {branding?.mapUrl && (
+                  <p>
+                    <a
+                      href={branding.mapUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-[#8B252B] hover:underline"
+                    >
+                      View Location Map →
+                    </a>
+                  </p>
+                )}
+              </address>
+            )}
             <div className="mt-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-4">
               <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
                 Before You Contact Us
@@ -1081,10 +1307,17 @@ export function BlogPage() {
   const loadError = postsQuery.error?.message || null;
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState("");
-  useDocumentSeo(
-    "Security Insights & Guides | RajForce Security Services",
-    "Practical customer guides on selecting a security agency, planning residential and commercial guarding, supervisor roles and CCTV monitoring.",
-  );
+  const origin = getCanonicalSiteOrigin();
+
+  useSeoMeta({
+    title: "Security Insights & Guides | RajForce Security Services",
+    description:
+      "Practical customer guides on selecting a security agency, planning residential and commercial guarding, supervisor roles and CCTV monitoring.",
+    path: "/blog",
+    structuredData: [
+      buildBreadcrumbListSchema([{ name: "Home", path: "/" }, { name: "Security Insights" }], origin),
+    ],
+  });
 
 
 
@@ -1138,6 +1371,8 @@ export function BlogPage() {
                   alt={featuredArticle.imageAlt}
                   width={960}
                   height={640}
+                  fetchPriority="high"
+                  decoding="sync"
                   className="h-full min-h-[220px] w-full object-cover object-top"
                 />
               </div>
@@ -1251,10 +1486,12 @@ export function BlogPage() {
 }
 
 export function BlogPostPage() {
-  const { slug } = useParams();
+  const { slug = "" } = useParams();
   const postQuery = usePublicLiveQuery<{ post: any }>(
     `/public/posts/${slug}`, Boolean(slug)
   );
+  const { data: brandingData } = usePublicBranding();
+  const branding = brandingData?.branding;
   const post = postQuery.data?.post || null;
   const loading = postQuery.isLoading;
   const [coverFailed, setCoverFailed] = useState(false);
@@ -1280,11 +1517,44 @@ export function BlogPostPage() {
   const coverUrl = resolveBlogImageUrl(post) || fallbackArticle?.imageUrl || null;
   const coverAlt = post?.imageAlt || fallbackArticle?.imageAlt || title;
   const tocHeadings = extractTocHeadings(markdownBody);
+  const isNotFound = !loading && !post && !fallbackArticle;
+  const origin = getCanonicalSiteOrigin();
 
-  useDocumentSeo(
-    post?.seoTitle || `${title} | RajForce Security Insights`,
-    post?.metaDescription || excerpt || undefined,
-  );
+  useSeoMeta({
+    title: isNotFound
+      ? "Article Not Found | RajForce Security Insights"
+      : post?.seoTitle || `${title} | RajForce Security Insights`,
+    description: post?.metaDescription || excerpt || undefined,
+    path: `/blog/${slug}`,
+    imageUrl: coverUrl,
+    imageAlt: coverAlt,
+    ogType: "article",
+    publishedTime: post?.publishedAt || null,
+    noindex: isNotFound,
+    structuredData: isNotFound
+      ? []
+      : [
+          buildOrganizationSchema(branding, origin),
+          buildArticleSchema({
+            title,
+            description: post?.metaDescription || excerpt || title,
+            slug,
+            imageUrl: coverUrl,
+            publishedAt: post?.publishedAt || null,
+            author,
+            branding,
+            origin,
+          }),
+          buildBreadcrumbListSchema(
+            [
+              { name: "Home", path: "/" },
+              { name: "Security Insights", path: "/blog" },
+              { name: title },
+            ],
+            origin,
+          ),
+        ],
+  });
 
   const relatedArticles = PUBLIC_INSIGHTS_CATALOG.filter((a) => a.slug !== slug).slice(0, 3);
 
@@ -1430,7 +1700,9 @@ export function BlogPostPage() {
                 )}
 
                 {markdownBody ? (
-                  <ArticleMarkdown content={markdownBody} />
+                  <Suspense fallback={<div className="h-48 animate-pulse rounded-[6px] bg-[#F5F4F0]" />}>
+                    <ArticleMarkdown content={markdownBody} />
+                  </Suspense>
                 ) : (
                   <p className="text-[15px] text-[#555555]">Article not found.</p>
                 )}
@@ -1544,12 +1816,24 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
     `/public/pages/${kind}`
   );
   const pageData = data?.page || null;
+  const origin = getCanonicalSiteOrigin();
+  const pageTitle = pageData?.title || title;
+  const pageSummary = pageData?.summary || "Policies governing use of the RajForce platform and services.";
+
+  useSeoMeta({
+    title: `${pageTitle} | RajForce Security Services`,
+    description: pageSummary,
+    path: `/${kind}`,
+    structuredData: [
+      buildBreadcrumbListSchema([{ name: "Home", path: "/" }, { name: pageTitle }], origin),
+    ],
+  });
 
   return (
     <>
       <PublicPageHeader
-        title={pageData?.title || title}
-        subtitle={pageData?.summary || "Policies governing use of the RajForce platform and services."}
+        title={pageTitle}
+        subtitle={pageSummary}
         breadcrumbs={[{ label: "Home", to: "/" }, { label: title }]}
       />
       <section className="pub-section bg-white">
@@ -1571,6 +1855,7 @@ export function FaqPage() {
   const [openIdx, setOpenIdx] = useState<number | null>(0);
   const { data: websiteData } = usePublicWebsite();
   const cmsFaqs = (websiteData?.sections?.faq || []).map((f) => [f.title, f.summary || f.data?.body || ""] as const);
+  const origin = getCanonicalSiteOrigin();
   const items =
     cmsFaqs.length > 0
       ? cmsFaqs
@@ -1588,6 +1873,17 @@ export function FaqPage() {
             "Offline queues sync when connectivity returns and remain unverified until server validation succeeds.",
           ],
         ];
+
+  useSeoMeta({
+    title: "Frequently Asked Questions | RajForce Security Services",
+    description:
+      "Operational and commercial answers for prospective clients and applicants regarding security guard deployment, attendance tracking, and supervision.",
+    path: "/faq",
+    structuredData: [
+      buildBreadcrumbListSchema([{ name: "Home", path: "/" }, { name: "FAQ" }], origin),
+      buildFaqPageSchema(items.map(([q, a]) => ({ q, a }))),
+    ],
+  });
 
   return (
     <>
@@ -1622,6 +1918,37 @@ export function FaqPage() {
               );
             })}
           </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
+export function NotFoundPage() {
+  useSeoMeta({
+    title: "Page Not Found | RajForce Security Services",
+    description: "The requested page could not be found on RajForce Security Services.",
+    noindex: true,
+  });
+
+  return (
+    <>
+      <PublicPageHeader
+        title="Page Not Found"
+        subtitle="The page you requested could not be found or has been moved."
+        breadcrumbs={[{ label: "Home", to: "/" }, { label: "Not Found" }]}
+      />
+      <section className="pub-section bg-white">
+        <div className="pub-container flex flex-wrap gap-3">
+          <PublicButton to="/" variant="primary">
+            Return to Home
+          </PublicButton>
+          <PublicButton to="/services" variant="secondary">
+            Explore Services
+          </PublicButton>
+          <PublicButton to="/contact" variant="secondary">
+            Contact Us
+          </PublicButton>
         </div>
       </section>
     </>

@@ -223,9 +223,9 @@ export function AdminLayout() {
   };
 
   const renderSidebarContent = (isMobile = false) => (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
-        <Link to="/app/admin/dashboard" className="flex items-center gap-2.5">
+        <Link to="/app/admin/dashboard" onClick={() => setMobileOpen(false)} className="flex min-w-0 items-center gap-2.5">
           {brandLogoUrl ? (
             <img
               src={brandLogoUrl}
@@ -285,7 +285,7 @@ export function AdminLayout() {
         </div>
       )}
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3" aria-label="Admin sidebar navigation">
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2.5 py-3" aria-label="Admin sidebar navigation">
         {visibleGroups.map((group) => {
           const Icon = ICON_MAP[group.icon] || LayoutDashboard;
           const isOpen = navSearch.trim().length > 0 || Boolean(expandedGroups[group.id]);
@@ -318,7 +318,7 @@ export function AdminLayout() {
               >
                 <span className="flex items-center gap-2.5 truncate">
                   <Icon className="h-4 w-4 shrink-0 text-slate-400" />
-                  <span className="truncate">{group.label}</span>
+                  <span className="whitespace-normal break-words">{group.label}</span>
                 </span>
                 <span className="flex items-center gap-1.5 text-[10px] text-slate-400">
                   <span>{group.pages.length}</span>
@@ -342,7 +342,7 @@ export function AdminLayout() {
                         )
                       }
                     >
-                      <span className="truncate">{page.label}</span>
+                      <span className="min-w-0 whitespace-normal break-words">{page.label}</span>
                       {page.to === "/app/admin/crm/enquiries" && newEnquiriesCount > 0 && (
                         <span className="ml-2 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#B69A58] px-1.5 py-0.5 text-[10px] font-bold text-[#1E242B]">
                           {newEnquiriesCount}
@@ -379,7 +379,7 @@ export function AdminLayout() {
       {!isMobileApp && (
         <aside
           className={cn(
-            "sticky top-0 hidden h-screen shrink-0 bg-navy text-white transition-all duration-200 md:block",
+            "sticky top-0 hidden h-dvh shrink-0 bg-navy text-white transition-all duration-200 md:block",
             collapsed ? "w-16" : "w-68",
           )}
         >
@@ -389,26 +389,26 @@ export function AdminLayout() {
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex md:hidden">
+        <div className={cn("fixed inset-0 z-50 flex", !isMobileApp && "md:hidden")}>
           <div className="fixed inset-0 bg-black/50" onClick={() => setMobileOpen(false)} />
-          <aside className="relative z-10 h-full w-72 max-w-[85vw] bg-navy text-white shadow-xl">
+          <aside className="relative z-10 h-full w-80 max-w-[90vw] bg-navy text-white shadow-xl pt-[var(--app-safe-top)] pb-[var(--app-safe-bottom)] pl-[var(--app-safe-left)]">
             {renderSidebarContent(true)}
           </aside>
         </div>
       )}
 
       {/* Main Content */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col pl-[var(--app-safe-left)] pr-[var(--app-safe-right)]">
         <header
           className={cn(
-            "sticky top-0 z-30 flex w-full items-center justify-between gap-2 border-b px-3 py-2.5 backdrop-blur sm:gap-4 sm:px-4 md:px-6",
+            "sticky top-0 z-30 flex w-full items-center justify-between gap-2 border-b px-3 pb-2.5 pt-[calc(0.625rem+var(--app-safe-top))] backdrop-blur sm:gap-4 sm:px-4 md:px-6",
             dark ? "border-white/10 bg-slate-900/90" : "border-navy/10 bg-white/90",
           )}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-none sm:min-w-32">
             <button
               type="button"
-              className="rounded-lg p-1.5 hover:bg-navy/5 md:hidden"
+              className={cn("shrink-0 rounded-lg p-1.5 hover:bg-navy/5", !isMobileApp && "md:hidden")}
               onClick={() => setMobileOpen(true)}
               aria-label="Open menu"
             >
@@ -454,14 +454,14 @@ export function AdminLayout() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5 lg:gap-3">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2.5 lg:gap-3">
             {/* Branch Selector */}
             <select
               aria-label="Branch scope selector"
               value={selectedBranch}
               onChange={(e) => setSelectedBranch(e.target.value)}
               className={cn(
-                "h-8 max-w-[115px] truncate rounded-lg border px-2 text-xs font-medium sm:h-9 sm:max-w-[190px] sm:px-3 lg:max-w-[210px]",
+                "h-8 min-w-0 max-w-[115px] truncate rounded-lg border px-2 text-xs font-medium sm:h-9 sm:max-w-[190px] sm:px-3 lg:max-w-[210px]",
                 dark ? "border-white/15 bg-slate-800 text-white" : "border-navy/15 bg-white text-navy",
               )}
             >
@@ -476,7 +476,7 @@ export function AdminLayout() {
 
             {/* Quick Create */}
             {quickCreateItems.length > 0 && (
-              <div className="relative">
+              <div className="sm:relative">
                 <Button
                   size="sm"
                   onClick={() => setQuickCreateOpen((v) => !v)}
@@ -487,7 +487,7 @@ export function AdminLayout() {
                   <span className="hidden md:inline">Quick Create</span>
                 </Button>
                 {quickCreateOpen && (
-                  <div className="absolute right-0 z-40 mt-1 w-48 rounded-lg border border-navy/15 bg-white p-1 text-navy shadow-xl">
+                  <div className="absolute right-0 z-40 mt-1 w-48 max-h-[60dvh] overflow-y-auto rounded-lg border border-navy/15 bg-white p-1 text-navy shadow-xl max-sm:inset-x-2 max-sm:top-full max-sm:w-auto">
                     {quickCreateItems.map((item) => (
                       <button
                         key={item.to}
@@ -507,7 +507,7 @@ export function AdminLayout() {
             )}
 
             {/* Notifications */}
-            <div className="relative">
+            <div className="sm:relative">
               <Button
                 variant="outline"
                 size="sm"
@@ -521,7 +521,7 @@ export function AdminLayout() {
               </Button>
 
               {notifOpen && (
-                <div className="absolute right-0 top-11 z-50 w-80 rounded-lg border border-slate-200 bg-white shadow-xl">
+                <div className="absolute right-0 top-11 z-50 w-80 max-h-[70dvh] overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl max-sm:inset-x-2 max-sm:top-full max-sm:w-auto">
                   <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2.5">
                     <span className="text-xs font-semibold text-navy">
                       Notifications ({unreadCount} unread)
@@ -619,7 +619,8 @@ export function AdminLayout() {
           </div>
         </header>
 
-        <main className={cn("w-full flex-1 p-4 sm:p-6 lg:p-8", isMobileApp && "pb-[84px]")}>
+        <main className="min-w-0 w-full flex-1 p-4 sm:p-6 lg:p-8"
+          style={isMobileApp ? { paddingBottom: "calc(84px + var(--app-safe-bottom))" } : undefined}>
           {isMobileApp && (
             <>
               <AppOfflineState />

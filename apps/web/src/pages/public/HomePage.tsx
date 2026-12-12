@@ -1,7 +1,14 @@
-import { PUBLIC_IMAGES, PublicButton, useDocumentSeo, usePublicWebsite } from "@/components/public/PublicUI";
+import { PUBLIC_IMAGES, PublicButton, usePublicBranding, usePublicWebsite } from "@/components/public/PublicUI";
+import { useSeoMeta } from "@/components/seo/SeoHead";
 import { PUBLIC_INDUSTRY_CATALOG, type IndustryProfile } from "@/data/publicIndustryCatalog";
 import { PUBLIC_INSIGHTS_CATALOG } from "@/data/publicInsightsCatalog";
 import { calculateReadingStats, resolveBlogImageUrl, stripMarkdownForExcerpt } from "@/lib/blog-utils";
+import { getCanonicalSiteOrigin } from "@/lib/seo";
+import {
+  buildFaqPageSchema,
+  buildOrganizationSchema,
+  buildWebSiteSchema,
+} from "@/lib/structured-data";
 import { ArrowRight, Check, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { usePublicLiveQuery } from "@/lib/public-live-query";
@@ -90,18 +97,17 @@ export function HomePage() {
   const cms = blocksData?.blocks || {};
   const cmsPosts = postsData?.posts || [];
   const { data: websiteData } = usePublicWebsite();
+  const { data: brandingData } = usePublicBranding();
+  const branding = brandingData?.branding;
   const [selectedIndustry, setSelectedIndustry] = useState(PUBLIC_INDUSTRY_CATALOG[0].id);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [submitting, setSubmitting] = useState(false);
   const [quoteStatus, setQuoteStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
-
-
   const sections = websiteData?.sections || {};
   const heroItem = (sections.homepage || []).find((i) => i.slug === "hero");
   const aboutItem = (sections.homepage || []).find((i) => i.slug === "about");
   const seoItem = (sections.seo || []).find((i) => i.slug === "default-seo");
-  useDocumentSeo(seoItem?.title, seoItem?.summary || undefined);
 
   const dynamicServices = (sections.service || [])
     .filter((s) => s.data?.featured !== false)
@@ -164,6 +170,29 @@ export function HomePage() {
         : DEFAULT_FAQS;
 
   const activeIndustry = displayIndustries.find((i) => i.id === selectedIndustry) || displayIndustries[0];
+  const origin = getCanonicalSiteOrigin();
+  const city = branding?.city?.trim();
+  const homeTitle =
+    seoItem?.title ||
+    (city
+      ? `RajForce Security Services in ${city} — Trained Security Guards & Facility Protection`
+      : "RajForce Security Services — Professional Security Guard & Workforce Operations");
+  const homeDescription =
+    seoItem?.summary ||
+    `Professional security agency${city ? ` in ${city}` : ""} providing trained security guards, corporate security services, industrial security, residential security, event security, and CCTV monitoring.`;
+
+  useSeoMeta({
+    title: homeTitle,
+    description: homeDescription,
+    path: "/",
+    imageUrl: heroItem?.data?.imageUrl || PUBLIC_IMAGES.heroSecurity.src,
+    imageAlt: heroItem?.data?.imageAlt || PUBLIC_IMAGES.heroSecurity.alt,
+    structuredData: [
+      buildOrganizationSchema(branding, origin),
+      buildWebSiteSchema(branding, origin),
+      buildFaqPageSchema(faqs),
+    ],
+  });
 
   return (
     <div>
@@ -174,6 +203,8 @@ export function HomePage() {
           alt={heroItem?.data?.imageAlt || PUBLIC_IMAGES.heroSecurity.alt}
           width={1600}
           height={900}
+          loading="eager"
+          decoding="sync"
           fetchPriority="high"
           onError={(e) => {
             e.currentTarget.style.display = "none";

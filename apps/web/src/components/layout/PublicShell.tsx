@@ -1,13 +1,10 @@
-import { publicLiveOptions } from "@/lib/public-live-query";
 import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
-import { PublicButton, usePublicWebsite } from "@/components/public/PublicUI";
+import { PublicButton, usePublicBranding, usePublicWebsite } from "@/components/public/PublicUI";
 import { BRAND, SERVICE_SLUGS } from "@sentricore/shared";
-import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, LayoutDashboard, LogOut, Menu, User, X } from "lucide-react";
 import { NotificationBell } from "@/components/public/NotificationBell";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
-import { api } from "@/lib/api";
 import { useAppMode } from "@/lib/app-mode-context";
 import { useAuth } from "@/lib/auth";
 import {
@@ -61,26 +58,7 @@ export function PublicShell() {
   const prevPathRef = useRef(location.pathname);
 
   const { data: websiteData } = usePublicWebsite();
-  const { data: brandingData } = useQuery({
-    queryKey: ["public-branding"],
-    ...publicLiveOptions,
-    queryFn: () =>
-      api<{
-        branding: {
-          name?: string;
-          legalName?: string;
-          tagline?: string;
-          logoUrl?: string | null;
-          phone?: string | null;
-          email?: string | null;
-          address?: string | null;
-          headerCtaLabel?: string | null;
-          headerCtaTo?: string | null;
-          footerDescription?: string | null;
-          copyrightText?: string | null;
-        } | null;
-      }>("/public/settings/branding"),
-  });
+  const { data: brandingData } = usePublicBranding();
 
   const branding = brandingData?.branding;
   const brandName = branding?.name || BRAND.shortName;
@@ -89,6 +67,8 @@ export function PublicShell() {
   const supportPhone = branding?.phone || null;
   const supportEmail = branding?.email || null;
   const officeAddress = branding?.address || null;
+  const workingHours = branding?.workingHours || null;
+  const serviceAreas = branding?.serviceAreas || [];
   const headerCtaLabel = branding?.headerCtaLabel || "Request a Quote";
   const headerCtaTo = branding?.headerCtaTo || "/request-deployment";
   const footerDescription = branding?.footerDescription || branding?.tagline || BRAND.tagline;
@@ -559,8 +539,8 @@ export function PublicShell() {
               />
             </div>
             <p className="text-[14px] leading-[1.6] text-[#555555]">{footerDescription}</p>
-            {(supportPhone || supportEmail || officeAddress) && (
-              <div className="mt-4 space-y-1 text-[14px] text-[#555555]">
+            {(supportPhone || supportEmail || officeAddress || workingHours || serviceAreas.length > 0) && (
+              <address className="mt-4 not-italic space-y-1 text-[14px] text-[#555555]">
                 {officeAddress && <p>{officeAddress}</p>}
                 {supportPhone && (
                   <p>
@@ -576,7 +556,13 @@ export function PublicShell() {
                     </a>
                   </p>
                 )}
-              </div>
+                {workingHours && <p className="text-[13px] text-[#666666]">{workingHours}</p>}
+                {serviceAreas.length > 0 && (
+                  <p className="text-[13px] text-[#666666]">
+                    Service Areas: {serviceAreas.join(", ")}
+                  </p>
+                )}
+              </address>
             )}
           </div>
 

@@ -1,5 +1,7 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
+import { RouteRobotsGuard } from "@/components/seo/SeoHead";
 const AdminLayout = lazy(() => import("@/components/layout/AdminLayout").then(m => ({ default: m.AdminLayout })));
 const ClientLayout = lazy(() => import("@/components/layout/ClientLayout").then(m => ({ default: m.ClientLayout })));
 const EmployeeLayout = lazy(() => import("@/components/layout/EmployeeLayout").then(m => ({ default: m.EmployeeLayout })));
@@ -179,6 +181,7 @@ const ContactPage = lazy(() => import("@/pages/public/StaticPages").then(m => ({
 const FaqPage = lazy(() => import("@/pages/public/StaticPages").then(m => ({ default: m.FaqPage })));
 const IndustriesPage = lazy(() => import("@/pages/public/StaticPages").then(m => ({ default: m.IndustriesPage })));
 const LegalPage = lazy(() => import("@/pages/public/StaticPages").then(m => ({ default: m.LegalPage })));
+const NotFoundPage = lazy(() => import("@/pages/public/StaticPages").then(m => ({ default: m.NotFoundPage })));
 const ServiceDetailPage = lazy(() => import("@/pages/public/StaticPages").then(m => ({ default: m.ServiceDetailPage })));
 const ServicesIndexPage = lazy(() => import("@/pages/public/StaticPages").then(m => ({ default: m.ServicesIndexPage })));
 const SimpleContentPage = lazy(() => import("@/pages/public/StaticPages").then(m => ({ default: m.SimpleContentPage })));
@@ -216,6 +219,9 @@ function EmployeeProfileRouter() {
 
 export default function App() {
   return (
+    <>
+    <RouteRobotsGuard />
+    <GoogleAnalytics />
     <Suspense fallback={
       <div role="status" aria-live="polite"
         className="flex min-h-[40vh] items-center justify-center">
@@ -605,8 +611,11 @@ export default function App() {
           <Route path="*" element={<AdminNotFoundPage />} />
         </Route>
       </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route element={<PublicShell />}>
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
     </Routes>
     </Suspense>
+    </>
   );
 }
