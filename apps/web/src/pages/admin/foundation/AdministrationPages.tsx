@@ -25,6 +25,7 @@ type UserRow = {
   branch_name: string | null;
   is_active: number;
   is_demo: number;
+  created_at: string;
   last_login_at: string | null;
 };
 
@@ -36,7 +37,9 @@ export function AdminUsersPage() {
   const [suspendTarget, setSuspendTarget] = useState<UserRow | null>(null);
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["admin-users"],
+    queryKey: ["admin-users", currentUser?.id],
+    refetchOnMount: "always",
+    refetchInterval: 60000,
     queryFn: () => api<{ users: UserRow[]; invitations: any[] }>("/admin/users"),
   });
 
@@ -60,7 +63,7 @@ export function AdminUsersPage() {
   const suspendMutation = useMutation({
     mutationFn: (id: string) => api(`/admin/users/${id}/suspend`, { method: "POST" }),
     onSuccess: () => {
-      toast.success("User suspended and sessions revoked");
+      toast.success("Account deactivated and all sessions ended");
       setSuspendTarget(null);
       void qc.invalidateQueries({ queryKey: ["admin-users"] });
     },
@@ -87,7 +90,8 @@ export function AdminUsersPage() {
 
   const columns: ColumnDef<UserRow>[] = [
     {
-      accessorKey: "full_name",
+      id: "user",
+      accessorFn: (user) => [user.full_name, user.email, user.phone].filter(Boolean).join(" "),
       header: "User",
       cell: ({ row }) => (
         <div>
@@ -100,13 +104,14 @@ export function AdminUsersPage() {
             )}
           </p>
           <p className="text-xs text-slategray">{row.original.email}</p>
+          {row.original.phone && <p className="text-xs text-slategray">{row.original.phone}</p>}
         </div>
       ),
     },
     {
-      accessorKey: "role",
+      id: "role",
+      accessorFn: (user) => ROLE_LABELS[user.role as Role] || user.role,
       header: "Role",
-      cell: ({ row }) => ROLE_LABELS[row.original.role as Role] || row.original.role,
     },
     {
       accessorKey: "branch_name",
@@ -114,9 +119,15 @@ export function AdminUsersPage() {
       cell: ({ row }) => row.original.branch_name || "Organization-wide",
     },
     {
-      accessorKey: "is_active",
+      id: "status",
+      accessorFn: (user) => user.is_active === 1 ? "Active" : "Deactivated",
       header: "Status",
-      cell: ({ row }) => <StatusBadge status={row.original.is_active === 1 ? "active" : "suspended"} />,
+      cell: ({ row }) => <StatusBadge status={row.original.is_active === 1 ? "active" : "deactivated"} />,
+    },
+    {
+      accessorKey: "created_at",
+      header: "Registered",
+      cell: ({ row }) => new Date(row.original.created_at).toLocaleDateString(),
     },
     {
       accessorKey: "last_login_at",
@@ -138,20 +149,21 @@ export function AdminUsersPage() {
                 className="gap-1 text-rose-600"
                 onClick={() => setSuspendTarget(row.original)}
               >
-                <UserX className="h-3.5 w-3.5" /> Suspend
+                <UserX className="h-3.5 w-3.5" /> Deactivate
               </Button>
             ) : (
               <Button
                 variant="ghost"
                 size="sm"
                 className="gap-1 text-emerald-600"
+                disabled={reactivateMutation.isPending}
                 onClick={() => reactivateMutation.mutate(row.original.id)}
               >
                 <UserCheck className="h-3.5 w-3.5" /> Reactivate
               </Button>
             )
           )}
-          {can("administration", "edit") && (
+          {can("administration", "edit") && row.original.is_active === 1 && (
             <Button
               variant="ghost"
               size="sm"
@@ -169,9 +181,9 @@ export function AdminUsersPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Admin Users"
-        description="Manage administrative accounts, invitations, branch scopes and active sessions."
-        breadcrumbs={[{ label: "Administration", to: "/app/admin/settings" }, { label: "Admin Users" }]}
+        title="All Users"
+        description="Find registered accounts across all roles, review last sign-ins and manage access."
+        breadcrumbs={[{ label: "Administration", to: "/app/admin/settings" }, { label: "All Users" }]}
         actions={
           can("administration", "create") ? (
             <Button onClick={() => setInviteOpen((v) => !v)} className="gap-1.5">
@@ -237,6 +249,7 @@ export function AdminUsersPage() {
         loading={isLoading}
         error={error ? (error as Error).message : null}
         exportFilename="sentricore-users.csv"
+        searchPlaceholder="Search name, email, mobile or role"
       />
 
       {(data?.invitations ?? []).length > 0 && (
@@ -258,9 +271,9 @@ export function AdminUsersPage() {
 
       <ConfirmDialog
         open={Boolean(suspendTarget)}
-        title="Suspend User Account"
-        description={`Suspend ${suspendTarget?.full_name}? All active sessions for this user will be immediately revoked.`}
-        confirmLabel="Suspend User"
+        title="Deactivate account?"
+        description={`${suspendTarget?.full_name} (${suspendTarget?.email}) will be signed out on all devices and cannot sign in until you reactivate this account.`}
+        confirmLabel="Deactivate"
         destructive
         loading={suspendMutation.isPending}
         onConfirm={() => suspendTarget && suspendMutation.mutate(suspendTarget.id)}

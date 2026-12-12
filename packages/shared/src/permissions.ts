@@ -337,7 +337,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     label: "Administration",
     icon: "Settings",
     pages: [
-      { label: "Admin Users", to: "/app/admin/settings/users", module: "administration" },
+      { label: "All Users", to: "/app/admin/settings/users", module: "administration" },
       { label: "Roles & Permissions", to: "/app/admin/settings/roles", module: "administration" },
       { label: "System Settings", to: "/app/admin/settings", module: "administration" },
       { label: "Integrations", to: "/app/admin/settings/integrations", module: "administration" },

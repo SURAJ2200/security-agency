@@ -1,5 +1,4 @@
 import {
-  AlertCircle,
   ArrowRight,
   CheckCircle2,
   Eye,
@@ -10,19 +9,41 @@ import {
   Phone,
   User,
 } from "lucide-react";
-import { signupEmailSchema, signupPhoneSchema } from "@sentricore/shared";
+import { signupSchema } from "@sentricore/shared";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useAuth, type AuthUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { AuthShell } from "./AuthShell";
 
 type AccountType = "employee" | "supervisor" | "client";
+
+const fieldIds = {
+  accountType: "signup-account-type",
+  fullName: "signup-name",
+  email: "signup-email",
+  phone: "signup-phone",
+  password: "signup-password",
+  confirmPassword: "signup-confirm",
+};
+
+function showFieldError(form: HTMLFormElement, errors: Record<string, string[] | undefined>) {
+  for (const [key, id] of Object.entries(fieldIds)) {
+    const message = errors[key]?.[0];
+    const field = form.elements.namedItem(id);
+    if (message && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) {
+      field.setCustomValidity(key === "accountType" ? "Select an account type." : message);
+      field.reportValidity();
+      return true;
+    }
+  }
+  return false;
+}
 
 const ACCOUNT_OPTIONS: Array<{
   type: AccountType;
@@ -67,36 +88,16 @@ export function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
   const [verificationNotice, setVerificationNotice] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError("");
+    const form = e.currentTarget;
     setVerificationNotice("");
 
-    if (!accountType) {
-      setError("Please select an account type.");
-      return;
-    }
-    if (fullName.trim().length < 2) {
-      setError("Full name must be at least 2 characters.");
-      return;
-    }
-    if (!signupEmailSchema.safeParse(email).success) {
-      setError("Please enter a valid email address.");
-      return;
-    }
-    if (!signupPhoneSchema.safeParse(phone).success) {
-      setError("Please enter a 10-digit mobile number.");
-      return;
-    }
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError("Password and confirmation do not match.");
+    const result = signupSchema.safeParse({ accountType, fullName, email, phone, password, confirmPassword });
+    if (!result.success) {
+      showFieldError(form, result.error.flatten().fieldErrors);
       return;
     }
 
@@ -104,14 +105,7 @@ export function SignupPage() {
     try {
       const res = await api<SignupResponse>("/auth/signup", {
         method: "POST",
-        json: {
-          fullName: fullName.trim(),
-          email: email.trim(),
-          phone: phone.trim(),
-          password,
-          confirmPassword,
-          accountType,
-        },
+        json: result.data,
       });
 
       if (res.token && !res.requiresVerification) {
@@ -129,11 +123,16 @@ export function SignupPage() {
       );
       toast({ title: "Registration complete", type: "success" });
     } catch (err) {
+      if (err instanceof ApiError) {
+        const details = err.details as { error?: { fieldErrors?: Record<string, string[]> } } | undefined;
+        if (err.status === 409 && showFieldError(form, { email: [err.message] })) return;
+        const errors = details?.error?.fieldErrors;
+        if (errors && showFieldError(form, errors)) return;
+      }
       const msg =
         err instanceof Error && err.message && err.message !== "Request failed"
           ? err.message
-          : "Unable to create account. Please check your details.";
-      setError(msg);
+          : "Registration failed. Please try again later.";
       toast({ title: msg, type: "error" });
     } finally {
       setSubmitting(false);
@@ -168,7 +167,14 @@ export function SignupPage() {
             </Button>
           </div>
         ) : (
-          <form className="mt-5 space-y-4" onSubmit={handleSubmit} noValidate>
+          <form className="mt-5 space-y-4" onSubmit={handleSubmit} noValidate
+            onChange={(event) => {
+              const field = event.target;
+              if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) {
+                field.setCustomValidity("");
+              }
+            }}
+          >
             <div className="space-y-1.5">
               <label htmlFor="signup-account-type" className="block text-xs font-semibold uppercase tracking-wide text-navy">
                 Account Type <span className="text-red-500" aria-hidden="true">*</span>
@@ -312,16 +318,6 @@ export function SignupPage() {
             <p className="text-xs text-slategray">
               Role assignment and branch/site/organization access are governed by your administrator. Admin accounts cannot be created via public signup.
             </p>
-
-            {error && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
 
             <Button className="w-full" type="submit" disabled={submitting}>
               {submitting ? (
