@@ -3,13 +3,13 @@ import {
   CONSENT_STORAGE_KEY,
   GA_SCRIPT_ID,
   ensureGtagLoaded,
-  isAnalyticsEnabledForEnvironment,
+  isPrivacyOptOutEnabled,
   persistConsent,
   readStoredConsent,
   sanitizeGaPath,
   trackPageView,
   validateMeasurementId,
-} from "../../../../web/src/lib/analytics.js";
+} from "@sentricore/shared";
 
 function installBrowserMocks(opts?: {
   hostname?: string;
@@ -109,13 +109,13 @@ describe("Google Analytics 4 integration & privacy consent lifecycle", () => {
   });
 
   it("disables analytics when DNT or GPC browser privacy opt-out signals are enabled", () => {
-    expect(isAnalyticsEnabledForEnvironment("G-TEST12345")).toBe(true);
+    expect(isPrivacyOptOutEnabled()).toBe(false);
 
     installBrowserMocks({ doNotTrack: "1" });
-    expect(isAnalyticsEnabledForEnvironment("G-TEST12345")).toBe(false);
+    expect(isPrivacyOptOutEnabled()).toBe(true);
 
     installBrowserMocks({ globalPrivacyControl: true });
-    expect(isAnalyticsEnabledForEnvironment("G-TEST12345")).toBe(false);
+    expect(isPrivacyOptOutEnabled()).toBe(true);
   });
 
   it("initializes window.dataLayer and window.gtag using native Arguments objects and loads gtag.js once", () => {
