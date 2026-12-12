@@ -118,21 +118,23 @@ export const PUBLIC_STATIC_PAGE_META: Record<string, SeoStaticPageMeta> = {
     path: "/faq",
     title: "Frequently Asked Questions | RajForce Security Services",
     description:
-      "Operational and commercial answers for prospective clients and applicants regarding security guard deployment, attendance tracking, and supervision.",
+      "Detailed answers on RajForce security services, guard responsibilities, supervision, pricing factors, deployment steps, recruitment, and customer privacy.",
     heading: "Frequently Asked Questions",
     breadcrumbs: [{ name: "Home", path: "/" }, { name: "FAQ" }],
   },
   "/privacy": {
     path: "/privacy",
     title: "Privacy Policy | RajForce Security Services",
-    description: "Privacy policies governing use of the RajForce Security Services platform and operations.",
+    description:
+      "How RajForce Security Services collects, processes, stores, and protects personal data submitted through forms, authentication portals, and optional analytics.",
     heading: "Privacy Policy",
     breadcrumbs: [{ name: "Home", path: "/" }, { name: "Privacy Policy" }],
   },
   "/terms": {
     path: "/terms",
     title: "Terms & Conditions | RajForce Security Services",
-    description: "Terms and conditions governing use of the RajForce Security Services platform and services.",
+    description:
+      "Website usage terms, acceptable use, intellectual property, enquiry conditions, and limitation rules for RajForce Security Services.",
     heading: "Terms & Conditions",
     breadcrumbs: [{ name: "Home", path: "/" }, { name: "Terms & Conditions" }],
   },
@@ -398,5 +400,12 @@ export const INSIGHT_SEO_CATALOG: Record<
       "How structured control-room observation supports on-site guards while respecting privacy, access boundaries and incident documentation.",
     imagePath: "/images/rajforce/08-cctv-monitoring.webp",
     imageAlt: "Trained RajForce operator observing CCTV surveillance feeds in a control room",
+  },
+  "planning-event-security-and-crowd-management": {
+    title: "Planning Event Security and Venue Crowd Management",
+    description:
+      "How organizers can plan entry screening, guest pass checks, backstage access control, and supervisor coordination for corporate and public events.",
+    imagePath: "/images/rajforce/02-professional-security-guard.webp",
+    imageAlt: "RajForce security personnel coordinating venue entry and crowd management",
   },
 };

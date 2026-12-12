@@ -2,6 +2,20 @@ import { usePublicLiveQuery } from "@/lib/public-live-query";
 import { PUBLIC_IMAGES, PublicButton, PublicPageHeader, usePublicBranding, usePublicWebsite } from "@/components/public/PublicUI";
 import { useSeoMeta } from "@/components/seo/SeoHead";
 import { PUBLIC_INDUSTRY_CATALOG, findIndustryProfile } from "@/data/publicIndustryCatalog";
+import {
+  CAREERS_EXPECTATIONS,
+  CAREERS_FAQS,
+  COMPLIANCE_SECTIONS,
+  type ContentSectionBlock,
+  FAQ_CATEGORIES,
+  PRIVACY_POLICY_META,
+  PRIVACY_POLICY_SECTIONS,
+  TECHNOLOGY_SECTIONS,
+  TERMS_META,
+  TERMS_SECTIONS,
+  TRAINING_RECRUITMENT_SECTIONS,
+  WHY_CHOOSE_US_SECTIONS,
+} from "@/data/publicCompanyPages";
 import { PUBLIC_INSIGHTS_CATALOG, findInsightArticle } from "@/data/publicInsightsCatalog";
 import { getServiceContentProfile } from "@/data/publicServiceCatalog";
 import {
@@ -205,6 +219,109 @@ export function AboutPage() {
               loading="lazy"
               className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] bg-white object-cover object-top"
             />
+          </div>
+        </div>
+      </section>
+
+      <section className="pub-section border-t border-[#DEDEDA] bg-white">
+        <div className="pub-container">
+          <div className="max-w-3xl">
+            <h2 className="pub-h2 text-[#222222]">Our vision, values &amp; service approach</h2>
+            <p className="mt-3 text-[16px] leading-[1.65] text-[#555555]">
+              Our vision is to set a dependable standard for private security manpower and facility support through
+              structured supervision, verified attendance tracking, and clear communication with client stakeholders.
+            </p>
+          </div>
+          <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                label: "Accountability",
+                body: "Verified check-ins, supervisor inspections, and documented shift logs ensure clear visibility across assigned posts.",
+              },
+              {
+                label: "Disciplined Conduct",
+                body: "Uniformed personnel follow site-specific post orders, visitor etiquette, and respectful interaction standards.",
+              },
+              {
+                label: "Customer Alignment",
+                body: "Staffing plans adapt to actual shift timings, gate volumes, and operational rules before and after deployment.",
+              },
+              {
+                label: "Transparent Operations",
+                body: "Authorized client teams receive factual deployment updates and incident reports without inflated promises.",
+              },
+            ].map((val) => (
+              <div key={val.label} className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5">
+                <h3 className="text-[16px] font-semibold text-[#222222]">{val.label}</h3>
+                <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">{val.body}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-10 grid gap-8 border-t border-[#DEDEDA] pt-8 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <h2 className="pub-h3 text-[#222222]">Industries we support</h2>
+              <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">
+                RajForce deploys tailored security personnel across commercial, residential, industrial, healthcare,
+                logistics, and educational environments.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2.5">
+                {PUBLIC_INDUSTRY_CATALOG.map((ind) => (
+                  <Link
+                    key={ind.slug}
+                    to={`/industries/${ind.slug}`}
+                    className="rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-3.5 py-2 text-[13px] font-semibold text-[#222222] hover:border-[#8B252B] hover:text-[#8B252B]"
+                  >
+                    {ind.label}
+                  </Link>
+                ))}
+              </div>
+              <div className="mt-5 flex flex-wrap gap-4 text-[14px] font-semibold">
+                <Link to="/why-choose-us" className="text-[#8B252B] hover:underline">
+                  Why Choose RajForce →
+                </Link>
+                <Link to="/training-recruitment" className="text-[#8B252B] hover:underline">
+                  Training &amp; Recruitment →
+                </Link>
+                <Link to="/compliance" className="text-[#8B252B] hover:underline">
+                  Compliance Standards →
+                </Link>
+              </div>
+            </div>
+            <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 lg:col-span-5">
+              <h2 className="pub-h3 text-[#222222]">Service locations &amp; enquiries</h2>
+              <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">
+                {branding?.serviceAreas && branding.serviceAreas.length > 0
+                  ? `Active coverage includes ${branding.serviceAreas.join(", ")}.`
+                  : city
+                    ? `Serving organizations and residential properties in ${city} and confirmed surrounding corridors.`
+                    : "Coverage depends on site location, manpower requirements, and operational feasibility confirmed during enquiry review."}
+              </p>
+              {(branding?.address || branding?.phone || branding?.email) && (
+                <address className="mt-3 not-italic space-y-1 text-[13px] text-[#555555]">
+                  {branding?.address && <p>{branding.address}</p>}
+                  {branding?.phone && (
+                    <p>
+                      Phone:{" "}
+                      <a href={`tel:${branding.phone}`} className="font-medium text-[#222222] hover:text-[#8B252B]">
+                        {branding.phone}
+                      </a>
+                    </p>
+                  )}
+                  {branding?.email && (
+                    <p>
+                      Email:{" "}
+                      <a href={`mailto:${branding.email}`} className="font-medium text-[#222222] hover:text-[#8B252B]">
+                        {branding.email}
+                      </a>
+                    </p>
+                  )}
+                </address>
+              )}
+              <PublicButton to="/contact" variant="secondary" className="mt-4">
+                Contact Our Team
+              </PublicButton>
+            </div>
           </div>
         </div>
       </section>
@@ -524,6 +641,64 @@ export function ServiceDetailPage() {
         </div>
       </section>
 
+      {/* Customer Requirements, Deployment Considerations & Related Industries */}
+      <section className="pub-section border-t border-[#DEDEDA] bg-white">
+        <div className="pub-container grid gap-6 lg:grid-cols-3">
+          <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
+            <h2 className="pub-card-title">Typical customer requirements</h2>
+            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
+              {profile.customerRequirements.map((item) => (
+                <li key={item} className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
+            <h2 className="pub-card-title">Deployment considerations</h2>
+            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
+              {profile.deploymentConsiderations.map((item) => (
+                <li key={item} className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
+            <h2 className="pub-card-title">Service areas &amp; relevant sectors</h2>
+            <p className="mt-3 text-[14px] leading-[1.6] text-[#555555]">
+              {branding?.serviceAreas && branding.serviceAreas.length > 0
+                ? `Verified coverage areas: ${branding.serviceAreas.join(", ")}.`
+                : city
+                  ? `Available for verified client sites in ${city} and confirmed surrounding corridors.`
+                  : "Deployment availability is confirmed by city, shift volume, and post requirements during quotation review."}
+            </p>
+            {profile.relatedIndustries.length > 0 && (
+              <div className="mt-4 space-y-2">
+                <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                  Applicable Industry Sectors
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {profile.relatedIndustries.map((ind) => (
+                    <Link
+                      key={ind.slug}
+                      to={`/industries/${ind.slug}`}
+                      className="rounded-[4px] border border-[#DEDEDA] bg-white px-3 py-1.5 text-[13px] font-medium text-[#222222] hover:border-[#8B252B] hover:text-[#8B252B]"
+                    >
+                      {ind.label}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
       {/* Section F & G: Personnel Supervision + Coordination Process */}
       <section className="pub-section bg-white">
         <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
@@ -540,6 +715,33 @@ export function ServiceDetailPage() {
             </div>
             <h2 className="pub-h3 mt-5 text-[#222222]">Personnel &amp; supervision</h2>
             <p className="mt-2 text-[15px] leading-[1.6] text-[#555555]">{profile.supervisionNote}</p>
+            <div className="mt-6 space-y-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 text-[14px] leading-[1.6] text-[#555555]">
+              <div>
+                <h3 className="text-[15px] font-semibold text-[#222222]">What to include for a quotation</h3>
+                <p className="mt-1">
+                  Share your property type, site locality, number of entry/exit gates, desired shift hours, and required
+                  roles (guards, female security personnel, or supervisors). You can also use our structured{" "}
+                  <Link to="/request-deployment" className="font-medium text-[#8B252B] hover:underline">
+                    Request Deployment form
+                  </Link>
+                  .
+                </p>
+              </div>
+              <div className="border-t border-[#DEDEDA] pt-3">
+                <h3 className="text-[15px] font-semibold text-[#222222]">Recruitment enquiries</h3>
+                <p className="mt-1">
+                  Candidates applying for guard or supervisor openings can check active positions on our{" "}
+                  <Link to="/careers" className="font-medium text-[#8B252B] hover:underline">
+                    Careers page
+                  </Link>{" "}
+                  or review our{" "}
+                  <Link to="/training-recruitment" className="font-medium text-[#8B252B] hover:underline">
+                    Training &amp; Recruitment standards
+                  </Link>
+                  .
+                </p>
+              </div>
+            </div>
           </div>
           <div className="min-w-0 lg:col-span-7">
             <h2 className="pub-h2 text-[#222222]">Service coordination process</h2>
@@ -668,6 +870,7 @@ export function IndustriesPage() {
           : [{ name: "Home", path: "/" }, { name: "Industries" }],
         origin,
       ),
+      ...(industry && industry.faqs?.length > 0 ? [buildFaqPageSchema(industry.faqs)] : []),
     ],
   });
 
@@ -774,6 +977,74 @@ export function IndustriesPage() {
                     </ul>
                   </div>
                 </div>
+
+                <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                  <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
+                    <h3 className="text-[16px] font-semibold text-[#222222]">Operational challenges addressed</h3>
+                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                      {industry.operationalChallenges.map((c) => (
+                        <li key={c} className="flex items-start gap-2">
+                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                          <span>{c}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
+                    <h3 className="text-[16px] font-semibold text-[#222222]">Visitor &amp; access management</h3>
+                    <p className="mt-3 text-[14px] leading-[1.6] text-[#555555]">{industry.visitorAndAccessNotes}</p>
+                    <h3 className="mt-5 text-[16px] font-semibold text-[#222222]">Incident reporting &amp; coordination</h3>
+                    <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">{industry.incidentCoordinationNotes}</p>
+                  </div>
+                  <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
+                    <h3 className="text-[16px] font-semibold text-[#222222]">Site deployment &amp; safety notes</h3>
+                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                      {industry.deploymentRequirements.map((d) => (
+                        <li key={d} className="flex items-start gap-2">
+                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                          <span>{d}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-4 border-t border-[#DEDEDA] pt-3 text-[13px] leading-[1.55] text-[#555555]">
+                      <strong className="text-[#222222]">Safety note:</strong> {industry.safetyConsiderations}
+                    </p>
+                  </div>
+                </div>
+
+                {industry.recommendedServices.length > 0 && (
+                  <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
+                    <h3 className="text-[17px] font-semibold text-[#222222]">
+                      Applicable security services for {industry.label.toLowerCase()}
+                    </h3>
+                    <div className="mt-4 flex flex-wrap gap-3">
+                      {industry.recommendedServices.map((svc) => (
+                        <Link
+                          key={svc.slug}
+                          to={`/services/${svc.slug}`}
+                          className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] bg-white px-4 py-2 text-[14px] font-semibold text-[#222222] hover:border-[#8B252B] hover:text-[#8B252B]"
+                        >
+                          <span>{svc.title}</span>
+                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {industry.faqs.length > 0 && (
+                  <div className="max-w-3xl space-y-3">
+                    <h3 className="pub-h3 text-[#222222]">Frequently asked questions for {industry.label.toLowerCase()}</h3>
+                    <div className="space-y-2.5">
+                      {industry.faqs.map((f) => (
+                        <details key={f.q} className="rounded-[4px] border border-[#DEDEDA] bg-white p-4">
+                          <summary className="cursor-pointer text-[15px] font-semibold text-[#222222]">{f.q}</summary>
+                          <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">{f.a}</p>
+                        </details>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </>
             ) : (
               <PublicButton to="/industries" variant="secondary">
@@ -826,6 +1097,13 @@ export function IndustriesPage() {
   );
 }
 
+const COMPANY_PAGE_SECTIONS: Record<string, ContentSectionBlock[]> = {
+  "why-choose-us": WHY_CHOOSE_US_SECTIONS,
+  technology: TECHNOLOGY_SECTIONS,
+  "training-recruitment": TRAINING_RECRUITMENT_SECTIONS,
+  compliance: COMPLIANCE_SECTIONS,
+};
+
 export function SimpleContentPage({
   title,
   subtitle,
@@ -840,8 +1118,9 @@ export function SimpleContentPage({
   const { data: websiteData } = usePublicWebsite();
   const targetSlug = slug || title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const pageItem = (websiteData?.sections?.company_page || []).find((p) => p.slug === targetSlug);
-  const displayPoints: string[] =
-    Array.isArray(pageItem?.data?.points) && pageItem.data.points.length > 0 ? pageItem.data.points : points;
+  const cmsPoints: string[] = Array.isArray(pageItem?.data?.points) ? pageItem.data.points : [];
+  const richSections = COMPANY_PAGE_SECTIONS[targetSlug] || [];
+  const displayPoints = cmsPoints.length > 0 ? cmsPoints : richSections.length > 0 ? [] : points;
   const pageTitle = pageItem?.title || title;
   const pageSubtitle = pageItem?.summary || subtitle;
   const origin = getCanonicalSiteOrigin();
@@ -863,12 +1142,68 @@ export function SimpleContentPage({
         breadcrumbs={[{ label: "Home", to: "/" }, { label: pageTitle }]}
       />
       <section className="pub-section bg-white">
-        <div className="pub-container grid gap-6 md:grid-cols-2">
-          {displayPoints.map((p) => (
-            <div key={p} className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
-              <p className="text-[15px] leading-[1.62] text-[#222222]">{p}</p>
+        <div className="pub-container space-y-10">
+          {pageItem?.data?.body && (
+            <div className="max-w-3xl rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
+              <p className="whitespace-pre-wrap text-[15px] leading-[1.68] text-[#333333]">{pageItem.data.body}</p>
             </div>
-          ))}
+          )}
+
+          {displayPoints.length > 0 && (
+            <div className="grid gap-6 md:grid-cols-2">
+              {displayPoints.map((p) => (
+                <div key={p} className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
+                  <p className="text-[15px] leading-[1.62] text-[#222222]">{p}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {richSections.length > 0 && (
+            <div className="grid gap-6 md:grid-cols-2">
+              {richSections.map((sec) => (
+                <article key={sec.heading} className="flex flex-col rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
+                  <h2 className="pub-h3 text-[#222222]">{sec.heading}</h2>
+                  <p className="mt-3 text-[15px] leading-[1.65] text-[#555555]">{sec.body}</p>
+                  {sec.bullets && sec.bullets.length > 0 && (
+                    <ul className="mt-4 space-y-2 text-[14px] leading-[1.55] text-[#444444]">
+                      {sec.bullets.map((b) => (
+                        <li key={b} className="flex items-start gap-2">
+                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                          <span>{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {sec.linkTo && sec.linkLabel && (
+                    <div className="mt-auto pt-4">
+                      <Link to={sec.linkTo} className="inline-flex items-center gap-1 text-[14px] font-semibold text-[#8B252B] hover:underline">
+                        <span>{sec.linkLabel}</span>
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-col items-start justify-between gap-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 sm:flex-row sm:items-center">
+            <div>
+              <h2 className="pub-h3 text-[#222222]">Discuss your security requirements</h2>
+              <p className="mt-1 text-[14px] text-[#555555]">
+                Speak with our operations team regarding guard deployment, supervision, documentation, or service areas.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <PublicButton to="/request-deployment" variant="primary">
+                Request a Quote
+              </PublicButton>
+              <PublicButton to="/contact" variant="secondary">
+                Contact Us
+              </PublicButton>
+            </div>
+          </div>
         </div>
       </section>
     </>
@@ -1019,8 +1354,58 @@ export function CareersPage() {
                   Apply now
                 </PublicButton>
               </form>
+              <p className="mt-3 text-[12px] text-[#666666]">
+                By applying, you allow RajForce to review your submitted contact details for recruitment screening as
+                outlined in our{" "}
+                <Link to="/privacy" className="font-medium text-[#8B252B] hover:underline">
+                  Privacy Policy
+                </Link>
+                .
+              </p>
             </article>
           ))}
+
+          <div className="grid gap-6 border-t border-[#DEDEDA] pt-8 md:grid-cols-2">
+            <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
+              <h2 className="pub-h3 text-[#222222]">Professional expectations &amp; roles</h2>
+              <ul className="mt-3 space-y-2.5 text-[14px] leading-[1.6] text-[#555555]">
+                {CAREERS_EXPECTATIONS.map((exp) => (
+                  <li key={exp.title} className="flex items-start gap-2">
+                    <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                    <span>
+                      <strong className="text-[#222222]">{exp.title}:</strong> {exp.body}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <Link
+                to="/training-recruitment"
+                className="mt-4 inline-flex items-center gap-1 text-[14px] font-semibold text-[#8B252B] hover:underline"
+              >
+                <span>Read about our Training &amp; Recruitment Process</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
+              <h2 className="pub-h3 text-[#222222]">Candidate privacy &amp; recruitment FAQs</h2>
+              <div className="mt-3 space-y-2.5">
+                {CAREERS_FAQS.map((item) => (
+                  <details key={item.q} className="rounded-[4px] border border-[#DEDEDA] bg-white p-3.5">
+                    <summary className="cursor-pointer text-[14px] font-semibold text-[#222222]">{item.q}</summary>
+                    <p className="mt-2 text-[13px] leading-[1.6] text-[#555555]">{item.a}</p>
+                  </details>
+                ))}
+              </div>
+              <p className="mt-4 text-[12px] text-[#555555]">
+                Questions about applicant data handling are covered in our{" "}
+                <Link to="/privacy" className="font-medium text-[#8B252B] hover:underline">
+                  Privacy Policy
+                </Link>
+                .
+              </p>
+            </div>
+          </div>
         </div>
       </section>
     </>
@@ -1236,12 +1621,24 @@ export function ContactPage() {
                   <option value="CCTV & Site Monitoring">CCTV &amp; Site Monitoring</option>
                   <option value="Careers / Recruitment">Careers / Recruitment</option>
                 </NativeSelect>
-                <Input id="contact-location" name="siteLocation" label="Site city / location" placeholder="e.g. Noida, Gurugram, Pune" className="h-11 rounded-[4px] border-[#DEDEDA] bg-white" />
+                <Input id="contact-location" name="siteLocation" label="Site city / location" placeholder="Enter your city and locality" className="h-11 rounded-[4px] border-[#DEDEDA] bg-white" />
               </div>
               <Textarea id="contact-message" name="message" label="Message" rows={4} placeholder="Share your security requirements, shift timings or questions" required minLength={10} className="rounded-[4px] border-[#DEDEDA] bg-white" />
               <PublicButton type="submit" variant="primary" disabled={submitting} className="w-full sm:w-auto">
                 {submitting ? "Sending..." : "Send message"}
               </PublicButton>
+              <p className="text-[12px] leading-[1.55] text-[#666666]">
+                Information submitted here is used only to respond to your enquiry or recruitment request in line with
+                our{" "}
+                <Link to="/privacy" className="font-medium text-[#8B252B] hover:underline">
+                  Privacy Policy
+                </Link>{" "}
+                and{" "}
+                <Link to="/terms" className="font-medium text-[#8B252B] hover:underline">
+                  Terms &amp; Conditions
+                </Link>
+                .
+              </p>
               {status?.type === "error" && (
                 <p role="alert" className="text-[14px] font-medium text-[#B42318]">
                   {status.text}
@@ -1263,11 +1660,21 @@ function formatPublishedDate(raw?: string | null): string | null {
 }
 
 function insightSectionsToMarkdown(
-  sections: Array<{ heading: string; body: string; bullets?: string[] }>,
+  sections: Array<{
+    heading: string;
+    body: string;
+    subsections?: Array<{ heading: string; body: string }>;
+    bullets?: string[];
+  }>,
 ): string {
   return sections
     .map((sec) => {
       const parts = [`## ${sec.heading}`, sec.body];
+      if (sec.subsections && sec.subsections.length > 0) {
+        for (const sub of sec.subsections) {
+          parts.push(`### ${sub.heading}`, sub.body);
+        }
+      }
       if (sec.bullets && sec.bullets.length > 0) {
         parts.push(sec.bullets.map((b) => `- ${b}`).join("\n"));
       }
@@ -1811,14 +2218,19 @@ export function BlogPostPage() {
 }
 
 export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
-  const title = kind === "privacy" ? "Privacy Policy" : "Terms & Conditions";
-  const { data } = usePublicLiveQuery<{ page: any }>(
-    `/public/pages/${kind}`
-  );
+  const isPrivacy = kind === "privacy";
+  const title = isPrivacy ? "Privacy Policy" : "Terms & Conditions";
+  const meta = isPrivacy ? PRIVACY_POLICY_META : TERMS_META;
+  const defaultSections = isPrivacy ? PRIVACY_POLICY_SECTIONS : TERMS_SECTIONS;
+  const { data } = usePublicLiveQuery<{ page: any }>(`/public/pages/${kind}`);
   const pageData = data?.page || null;
   const origin = getCanonicalSiteOrigin();
   const pageTitle = pageData?.title || title;
-  const pageSummary = pageData?.summary || "Policies governing use of the RajForce platform and services.";
+  const pageSummary =
+    pageData?.summary ||
+    (isPrivacy
+      ? "How RajForce Security Services collects, processes, stores, and protects personal data submitted through forms, authentication portals, and optional analytics."
+      : "Website usage terms, acceptable use, intellectual property, enquiry conditions, and limitation rules for RajForce Security Services.");
 
   useSeoMeta({
     title: `${pageTitle} | RajForce Security Services`,
@@ -1837,13 +2249,60 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
         breadcrumbs={[{ label: "Home", to: "/" }, { label: title }]}
       />
       <section className="pub-section bg-white">
-        <div className="pub-container max-w-3xl space-y-4 text-[16px] leading-[1.65] text-[#555555]">
+        <div className="pub-container max-w-4xl space-y-6 text-[15px] leading-[1.68] text-[#555555]">
           {pageData?.body ? (
-            <p className="whitespace-pre-wrap">{pageData.body}</p>
+            <div className="space-y-4">
+              <p className="whitespace-pre-wrap">{pageData.body}</p>
+            </div>
           ) : (
-            <p>
-              This policy document is pending authorized legal review and publication in Website CMS.
-            </p>
+            <>
+              <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 text-[14px]">
+                <p className="font-semibold text-[#222222]">
+                  Effective Date: {meta.effectiveDate} · Last Updated: {meta.lastUpdated}
+                </p>
+                <p className="mt-1.5 text-[#555555]">{meta.reviewNotice}</p>
+              </div>
+              <div className="space-y-8">
+                {defaultSections.map((section) => (
+                  <section key={`${section.number}-${section.title}`} className="border-b border-[#DEDEDA] pb-6 last:border-b-0">
+                    <h2 className="pub-h3 text-[#222222]">
+                      {section.number}. {section.title}
+                    </h2>
+                    {section.paragraphs.map((p) => (
+                      <p key={p} className="mt-3 text-[15px] leading-[1.68] text-[#555555]">
+                        {p}
+                      </p>
+                    ))}
+                    {section.bullets && section.bullets.length > 0 && (
+                      <ul className="mt-3 space-y-2 text-[14px] leading-[1.6] text-[#444444]">
+                        {section.bullets.map((b) => (
+                          <li key={b} className="flex items-start gap-2">
+                            <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                            <span>{b}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                ))}
+              </div>
+              <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 text-[14px]">
+                <p className="text-[#222222]">
+                  Have privacy questions, data correction requests, or terms enquiries?{" "}
+                  <Link to="/contact" className="font-semibold text-[#8B252B] hover:underline">
+                    Contact RajForce Security Services
+                  </Link>{" "}
+                  or review our{" "}
+                  <Link
+                    to={isPrivacy ? "/terms" : "/privacy"}
+                    className="font-semibold text-[#8B252B] hover:underline"
+                  >
+                    {isPrivacy ? "Terms & Conditions" : "Privacy Policy"}
+                  </Link>
+                  .
+                </p>
+              </div>
+            </>
           )}
         </div>
       </section>
@@ -1852,36 +2311,33 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
 }
 
 export function FaqPage() {
-  const [openIdx, setOpenIdx] = useState<number | null>(0);
+  const [openKey, setOpenKey] = useState<string | null>("0-0");
   const { data: websiteData } = usePublicWebsite();
-  const cmsFaqs = (websiteData?.sections?.faq || []).map((f) => [f.title, f.summary || f.data?.body || ""] as const);
+  const cmsFaqs: Array<{ q: string; a: string; linkTo?: string; linkLabel?: string }> = (
+    websiteData?.sections?.faq || []
+  )
+    .map((f) => ({ q: f.title, a: String(f.summary || f.data?.body || "") }))
+    .filter((f) => Boolean(f.q && f.a));
   const origin = getCanonicalSiteOrigin();
-  const items =
-    cmsFaqs.length > 0
-      ? cmsFaqs
-      : [
-          [
-            "Do you guarantee emergency response?",
-            "Emergency alerts notify designated staff and supervisors immediately. Public emergency services are not auto-contacted unless explicitly integrated.",
-          ],
-          [
-            "Can clients see salary details?",
-            "No. Client portals expose non-sensitive operational workforce and attendance information only.",
-          ],
-          [
-            "Is offline attendance accepted immediately?",
-            "Offline queues sync when connectivity returns and remain unverified until server validation succeeds.",
-          ],
-        ];
+
+  const existingQuestions = new Set(
+    FAQ_CATEGORIES.flatMap((cat) => cat.items.map((item) => item.q.trim().toLowerCase())),
+  );
+  const additionalCmsItems = cmsFaqs.filter((item) => !existingQuestions.has(item.q.trim().toLowerCase()));
+  const categories =
+    additionalCmsItems.length > 0
+      ? [{ category: "Published Agency Updates", items: additionalCmsItems }, ...FAQ_CATEGORIES]
+      : FAQ_CATEGORIES;
+  const allFlatFaqs = categories.flatMap((cat) => cat.items.map((item) => ({ q: item.q, a: item.a })));
 
   useSeoMeta({
     title: "Frequently Asked Questions | RajForce Security Services",
     description:
-      "Operational and commercial answers for prospective clients and applicants regarding security guard deployment, attendance tracking, and supervision.",
+      "Detailed answers on RajForce security services, guard responsibilities, supervision, pricing factors, deployment steps, recruitment, and customer privacy.",
     path: "/faq",
     structuredData: [
       buildBreadcrumbListSchema([{ name: "Home", path: "/" }, { name: "FAQ" }], origin),
-      buildFaqPageSchema(items.map(([q, a]) => ({ q, a }))),
+      buildFaqPageSchema(allFlatFaqs),
     ],
   });
 
@@ -1889,35 +2345,54 @@ export function FaqPage() {
     <>
       <PublicPageHeader
         title="Frequently Asked Questions"
-        subtitle="Operational and commercial answers for prospective clients and applicants."
+        subtitle="Clear, categorized answers covering security services, personnel training, deployment workflows, pricing factors, careers, and data privacy."
         breadcrumbs={[{ label: "Home", to: "/" }, { label: "FAQ" }]}
       />
       <section className="pub-section bg-white">
-        <div className="pub-container max-w-3xl">
-          <div className="divide-y divide-[#DEDEDA] border-y border-[#DEDEDA]">
-            {items.map(([q, a], idx) => {
-              const isOpen = openIdx === idx;
-              return (
-                <div key={q}>
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => setOpenIdx(isOpen ? null : idx)}
-                    className="flex min-h-[56px] w-full items-center justify-between gap-4 py-4 text-left text-[16px] font-semibold text-[#222222] hover:text-[#8B252B]"
-                  >
-                    <span>{q}</span>
-                    <ChevronDown
-                      className={`h-5 w-5 shrink-0 text-[#666666] transition-transform ${
-                        isOpen ? "rotate-180 text-[#8B252B]" : ""
-                      }`}
-                      aria-hidden="true"
-                    />
-                  </button>
-                  {isOpen && <p className="pb-5 text-[15px] leading-[1.6] text-[#555555]">{a}</p>}
-                </div>
-              );
-            })}
-          </div>
+        <div className="pub-container max-w-4xl space-y-10">
+          {categories.map((group, catIdx) => (
+            <div key={group.category} className="space-y-3">
+              <h2 className="pub-h2 text-[#222222]">{group.category}</h2>
+              <div className="divide-y divide-[#DEDEDA] border-y border-[#DEDEDA]">
+                {group.items.map((item, itemIdx) => {
+                  const itemKey = `${catIdx}-${itemIdx}`;
+                  const panelId = `faq-panel-${itemKey}`;
+                  const isOpen = openKey === itemKey;
+                  return (
+                    <div key={item.q}>
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        aria-controls={panelId}
+                        onClick={() => setOpenKey(isOpen ? null : itemKey)}
+                        className="flex min-h-[56px] w-full items-center justify-between gap-4 py-4 text-left text-[16px] font-semibold text-[#222222] hover:text-[#8B252B]"
+                      >
+                        <span>{item.q}</span>
+                        <ChevronDown
+                          className={`h-5 w-5 shrink-0 text-[#666666] transition-transform ${
+                            isOpen ? "rotate-180 text-[#8B252B]" : ""
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                      <div id={panelId} className={isOpen ? "pb-5" : "hidden"}>
+                        <p className="text-[15px] leading-[1.65] text-[#555555]">{item.a}</p>
+                        {item.linkTo && item.linkLabel && (
+                          <Link
+                            to={item.linkTo}
+                            className="mt-2.5 inline-flex items-center gap-1 text-[14px] font-semibold text-[#8B252B] hover:underline"
+                          >
+                            <span>{item.linkLabel}</span>
+                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       </section>
     </>

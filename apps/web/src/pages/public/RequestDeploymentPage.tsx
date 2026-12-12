@@ -280,6 +280,18 @@ export function RequestDeploymentPage() {
                   </div>
                 </dl>
                 {error && <p role="alert" className="text-[14px] font-medium text-[#B42318]">{error}</p>}
+                <p className="text-[12px] leading-[1.55] text-[#666666]">
+                  Submitted site and contact details are used solely to review your security deployment request and
+                  prepare a proposal in accordance with our{" "}
+                  <a href="/privacy" className="font-medium text-[#8B252B] hover:underline">
+                    Privacy Policy
+                  </a>{" "}
+                  and{" "}
+                  <a href="/terms" className="font-medium text-[#8B252B] hover:underline">
+                    Terms &amp; Conditions
+                  </a>
+                  .
+                </p>
                 <div className="flex flex-wrap gap-3">
                   <PublicButton variant="secondary" onClick={() => setStep(4)}>Back</PublicButton>
                   <PublicButton variant="primary" disabled={submitting} onClick={() => void submit()}>

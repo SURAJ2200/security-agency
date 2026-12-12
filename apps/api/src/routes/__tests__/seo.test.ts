@@ -86,6 +86,7 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     expect(xml).toContain("<loc>https://rajforcesecurity.com/</loc>");
     expect(xml).toContain("<loc>https://rajforcesecurity.com/services/corporate-office-security</loc>");
     expect(xml).toContain("<loc>https://rajforcesecurity.com/industries/corporate-offices</loc>");
+    expect(xml).toContain("<loc>https://rajforcesecurity.com/blog/planning-event-security-and-crowd-management</loc>");
     expect(xml).toContain("<loc>https://rajforcesecurity.com/blog/custom-cms-security-guide</loc>");
     expect(xml).toContain("<lastmod>2026-12-12</lastmod>");
     expect(xml).toContain("<loc>https://rajforcesecurity.com/services/vip-protection-services</loc>");
@@ -110,6 +111,8 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     const text = await res.text();
     expect(text).toContain("User-agent: *");
     expect(text).toContain("Allow: /");
+    expect(text).toContain("Allow: /api/public/");
+    expect(text).toContain("Allow: /api/cms/");
     expect(text).toContain("Disallow: /app/");
     expect(text).toContain("Disallow: /api/");
     expect(text).toContain("Disallow: /login");
@@ -375,5 +378,35 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     expect(html).toContain('"@type":"PostalAddress"');
     expect(html).toContain('"addressLocality":"Noida"');
     expect(html).not.toContain('"aggregateRating"');
+  });
+
+  it("emits rich crawlable SSR content and matching FAQPage schema across /faq, /privacy, /terms, and /services/event-security", async () => {
+    process.env.SITE_URL = "https://rajforcesecurity.com";
+
+    const faqRes = await app.request("/api/public/page-html?path=/faq");
+    expect(faqRes.status).toBe(200);
+    const faqHtml = await faqRes.text();
+    expect(faqHtml).toContain("General Security Services");
+    expect(faqHtml).toContain("Privacy and Customer Information");
+    expect(faqHtml).toContain('"@type":"FAQPage"');
+    expect(faqHtml).toContain("How are security service charges determined?");
+
+    const privacyRes = await app.request("/api/public/page-html?path=/privacy");
+    expect(privacyRes.status).toBe(200);
+    const privacyHtml = await privacyRes.text();
+    expect(privacyHtml).toContain("Identity of the Website Operator");
+    expect(privacyHtml).toContain("Cookies and Browser Storage");
+    expect(privacyHtml).toContain("Digital Personal Data Protection Act, 2023");
+
+    const termsRes = await app.request("/api/public/page-html?path=/terms");
+    expect(termsRes.status).toBe(200);
+    const termsHtml = await termsRes.text();
+    expect(termsHtml).toContain("Distinction Between Website Terms and Commercial Service Contracts");
+
+    const eventRes = await app.request("/api/public/page-html?path=/services/event-security");
+    expect(eventRes.status).toBe(200);
+    const eventHtml = await eventRes.text();
+    expect(eventHtml).toContain('"@type":"Service"');
+    expect(eventHtml).toContain("/request-deployment?service=event-security");
   });
 });

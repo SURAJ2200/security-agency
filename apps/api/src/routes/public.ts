@@ -5,14 +5,26 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   BRAND,
+  CAREERS_EXPECTATIONS,
+  CAREERS_FAQS,
+  COMPLIANCE_SECTIONS,
+  FAQ_CATEGORIES,
   INDUSTRY_SEO_CATALOG,
   INDUSTRY_SLUGS,
   INSIGHT_SEO_CATALOG,
   INSIGHT_SLUGS,
+  PRIVACY_POLICY_META,
+  PRIVACY_POLICY_SECTIONS,
   PUBLIC_STATIC_PAGE_META,
   PUBLIC_STATIC_ROUTES,
   SERVICE_SEO_CATALOG,
   SERVICE_SLUGS,
+  TECHNOLOGY_SECTIONS,
+  TERMS_META,
+  TERMS_SECTIONS,
+  TRAINING_RECRUITMENT_SECTIONS,
+  WHY_CHOOSE_US_SECTIONS,
+  type ContentSectionBlock,
   type IndustrySlug,
   type InsightSlug,
   type ServiceSlug,
@@ -29,6 +41,7 @@ import {
   normalizePagePathname,
   renderSeoHtmlDocument,
   resolveSiteUrl,
+  type HtmlSeoSection,
   type PublicSeoBranding,
   type SitemapEntry,
 } from "../lib/seo.js";
@@ -733,6 +746,10 @@ publicRoutes.get("/page-html", async (c) => {
     let heading = staticMeta.heading;
     let imageUrl = staticMeta.imagePath;
     let imageAlt = staticMeta.imageAlt;
+    let cmsCompanyBody: string | null = null;
+    const ssrSections: HtmlSeoSection[] = [];
+    const ssrFaqs: Array<{ q: string; a: string }> = [];
+    const ssrLinks: Array<{ label: string; to: string }> = [];
 
     if (pathname === "/" && city) {
       title = `RajForce Security Services in ${city} — Trained Security Guards & Facility Protection`;
@@ -774,10 +791,231 @@ publicRoutes.get("/page-html", async (c) => {
             title = `${row.title} | ${BRAND.name}`;
           }
           if (row?.summary) description = row.summary;
+          const parsedBody = parseJsonSafe(row?.body_json).body;
+          if (typeof parsedBody === "string" && parsedBody.trim()) {
+            cmsCompanyBody = parsedBody.trim();
+          }
         }
       }
     } catch {
       // Keep static meta on transient DB error
+    }
+
+    const toHtmlSections = (blocks: ContentSectionBlock[]): HtmlSeoSection[] =>
+      blocks.map((b) => ({
+        heading: b.heading,
+        paragraphs: [b.body],
+        bullets: b.bullets,
+        links: b.linkTo && b.linkLabel ? [{ label: b.linkLabel, to: b.linkTo }] : undefined,
+      }));
+
+    if (pathname === "/") {
+      ssrSections.push(
+        {
+          heading: "Security Guard & Facility Manpower Services",
+          paragraphs: [
+            "RajForce Security Services deploys screened, uniformed personnel across residential societies, corporate workplaces, factories, warehouses, retail centres, healthcare campuses, and special events.",
+          ],
+          links: SERVICE_SLUGS.map((slug) => ({
+            label: SERVICE_SEO_CATALOG[slug].title,
+            to: `/services/${slug}`,
+          })),
+        },
+        {
+          heading: "Industries We Serve",
+          paragraphs: [
+            "Dedicated security planning adapted to sector-specific access control, visitor screening, and shift supervision requirements.",
+          ],
+          links: INDUSTRY_SLUGS.map((slug) => ({
+            label: INDUSTRY_SEO_CATALOG[slug].label,
+            to: `/industries/${slug}`,
+          })),
+        },
+      );
+      ssrLinks.push(
+        { label: "Why Choose RajForce", to: "/why-choose-us" },
+        { label: "Training & Recruitment", to: "/training-recruitment" },
+        { label: "Compliance & Governance", to: "/compliance" },
+        { label: "Frequently Asked Questions", to: "/faq" },
+        { label: "Request a Security Quotation", to: "/request-deployment" },
+      );
+    } else if (pathname === "/services") {
+      ssrSections.push({
+        heading: "All Security & Manpower Services",
+        links: SERVICE_SLUGS.map((slug) => ({
+          label: `${SERVICE_SEO_CATALOG[slug].title} — ${SERVICE_SEO_CATALOG[slug].description}`,
+          to: `/services/${slug}`,
+        })),
+      });
+    } else if (pathname === "/industries") {
+      ssrSections.push({
+        heading: "Sectors Protected by RajForce",
+        links: INDUSTRY_SLUGS.map((slug) => ({
+          label: `${INDUSTRY_SEO_CATALOG[slug].label} — ${INDUSTRY_SEO_CATALOG[slug].description}`,
+          to: `/industries/${slug}`,
+        })),
+      });
+    } else if (pathname === "/about") {
+      ssrSections.push(
+        {
+          heading: "Mission, Vision & Accountability",
+          paragraphs: [
+            cmsCompanyBody ||
+              "RajForce plans and delivers structured physical security deployments supported by field supervisor visits, verified attendance records, and clear post orders.",
+          ],
+        },
+        {
+          heading: "Explore Services & Standards",
+          links: [
+            { label: "Why Choose RajForce", to: "/why-choose-us" },
+            { label: "Our Technology", to: "/technology" },
+            { label: "Training & Recruitment", to: "/training-recruitment" },
+            { label: "Compliance & Governance", to: "/compliance" },
+          ],
+        },
+      );
+    } else if (pathname === "/why-choose-us") {
+      if (cmsCompanyBody) ssrSections.push({ heading: "Overview", paragraphs: [cmsCompanyBody] });
+      ssrSections.push(...toHtmlSections(WHY_CHOOSE_US_SECTIONS));
+    } else if (pathname === "/technology") {
+      if (cmsCompanyBody) ssrSections.push({ heading: "Overview", paragraphs: [cmsCompanyBody] });
+      ssrSections.push(...toHtmlSections(TECHNOLOGY_SECTIONS));
+    } else if (pathname === "/training-recruitment") {
+      if (cmsCompanyBody) ssrSections.push({ heading: "Overview", paragraphs: [cmsCompanyBody] });
+      ssrSections.push(...toHtmlSections(TRAINING_RECRUITMENT_SECTIONS));
+    } else if (pathname === "/compliance") {
+      if (cmsCompanyBody) ssrSections.push({ heading: "Overview", paragraphs: [cmsCompanyBody] });
+      ssrSections.push(...toHtmlSections(COMPLIANCE_SECTIONS));
+    } else if (pathname === "/careers") {
+      ssrSections.push({
+        heading: "Professional Expectations & Roles",
+        bullets: CAREERS_EXPECTATIONS.map((e) => `${e.title}: ${e.body}`),
+        links: [{ label: "Training & Recruitment Process", to: "/training-recruitment" }],
+      });
+      ssrFaqs.push(...CAREERS_FAQS);
+      try {
+        const today = new Date().toISOString().slice(0, 10);
+        const jobs = (await db
+          .prepare(
+            `SELECT title, location FROM job_listings WHERE status = 'open' AND published = 1 AND (closing_date IS NULL OR closing_date = '' OR closing_date >= ?) ORDER BY created_at DESC`,
+          )
+          .all(today)) as Array<{ title: string; location?: string | null }>;
+        if (jobs.length > 0) {
+          ssrSections.unshift({
+            heading: "Current Open Positions",
+            bullets: jobs.map((j) => (j.location ? `${j.title} — ${j.location}` : j.title)),
+          });
+        }
+      } catch {
+        // Ignore transient job query error
+      }
+    } else if (pathname === "/contact") {
+      ssrSections.push({
+        heading: "Security Quotation & Recruitment Enquiries",
+        paragraphs: [
+          "Share your site city, property type, entry gates, preferred shift hours, and required personnel count for a tailored security deployment proposal.",
+        ],
+        links: [
+          { label: "Request Deployment Proposal", to: "/request-deployment" },
+          { label: "View Careers & Guard Openings", to: "/careers" },
+          { label: "Privacy Policy", to: "/privacy" },
+        ],
+      });
+    } else if (pathname === "/blog") {
+      let dbPosts: Array<{ slug: string; title: string }> = [];
+      try {
+        dbPosts = (await db
+          .prepare(
+            `SELECT slug, title FROM cms_items WHERE section_type = 'blog' AND status = 'published' ORDER BY published_at DESC`,
+          )
+          .all()) as Array<{ slug: string; title: string }>;
+      } catch {
+        // Ignore transient blog query error
+      }
+      const seen = new Set(dbPosts.map((p) => p.slug));
+      const postLinks = [
+        ...dbPosts.map((p) => ({ label: p.title, to: `/blog/${p.slug}` })),
+        ...INSIGHT_SLUGS.filter((slug) => !seen.has(slug)).map((slug) => ({
+          label: INSIGHT_SEO_CATALOG[slug].title,
+          to: `/blog/${slug}`,
+        })),
+      ];
+      ssrSections.push({
+        heading: "Published Security Insights & Customer Guides",
+        links: postLinks,
+      });
+    } else if (pathname === "/faq") {
+      const seenQs = new Set<string>();
+      try {
+        const cmsFaqRows = (await db
+          .prepare(`SELECT title, summary, body_json FROM cms_items WHERE section_type = 'faq' AND status = 'published'`)
+          .all()) as Array<{ title?: string; summary?: string; body_json?: string }>;
+        const publishedFaqs: Array<{ q: string; a: string }> = [];
+        for (const r of cmsFaqRows) {
+          const q = (r.title || "").trim();
+          const parsedBody = parseJsonSafe(r.body_json).body;
+          const a = (r.summary || (typeof parsedBody === "string" ? parsedBody : "") || "").trim();
+          if (q && a) {
+            seenQs.add(q.toLowerCase());
+            publishedFaqs.push({ q, a });
+            ssrFaqs.push({ q, a });
+          }
+        }
+        if (publishedFaqs.length > 0) {
+          ssrSections.push({
+            heading: "Published Agency Updates",
+            bullets: publishedFaqs.map((f) => `${f.q} — ${f.a}`),
+          });
+        }
+      } catch {
+        // Ignore transient FAQ query error
+      }
+      for (const cat of FAQ_CATEGORIES) {
+        const items = cat.items.filter((it) => !seenQs.has(it.q.trim().toLowerCase()));
+        if (items.length > 0) {
+          ssrSections.push({
+            heading: cat.category,
+            links: items
+              .filter((it) => it.linkTo && it.linkLabel)
+              .map((it) => ({ label: it.linkLabel!, to: it.linkTo! })),
+          });
+          for (const it of items) {
+            ssrFaqs.push({ q: it.q, a: it.a });
+          }
+        }
+      }
+    } else if (pathname === "/privacy") {
+      if (cmsCompanyBody) {
+        ssrSections.push({ heading: "Published Privacy Policy", paragraphs: [cmsCompanyBody] });
+      } else {
+        ssrSections.push({
+          heading: `Policy Notice (Effective ${PRIVACY_POLICY_META.effectiveDate})`,
+          paragraphs: [PRIVACY_POLICY_META.reviewNotice],
+        });
+        ssrSections.push(
+          ...PRIVACY_POLICY_SECTIONS.map((s) => ({
+            heading: `${s.number}. ${s.title}`,
+            paragraphs: s.paragraphs,
+            bullets: s.bullets,
+          })),
+        );
+      }
+    } else if (pathname === "/terms") {
+      if (cmsCompanyBody) {
+        ssrSections.push({ heading: "Published Terms & Conditions", paragraphs: [cmsCompanyBody] });
+      } else {
+        ssrSections.push({
+          heading: `Terms Notice (Effective ${TERMS_META.effectiveDate})`,
+          paragraphs: [TERMS_META.reviewNotice],
+        });
+        ssrSections.push(
+          ...TERMS_SECTIONS.map((s) => ({
+            heading: `${s.number}. ${s.title}`,
+            paragraphs: s.paragraphs,
+            bullets: s.bullets,
+          })),
+        );
+      }
     }
 
     const structuredData: Array<Record<string, unknown>> = [];
@@ -793,6 +1031,20 @@ publicRoutes.get("/page-html", async (c) => {
     } else if (pathname === "/about" || pathname === "/contact") {
       structuredData.push(businessSchema);
     }
+    if (pathname === "/faq" && ssrFaqs.length > 0) {
+      structuredData.push({
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        mainEntity: ssrFaqs.map((item) => ({
+          "@type": "Question",
+          name: item.q,
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: item.a,
+          },
+        })),
+      });
+    }
     if (staticMeta.breadcrumbs) {
       structuredData.push(buildSsrBreadcrumbs(staticMeta.breadcrumbs, siteUrl));
     }
@@ -807,6 +1059,9 @@ publicRoutes.get("/page-html", async (c) => {
       imageAlt,
       heading,
       bodyText: description,
+      sections: ssrSections,
+      faqs: ssrFaqs,
+      links: ssrLinks,
       structuredData,
       branding,
       gscVerificationToken,
@@ -848,6 +1103,64 @@ publicRoutes.get("/page-html", async (c) => {
         const imageAlt = (bj.imageAlt as string) || staticSvc?.imageAlt || name;
         const title = city ? `${name} in ${city} | ${BRAND.name}` : `${name} | ${BRAND.name}`;
 
+        const responsibilities = Array.isArray(bj.responsibilities) ? (bj.responsibilities as string[]) : [];
+        const benefits = Array.isArray(bj.benefits) ? (bj.benefits as string[]) : [];
+        const processSteps = Array.isArray(bj.process) ? (bj.process as string[]) : [];
+        const cmsFaqs = Array.isArray(bj.faqs)
+          ? (bj.faqs as Array<{ q?: string; a?: string }>).filter(
+              (f): f is { q: string; a: string } => Boolean(f?.q && f?.a),
+            )
+          : [];
+        const svcSections: HtmlSeoSection[] = [];
+        if (typeof bj.body === "string" && bj.body.trim()) {
+          svcSections.push({ heading: "Service overview", paragraphs: [bj.body.trim()] });
+        }
+        if (responsibilities.length > 0) {
+          svcSections.push({ heading: "What this service includes", bullets: responsibilities });
+        }
+        if (benefits.length > 0) {
+          svcSections.push({ heading: "Practical benefits", bullets: benefits });
+        }
+        if (processSteps.length > 0) {
+          svcSections.push({ heading: "Service coordination process", bullets: processSteps });
+        }
+        const relatedServiceLinks = SERVICE_SLUGS.filter((s) => s !== slug)
+          .slice(0, 4)
+          .map((s) => ({ label: SERVICE_SEO_CATALOG[s].title, to: `/services/${s}` }));
+
+        const structuredData: Array<Record<string, unknown>> = [
+          businessSchema,
+          {
+            "@context": "https://schema.org",
+            "@type": "Service",
+            name,
+            serviceType: name,
+            description,
+            url: canonicalUrl,
+            areaServed: branding.serviceAreas.length > 0 ? branding.serviceAreas : city || "India",
+            provider: { "@id": `${siteUrl}/#organization` },
+          },
+          buildSsrBreadcrumbs(
+            [
+              { name: "Home", path: "/" },
+              { name: "Services", path: "/services" },
+              { name },
+            ],
+            siteUrl,
+          ),
+        ];
+        if (cmsFaqs.length > 0) {
+          structuredData.push({
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            mainEntity: cmsFaqs.map((item) => ({
+              "@type": "Question",
+              name: item.q,
+              acceptedAnswer: { "@type": "Answer", text: item.a },
+            })),
+          });
+        }
+
         const html = renderSeoHtmlDocument({
           status: 200,
           title,
@@ -858,27 +1171,14 @@ publicRoutes.get("/page-html", async (c) => {
           imageAlt,
           heading: name,
           bodyText: description,
-          structuredData: [
-            businessSchema,
-            {
-              "@context": "https://schema.org",
-              "@type": "Service",
-              name,
-              serviceType: name,
-              description,
-              url: canonicalUrl,
-              areaServed: branding.serviceAreas.length > 0 ? branding.serviceAreas : city || "India",
-              provider: { "@id": `${siteUrl}/#organization` },
-            },
-            buildSsrBreadcrumbs(
-              [
-                { name: "Home", path: "/" },
-                { name: "Services", path: "/services" },
-                { name },
-              ],
-              siteUrl,
-            ),
+          sections: svcSections,
+          faqs: cmsFaqs,
+          links: [
+            { label: `Request a Quote for ${name}`, to: `/request-deployment?service=${encodeURIComponent(slug)}` },
+            { label: "Contact RajForce Security Services", to: "/contact" },
+            ...relatedServiceLinks,
           ],
+          structuredData,
           branding,
           gscVerificationToken,
         });
@@ -911,6 +1211,16 @@ publicRoutes.get("/page-html", async (c) => {
         const imageAlt = (bj.imageAlt as string) || staticInd?.imageAlt || label;
         const title = `${label} Security Services${city ? ` in ${city}` : ""} | ${BRAND.shortName}`;
 
+        const roles = Array.isArray(bj.roles) ? (bj.roles as string[]) : [];
+        const recommendedSlug = (bj.recommendedServiceSlug as string) || null;
+        const indSections: HtmlSeoSection[] = [];
+        if (roles.length > 0) {
+          indSections.push({ heading: "Typical personnel deployed", bullets: roles });
+        }
+        const otherIndustryLinks = INDUSTRY_SLUGS.filter((s) => s !== slug)
+          .slice(0, 4)
+          .map((s) => ({ label: INDUSTRY_SEO_CATALOG[s].label, to: `/industries/${s}` }));
+
         const html = renderSeoHtmlDocument({
           status: 200,
           title,
@@ -921,6 +1231,19 @@ publicRoutes.get("/page-html", async (c) => {
           imageAlt,
           heading,
           bodyText: description,
+          sections: indSections,
+          links: [
+            ...(recommendedSlug && (SERVICE_SEO_CATALOG as Record<string, { title: string }>)[recommendedSlug]
+              ? [
+                  {
+                    label: (SERVICE_SEO_CATALOG as Record<string, { title: string }>)[recommendedSlug].title,
+                    to: `/services/${recommendedSlug}`,
+                  },
+                ]
+              : []),
+            { label: `Request a Quote for ${label}`, to: `/request-deployment` },
+            ...otherIndustryLinks,
+          ],
           structuredData: [
             buildSsrBreadcrumbs(
               [
@@ -980,6 +1303,7 @@ publicRoutes.get("/page-html", async (c) => {
         const publishedTime = cmsPost?.published_at || null;
         const author = (bj.author as string) || null;
 
+        const postBodyText = typeof bj.body === "string" && bj.body.trim() ? bj.body.trim() : null;
         const html = renderSeoHtmlDocument({
           status: 200,
           title: seoTitle,
@@ -992,6 +1316,12 @@ publicRoutes.get("/page-html", async (c) => {
           publishedTime,
           heading: postTitle,
           bodyText: description,
+          sections: postBodyText ? [{ heading: "Article Overview", paragraphs: [postBodyText.slice(0, 1200)] }] : [],
+          links: [
+            { label: "Back to Security Insights", to: "/blog" },
+            { label: "Explore Security Services", to: "/services" },
+            { label: "Request a Quote", to: "/request-deployment" },
+          ],
           structuredData: [
             businessSchema,
             {

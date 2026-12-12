@@ -36,6 +36,13 @@ export type PublicSeoBranding = {
   copyrightText: string | null;
 };
 
+export type HtmlSeoSection = {
+  heading: string;
+  paragraphs?: string[];
+  bullets?: string[];
+  links?: Array<{ label: string; to: string }>;
+};
+
 export type HtmlSeoPayload = {
   status: number;
   title: string;
@@ -48,6 +55,9 @@ export type HtmlSeoPayload = {
   publishedTime?: string | null;
   heading?: string;
   bodyText?: string;
+  sections?: HtmlSeoSection[];
+  faqs?: Array<{ q: string; a: string }>;
+  links?: Array<{ label: string; to: string }>;
   structuredData?: Array<Record<string, unknown>>;
   branding?: PublicSeoBranding | null;
   gscVerificationToken?: string | null;
@@ -224,6 +234,8 @@ export function buildRobotsTxt(opts: { siteUrl: string; isPreview: boolean }): s
     return [
       "User-agent: *",
       "Allow: /",
+      "Allow: /api/public/",
+      "Allow: /api/cms/",
       "Disallow: /app/",
       "Disallow: /api/",
       "",
@@ -234,6 +246,8 @@ export function buildRobotsTxt(opts: { siteUrl: string; isPreview: boolean }): s
   return [
     "User-agent: *",
     "Allow: /",
+    "Allow: /api/public/",
+    "Allow: /api/cms/",
     "Disallow: /app/",
     "Disallow: /api/",
     "Disallow: /login",
@@ -387,6 +401,58 @@ function buildInitialRootContent(payload: HtmlSeoPayload): string {
       : null,
   ].filter((v): v is string => Boolean(v));
 
+  const sectionsHtml = (payload.sections || [])
+    .map((sec) => {
+      const parts = [`    <section style="margin-top:20px">`, `      <h2>${escapeHtml(sec.heading)}</h2>`];
+      for (const p of sec.paragraphs || []) {
+        if (p) parts.push(`      <p>${escapeHtml(p)}</p>`);
+      }
+      if (sec.bullets && sec.bullets.length > 0) {
+        parts.push("      <ul>");
+        for (const b of sec.bullets) {
+          parts.push(`        <li>${escapeHtml(b)}</li>`);
+        }
+        parts.push("      </ul>");
+      }
+      if (sec.links && sec.links.length > 0) {
+        parts.push("      <ul>");
+        for (const lnk of sec.links) {
+          parts.push(`        <li><a href="${escapeHtml(lnk.to)}">${escapeHtml(lnk.label)}</a></li>`);
+        }
+        parts.push("      </ul>");
+      }
+      parts.push("    </section>");
+      return parts.join("\n");
+    })
+    .join("\n");
+
+  const faqsHtml =
+    payload.faqs && payload.faqs.length > 0
+      ? [
+          '    <section style="margin-top:24px">',
+          "      <h2>Frequently Asked Questions</h2>",
+          ...payload.faqs.map(
+            (item) =>
+              `      <article style="margin-top:12px"><h3>${escapeHtml(item.q)}</h3><p>${escapeHtml(item.a)}</p></article>`,
+          ),
+          "    </section>",
+        ].join("\n")
+      : "";
+
+  const linksHtml =
+    payload.links && payload.links.length > 0
+      ? [
+          '    <nav aria-label="Related pages" style="margin-top:20px">',
+          "      <h2>Explore Related Pages</h2>",
+          "      <ul>",
+          ...payload.links.map(
+            (lnk) => `        <li><a href="${escapeHtml(lnk.to)}">${escapeHtml(lnk.label)}</a></li>`,
+          ),
+          "      </ul>",
+          "    </nav>",
+        ].join("\n")
+      : "";
+
   return [
     '<div class="rf-ssr-shell" style="max-width:1040px;margin:0 auto;padding:24px 16px;font-family:system-ui,sans-serif;color:#222222">',
     "  <header>",
@@ -395,18 +461,32 @@ function buildInitialRootContent(payload: HtmlSeoPayload): string {
     '      <a href="/about">About Us</a> · ',
     '      <a href="/services">Services</a> · ',
     '      <a href="/industries">Industries</a> · ',
+    '      <a href="/why-choose-us">Why Choose Us</a> · ',
     '      <a href="/blog">Insights</a> · ',
     '      <a href="/careers">Careers</a> · ',
+    '      <a href="/faq">FAQ</a> · ',
     '      <a href="/contact">Contact</a>',
     "    </nav>",
     "  </header>",
     "  <main>",
     `    <h1>${escapeHtml(payload.heading || payload.title)}</h1>`,
     `    <p>${escapeHtml(payload.bodyText || payload.description)}</p>`,
+    sectionsHtml,
+    faqsHtml,
+    linksHtml,
     napParts.length > 0
       ? `    <address>${napParts.map((part) => escapeHtml(part)).join(" | ")}</address>`
       : "",
     "  </main>",
+    '  <footer style="margin-top:24px;border-top:1px solid #DEDEDA;padding-top:12px">',
+    '    <nav aria-label="Footer navigation">',
+    '      <a href="/technology">Technology</a> · ',
+    '      <a href="/training-recruitment">Training &amp; Recruitment</a> · ',
+    '      <a href="/compliance">Compliance</a> · ',
+    '      <a href="/privacy">Privacy Policy</a> · ',
+    '      <a href="/terms">Terms &amp; Conditions</a>',
+    "    </nav>",
+    "  </footer>",
     "</div>",
   ]
     .filter(Boolean)

@@ -89,6 +89,7 @@ export const INSIGHT_SLUGS = [
   "security-personnel-requirements-for-commercial-workplaces",
   "information-to-prepare-before-requesting-a-security-quotation",
   "understanding-cctv-monitoring-and-responsible-information-handling",
+  "planning-event-security-and-crowd-management",
 ] as const;
 
 export type InsightSlug = (typeof INSIGHT_SLUGS)[number];

@@ -545,11 +545,14 @@ export function HomePage() {
                 </div>
               ))}
             </div>
-            <div className="mt-8">
-              <PublicButton to="/about" variant="secondary">
-                About RajForce
-              </PublicButton>
-            </div>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <PublicButton to="/about" variant="secondary">
+                  About RajForce
+                </PublicButton>
+                <PublicButton to="/why-choose-us" variant="ghost">
+                  Why Choose Us →
+                </PublicButton>
+              </div>
           </div>
         </div>
       </section>
@@ -801,7 +804,12 @@ export function HomePage() {
       {/* Section I: Frequently Asked Questions */}
       <section className="pub-section border-t border-[#DEDEDA] bg-[#F5F4F0]">
         <div className="pub-container max-w-3xl">
-          <h2 className="pub-h2 text-[#222222]">Frequently asked questions</h2>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <h2 className="pub-h2 text-[#222222]">Frequently asked questions</h2>
+            <Link to="/faq" className="text-[14px] font-semibold text-[#8B252B] hover:underline">
+              View all FAQs →
+            </Link>
+          </div>
           <div className="mt-6 divide-y divide-[#DEDEDA] border-y border-[#DEDEDA] bg-white">
             {faqs.map((faq, idx) => {
               const isOpen = openFaq === idx;
@@ -840,14 +848,45 @@ export function HomePage() {
           <div className="min-w-0 lg:col-span-5">
             <h2 className="pub-h2 text-[#222222]">Request a tailored security proposal</h2>
             <p className="mt-3 text-[16px] leading-[1.62] text-[#555555]">
-              Share your site location and staffing needs. Our sales and operations team will follow up to schedule an
-              assessment and prepare a quotation.
+              Share your site location, property type, and shift staffing needs. Our sales and operations team will
+              review your requirements, arrange a site assessment, and prepare a tailored quotation.
             </p>
+            {(branding?.phone || branding?.email || branding?.address || (branding?.serviceAreas && branding.serviceAreas.length > 0)) && (
+              <address className="mt-5 not-italic space-y-1 text-[14px] text-[#555555]">
+                <p className="font-semibold text-[#222222]">{branding?.legalName || branding?.name || "RajForce Security Services"}</p>
+                {branding?.address && <p>{branding.address}</p>}
+                {branding?.phone && (
+                  <p>
+                    Phone:{" "}
+                    <a href={`tel:${branding.phone}`} className="font-medium text-[#222222] hover:text-[#8B252B]">
+                      {branding.phone}
+                    </a>
+                  </p>
+                )}
+                {branding?.email && (
+                  <p>
+                    Email:{" "}
+                    <a href={`mailto:${branding.email}`} className="font-medium text-[#222222] hover:text-[#8B252B]">
+                      {branding.email}
+                    </a>
+                  </p>
+                )}
+                {branding?.serviceAreas && branding.serviceAreas.length > 0 && (
+                  <p>Service Areas: {branding.serviceAreas.join(", ")}</p>
+                )}
+              </address>
+            )}
             <div className="mt-6 space-y-2 text-[15px] text-[#555555]">
               <p>
                 Need a full multi-site deployment specification?{" "}
                 <Link to="/request-deployment" className="font-semibold text-[#8B252B] hover:underline">
                   Use our detailed deployment request form →
+                </Link>
+              </p>
+              <p>
+                Prefer a general enquiry?{" "}
+                <Link to="/contact" className="font-semibold text-[#8B252B] hover:underline">
+                  Visit our Contact page →
                 </Link>
               </p>
             </div>
@@ -938,6 +977,23 @@ export function HomePage() {
                 {submitting ? "Submitting..." : "Submit quotation request"}
               </PublicButton>
 
+              <p className="text-[12px] text-[#666666]">
+                By submitting this form, you acknowledge our{" "}
+                <Link to="/privacy" className="underline hover:text-[#8B252B]">
+                  Privacy Policy
+                </Link>{" "}
+                and{" "}
+                <Link to="/terms" className="underline hover:text-[#8B252B]">
+                  Terms &amp; Conditions
+                </Link>
+                .
+              </p>
+
+              {quoteStatus?.type === "success" && (
+                <p role="status" className="text-[14px] font-medium text-[#287A45]">
+                  {quoteStatus.message}
+                </p>
+              )}
               {quoteStatus?.type === "error" && (
                 <p role="alert" className="text-[14px] font-medium text-[#B42318]">
                   {quoteStatus.message}

@@ -86,6 +86,7 @@ function seoHtmlPlugin(): Plugin {
 }
 
 export default defineConfig({
+  envDir: path.resolve(rootDir, "../.."),
   define: {
     "import.meta.env.VITE_VERCEL_ENV": JSON.stringify(process.env.VERCEL_ENV || ""),
     "import.meta.env.VITE_VERCEL_PROD_URL": JSON.stringify(

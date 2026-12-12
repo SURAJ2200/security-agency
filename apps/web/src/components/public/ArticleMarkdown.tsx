@@ -6,6 +6,7 @@ import {
 import { ImageOff } from "lucide-react";
 import { Children, isValidElement, type ReactNode, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import { Link } from "react-router-dom";
 import remarkGfm from "remark-gfm";
 
 function extractNodeText(node: ReactNode): string {
@@ -129,6 +130,17 @@ export function ArticleMarkdown({ content }: { content: string }) {
             const safeHref = sanitizeSafeUrl(href, "link");
             if (!safeHref) {
               return <span className="text-[#555555]">{children}</span>;
+            }
+            const isInternal = safeHref.startsWith("/") && !safeHref.startsWith("//");
+            if (isInternal) {
+              return (
+                <Link
+                  to={safeHref}
+                  className="font-medium text-[#8B252B] underline underline-offset-4 hover:text-[#702026]"
+                >
+                  {children}
+                </Link>
+              );
             }
             const isExternal = /^https?:\/\//i.test(safeHref);
             return (
