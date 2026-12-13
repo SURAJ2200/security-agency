@@ -194,7 +194,7 @@ export function PublicShell() {
                 alt={brandName}
                 width={32}
                 height={32}
-                className="h-8 w-8 shrink-0 rounded-[4px] border border-[#DEDEDA] bg-white object-contain p-0.5"
+                className="aspect-square h-8 w-8 shrink-0 rounded-[4px] border border-[#DEDEDA] bg-white object-contain p-0.5"
               />
             ) : (
               <img
@@ -202,7 +202,7 @@ export function PublicShell() {
                 alt={brandFullName}
                 width={190}
                 height={44}
-                className="h-8 w-auto shrink-0 sm:h-11"
+                className="aspect-[190/44] h-8 w-[calc(2rem*190/44)] shrink-0 sm:h-11 sm:w-[calc(2.75rem*190/44)]"
               />
             )}
             {brandLogoUrl && (
@@ -523,7 +523,8 @@ export function PublicShell() {
       <AppUpdateBanner />
 
       <main id="main-content" className="flex-1">
-        <PageLoadingBoundary>
+        {/* The homepage fills the viewport even before CMS data arrives. */}
+        <PageLoadingBoundary reserveViewport={location.pathname === "/"}>
           <Outlet />
         </PageLoadingBoundary>
       </main>
@@ -537,7 +538,7 @@ export function PublicShell() {
                 alt={brandFullName}
                 width={190}
                 height={44}
-                className="h-10 w-auto"
+                className="aspect-[190/44] h-10 w-[calc(2.5rem*190/44)]"
               />
             </div>
             <p className="text-[14px] leading-[1.6] text-[#555555]">{footerDescription}</p>

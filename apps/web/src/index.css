@@ -1,5 +1,26 @@
 @import "tailwindcss";
 
+/* Match the Public Sans text widths and vertical metrics while Google Fonts loads. */
+@font-face {
+  font-family: "Public Sans Fallback";
+  src: local("Arial");
+  font-weight: 400 500;
+  size-adjust: 104%;
+  ascent-override: 91.35%;
+  descent-override: 22.12%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Public Sans Fallback";
+  src: local("Arial Bold");
+  font-weight: 600 700;
+  size-adjust: 98%;
+  ascent-override: 96.94%;
+  descent-override: 23.47%;
+  line-gap-override: 0%;
+}
+
 @theme {
   --color-navy: #081426;
   --color-royal: #2563eb;
@@ -138,7 +159,7 @@
 
     background-color: var(--color-background);
     color: var(--color-text);
-    font-family: "Public Sans", Arial, sans-serif;
+    font-family: "Public Sans", "Public Sans Fallback", Arial, sans-serif;
     font-size: 16px;
     line-height: 1.62;
     overflow-x: clip;
@@ -148,7 +169,7 @@
   .public-site h2,
   .public-site h3,
   .public-site h4 {
-    font-family: "Public Sans", Arial, sans-serif;
+    font-family: "Public Sans", "Public Sans Fallback", Arial, sans-serif;
     color: var(--color-heading);
     letter-spacing: -0.01em;
     line-height: 1.2;
