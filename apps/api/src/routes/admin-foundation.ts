@@ -9,6 +9,7 @@ import {
   rolePermissionsUpdateSchema,
   securityPolicyUpdateSchema,
   systemSettingsUpdateSchema,
+  maintenanceSettingsUpdateSchema,
 } from "@sentricore/shared";
 import { randomBytes } from "node:crypto";
 import { db, hashToken, id, nowIso } from "../db/index.js";
@@ -18,6 +19,11 @@ import {
   requirePermission,
 } from "../middleware/auth.js";
 import { auditExtended, recordSecurityEvent } from "../services/audit.js";
+import {
+  envMaintenanceOverride,
+  getMaintenanceSettings,
+  saveMaintenanceSettings,
+} from "../services/maintenance.js";
 
 export const adminFoundationRoutes = new Hono();
 
@@ -445,6 +451,51 @@ adminFoundationRoutes.put("/settings", requirePermission("administration", "edit
     newValue: body.data,
   });
   return c.json({ settings: body.data });
+});
+
+// --- Maintenance Mode (Super Admin only — lockout-safe) ---
+// Only role "super_admin" may read/update these settings. During an active
+// maintenance window the maintenance gate lets Super Admins through, so an
+// admin can never be locked out of disabling it here.
+adminFoundationRoutes.get("/maintenance", async (c) => {
+  const actor = c.get("user");
+  if (actor.role !== "super_admin") {
+    return c.json({ error: "Forbidden", message: "Only Super Admins can manage maintenance mode" }, 403);
+  }
+  const maintenance = await getMaintenanceSettings();
+  return c.json({ maintenance, envForced: envMaintenanceOverride() !== null });
+});
+
+adminFoundationRoutes.put("/maintenance", async (c) => {
+  const actor = c.get("user");
+  if (actor.role !== "super_admin") {
+    return c.json({ error: "Forbidden", message: "Only Super Admins can manage maintenance mode" }, 403);
+  }
+  const body = maintenanceSettingsUpdateSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: body.error.flatten() }, 400);
+
+  const previousValue = await getMaintenanceSettings();
+  const saved = await saveMaintenanceSettings(body.data);
+
+  await auditExtended({
+    actorUserId: actor.id,
+    action: saved.enabled ? "maintenance_mode_enabled" : "maintenance_mode_disabled",
+    entityType: "system_settings",
+    entityId: "maintenance.config",
+    organizationId: actor.organization_id,
+    previousValue,
+    newValue: saved,
+  });
+  if (saved.enabled) {
+    await recordSecurityEvent({
+      organizationId: actor.organization_id,
+      userId: actor.id,
+      eventType: "maintenance_mode_enabled",
+      severity: "warning",
+      details: { title: saved.title, restoreAt: saved.restoreAt },
+    });
+  }
+  return c.json({ maintenance: saved });
 });
 
 // --- Integrations (Sanitized status — no secrets exposed) ---

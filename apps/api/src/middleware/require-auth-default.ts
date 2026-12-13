@@ -31,6 +31,7 @@ function isPublicPath(method: string, path: string): boolean {
     { method: "GET", match: "/api/public/jobs" },
     { method: "POST", match: /^\/api\/public\/jobs\/[^/]+\/apply$/ },
     { method: "GET", match: "/api/public/settings/branding" },
+    { method: "GET", match: "/api/public/maintenance" },
     { method: "GET", match: "/api/public/website" },
     { method: "GET", match: "/api/public/announcements" },
     { method: "GET", match: "/api/public/services" },

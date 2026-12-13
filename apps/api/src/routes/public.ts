@@ -50,6 +50,11 @@ import {
   type PublicSeoBranding,
   type SitemapEntry,
 } from "../lib/seo.js";
+import {
+  buildMaintenanceHtml,
+  computeRetryAfterSeconds,
+  getMaintenanceSettings,
+} from "../services/maintenance.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const LOCAL_MEDIA_DIR = resolve(__dirname, "../../uploads/public-media");
@@ -758,6 +763,36 @@ publicRoutes.get("/page-html", async (c) => {
   }
 
   const branding = await loadPublicBrandingData();
+
+  // Maintenance Mode: public (indexable) URLs get a proper HTTP 503 with
+  // Retry-After — never 200, never a permanent redirect, never a permanent
+  // noindex. App/login/noindex paths returned above, so the SPA shell (and
+  // therefore Super Admin access) stays reachable during maintenance.
+  const maintenance = await getMaintenanceSettings();
+  if (maintenance.enabled) {
+    const retryAfterSeconds = computeRetryAfterSeconds(maintenance);
+    const html = buildMaintenanceHtml({
+      settings: maintenance,
+      branding: {
+        name: branding.name,
+        logoUrl: branding.logoUrl,
+        email: branding.email,
+        phone: branding.phone,
+      },
+      retryAfterSeconds,
+    });
+    return new Response(html, {
+      status: 503,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store, max-age=0",
+        "CDN-Cache-Control": "no-store",
+        "Vercel-CDN-Cache-Control": "no-store",
+        "Retry-After": String(retryAfterSeconds),
+      },
+    });
+  }
+
   const city = branding.city?.trim() || null;
   const businessSchema = buildUnifiedBusinessEntitySchema(branding, siteUrl);
 
@@ -1452,6 +1487,29 @@ publicRoutes.get("/announcements", async (c) => {
   const nextBoundaryAt = getSoonestAnnouncementBoundary(rows, nowMs);
   c.header("Cache-Control", "no-store, max-age=0");
   return c.json({ announcements, nextBoundaryAt, serverTime: new Date(nowMs).toISOString() });
+});
+
+publicRoutes.get("/maintenance", async (c) => {
+  const maintenance = await getMaintenanceSettings();
+  const branding = await loadPublicBrandingData().catch(() => null);
+  c.header("Cache-Control", "no-store, max-age=0");
+  c.header("CDN-Cache-Control", "no-store");
+  c.header("Vercel-CDN-Cache-Control", "no-store");
+  if (maintenance.enabled) {
+    c.header("Retry-After", String(computeRetryAfterSeconds(maintenance)));
+  }
+  return c.json({
+    maintenance: {
+      ...maintenance,
+      retryAfterSeconds: computeRetryAfterSeconds(maintenance),
+    },
+    contact: {
+      name: branding?.name ?? BRAND.name,
+      logoUrl: branding?.logoUrl ?? null,
+      email: branding?.email ?? null,
+      phone: branding?.phone ?? null,
+    },
+  });
 });
 
 publicRoutes.get("/settings/branding", async (c) => {

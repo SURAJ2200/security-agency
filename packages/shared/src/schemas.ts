@@ -481,3 +481,25 @@ export const clientServiceRequestCreateSchema = z.object({
 
 export type ClientServiceRequestCreateInput = z.infer<typeof clientServiceRequestCreateSchema>;
 
+// ── Maintenance Mode (Super Admin only) ──────────────────────────────────
+// Persisted in system_settings under key "maintenance.config". The optional
+// restoreAt is the admin-declared expected restoration time (ISO string or
+// null) — it is shown to visitors as-is; no countdown is ever fabricated.
+export const maintenanceSettingsUpdateSchema = z.object({
+  enabled: z.boolean(),
+  title: z.string().trim().min(2, "Title is required").max(120),
+  message: z.string().trim().min(10, "Message must be at least 10 characters").max(1000),
+  restoreAt: z
+    .string()
+    .trim()
+    .max(40)
+    .nullable()
+    .optional()
+    .transform((v) => (v ? v : null))
+    .refine((v) => v === null || !Number.isNaN(Date.parse(v)), {
+      message: "Restoration time must be a valid date",
+    }),
+});
+
+export type MaintenanceSettingsInput = z.infer<typeof maintenanceSettingsUpdateSchema>;
+

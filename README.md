@@ -508,3 +508,32 @@ This project is a **pnpm monorepo** with three packages — `@sentricore/web` (f
 | **Shared** | `@sentricore/shared` — roles, RBAC/permissions, Zod schemas, constants, SEO catalogs (used by both apps) |
 | **DevOps / Tooling** | pnpm Workspaces · Vercel (serverless + rewrites, `hnd1`) · Oxlint · Sharp (build-time image pipeline) |
 | **External services** | Google Analytics 4 · Google Search Console · (optional, via env) Email/SMS/WhatsApp gateways, Maps, Cloudinary — see *Current Delivery Status & External Wiring* above |
+
+---
+
+## 🚧 Maintenance Mode
+
+Super Admins can put the application into Maintenance Mode from **Admin → Settings → Maintenance Mode** (Settings page, Super Admin only). Settings are stored in the database (`system_settings` key `maintenance.config`), so toggling takes effect **without any rebuild or redeploy** and survives restarts.
+
+### What happens when it is ON
+
+| Audience | Behaviour |
+|---|---|
+| Public visitors / crawlers | Public pages return **HTTP 503** with a lightweight, self-contained maintenance page (logo, message, optional restoration time, Try Again, verified contact info) and a `Retry-After` header. `sitemap.xml` and `robots.txt` keep working; no permanent `noindex`, no redirects — SEO recovers immediately when disabled. |
+| Logged-in portal users | The app shows the maintenance page instead of the portals. Backend APIs (except a small allowlist) return `503 { code: "MAINTENANCE_MODE" }`, so direct URL/API access and unsafe submissions are also blocked. |
+| Super Admins | Full access as normal (portal + maintenance settings), specifically so an admin can never lock themselves out. Login/session/logout/password-reset stay available during maintenance. |
+
+Backend enforcement lives in `apps/api/src/services/maintenance.ts` + `apps/api/src/middleware/maintenance.ts` (registered in `app.ts` after the auth gate); the 503 HTML is produced by `routes/public.ts` (`/page-html`) for indexable URLs only, while app/login paths still serve the SPA shell. The frontend gate (`MaintenanceGate` in `apps/web/src/App.tsx` + `pages/public/MaintenancePage.tsx`) mirrors this for UX and refetches on window focus, so disabling maintenance restores access without a redeploy. Maintenance responses are `no-store` and are never cached by the PWA/service worker.
+
+### Emergency override (database down / migration failure)
+
+If the database is unreachable, set the server environment variable **SENTRICORE_MAINTENANCE_MODE=on** (Vercel → Settings → Environment Variables) to force maintenance with default/env text (`SENTRICORE_MAINTENANCE_TITLE`, `SENTRICORE_MAINTENANCE_MESSAGE`, `SENTRICORE_MAINTENANCE_RESTORE_AT`), or `=off` to force-disable it in an emergency. Remove the variable to return to database control. See `.env.example`.
+
+### Major deployment workflow
+
+Routine deployments need **no** maintenance window — Vercel keeps the previous production deployment serving while the new one builds. For major changes (database migrations, incompatible backend changes):
+
+1. Super Admin enables Maintenance Mode (Settings page) and saves.
+2. Deploy / run the migration.
+3. Verify `GET /api/health` (returns `"maintenance": true` while on) and smoke-test as Super Admin.
+4. Only when healthy, disable Maintenance Mode — normal `200` responses and SEO content are restored immediately. If anything failed, leave it ON; never auto-disable on a timer.

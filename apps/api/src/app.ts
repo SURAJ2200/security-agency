@@ -10,6 +10,8 @@ import {
   postgresRateCounter, redisRateCounter
 } from "./middleware/rate-limit.js";
 import { requireAuthByDefault } from "./middleware/require-auth-default.js";
+import { maintenanceGate } from "./middleware/maintenance.js";
+import { getMaintenanceSettings } from "./services/maintenance.js";
 import { adminRoutes } from "./routes/admin.js";
 import { attendanceRoutes } from "./routes/attendance.js";
 import { authRoutes } from "./routes/auth.js";
@@ -166,6 +168,12 @@ app.use("*", async (c, next) => {
   return response;
 });
 
+// Maintenance Mode enforcement (backend): when enabled, everything except
+// the allowlist (health, SEO files, auth recovery, maintenance settings)
+// and Super Admins is blocked with HTTP 503 + Retry-After. Registered
+// after the auth gate so protected routes already carry the session user.
+app.use("*", maintenanceGate);
+
 app.use("*", async (c, next) => {
   if (c.get("user")?.id) {
     return authenticatedUserRateLimit(c, next);
@@ -183,10 +191,12 @@ app.use("*", async (c, next) => {
 
 app.get("/health", async (c) => {
   await pool.query("SELECT 1");
+  const maintenance = await getMaintenanceSettings();
   return c.json({
     ok: true,
     service: "sentricore-api",
     database: "postgresql",
+    maintenance: maintenance.enabled,
     time: new Date().toISOString(),
   });
 });

@@ -1,7 +1,7 @@
 import { ADMIN_NAV_GROUPS, type AdminModule } from "@sentricore/shared";
-import { useIsFetching } from "@tanstack/react-query";
-import { lazy, Suspense } from "react";
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { useIsFetching, useQuery } from "@tanstack/react-query";
+import { lazy, Suspense, type ReactNode } from "react";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 import { RouteRobotsGuard } from "@/components/seo/SeoHead";
 import { PageSkeleton, RouteLoadingIndicator } from "@/components/ui/skeleton";
@@ -13,6 +13,8 @@ const SimpleEmployeeLayout = lazy(() => import("@/components/layout/SimpleEmploy
 import { useAuth } from "@/lib/auth";
 const PublicShell = lazy(() => import("@/components/layout/PublicShell").then(m => ({ default: m.PublicShell })));
 import { ProtectedRoute } from "@/components/ProtectedRoute";
+import { api, getToken } from "@/lib/api";
+import { MaintenancePage, type MaintenanceContact, type MaintenanceInfo } from "@/pages/public/MaintenancePage";
 const LoginPage = lazy(() => import("@/pages/auth/LoginPage").then(m => ({ default: m.LoginPage })));
 const SetupAdminPage = lazy(() => import("@/pages/auth/SetupAdminPage").then(m => ({ default: m.SetupAdminPage })));
 const SignupPage = lazy(() => import("@/pages/auth/SignupPage").then(m => ({ default: m.SignupPage })));
@@ -249,12 +251,50 @@ function GlobalRouteProgress() {
   return <RouteLoadingIndicator active={fetchingCount > 0} delayMs={180} />;
 }
 
+/**
+ * Maintenance Mode gate (frontend layer — backend enforces for real).
+ * When enabled: Super Admins pass through untouched; everyone else sees the
+ * maintenance page. Logged-out visitors may still reach login/setup/reset
+ * so a Super Admin whose session expired can sign back in and turn
+ * maintenance off (no lockout). If the status request fails, the app
+ * falls through normally (production page-html still returns 503).
+ */
+function MaintenanceGate({ children }: { children: ReactNode }) {
+  const { user, loading: authLoading } = useAuth();
+  const location = useLocation();
+  const { data } = useQuery({
+    queryKey: ["public-maintenance"],
+    queryFn: () =>
+      api<{ maintenance: MaintenanceInfo; contact: MaintenanceContact }>("/public/maintenance"),
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+
+  const maintenance = data?.maintenance;
+  if (!maintenance?.enabled) return <>{children}</>;
+  if (user?.role === "super_admin") return <>{children}</>;
+
+  const path = location.pathname;
+  const authRecoveryPath =
+    !user &&
+    (path.startsWith("/login") || path === "/setup-admin" || path === "/reset-password");
+  if (authRecoveryPath) return <>{children}</>;
+
+  if (authLoading && getToken()) {
+    return <PageSkeleton variant="public" reserveViewport />;
+  }
+
+  return <MaintenancePage maintenance={maintenance} contact={data?.contact} />;
+}
+
 export default function App() {
   return (
     <>
     <RouteRobotsGuard />
     <GoogleAnalytics />
     <GlobalRouteProgress />
+    <MaintenanceGate>
     <Suspense fallback={<PageSkeleton variant="public" reserveViewport />}>
     <Routes>
       <Route element={<PublicShell />}>
@@ -684,6 +724,7 @@ export default function App() {
       </Route>
     </Routes>
     </Suspense>
+    </MaintenanceGate>
     </>
   );
 }

@@ -2,7 +2,7 @@ import { ADMIN_ROLES, ROLE_LABELS, type Role } from "@sentricore/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { KeyRound, Plus, ShieldAlert, UserCheck, UserX } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { DataTable } from "@/components/admin/DataTable";
 import { PageHeader } from "@/components/admin/PageHeader";
@@ -416,8 +416,131 @@ export function RolesPermissionsPage() {
   );
 }
 
+function toLocalDateTimeInput(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function MaintenanceSettingsCard() {
+  const qc = useQueryClient();
+  const { data, isLoading } = useQuery({
+    queryKey: ["admin-maintenance"],
+    queryFn: () => api<{ maintenance: any; envForced: boolean }>("/admin/maintenance"),
+  });
+  const [form, setForm] = useState({ enabled: false, title: "", message: "", restoreAtLocal: "" });
+
+  useEffect(() => {
+    const m = data?.maintenance;
+    if (!m) return;
+    setForm({
+      enabled: Boolean(m.enabled),
+      title: m.title || "",
+      message: m.message || "",
+      restoreAtLocal: m.restoreAt ? toLocalDateTimeInput(m.restoreAt) : "",
+    });
+  }, [data]);
+
+  const saveMutation = useMutation({
+    mutationFn: (body: Record<string, unknown>) => api("/admin/maintenance", { method: "PUT", json: body }),
+    onSuccess: (_res, vars) => {
+      toast.success(vars.enabled ? "Maintenance mode enabled" : "Maintenance mode disabled");
+      void qc.invalidateQueries({ queryKey: ["admin-maintenance"] });
+      void qc.invalidateQueries({ queryKey: ["public-maintenance"] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  return (
+    <Card>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <CardTitle>Maintenance Mode</CardTitle>
+          <p className="mt-1 text-sm text-slategray">
+            When enabled, visitors and portal users see a maintenance page and all non-admin APIs return HTTP 503.
+            Super Admins keep full access here, so you can never lock yourself out.
+          </p>
+        </div>
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+            form.enabled ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"
+          }`}
+        >
+          <span className={`h-2 w-2 rounded-full ${form.enabled ? "bg-amber-500" : "bg-emerald-500"}`} />
+          {isLoading ? "Checking…" : form.enabled ? "Maintenance ON" : "Maintenance OFF"}
+        </span>
+      </div>
+
+      {data?.envForced && (
+        <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          Server env override <strong>SENTRICORE_MAINTENANCE_MODE</strong> is set — it takes precedence over this
+          setting until the environment variable is removed.
+        </p>
+      )}
+
+      <form
+        className="grid gap-4 md:grid-cols-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          saveMutation.mutate({
+            enabled: form.enabled,
+            title: form.title,
+            message: form.message,
+            restoreAt: form.restoreAtLocal ? new Date(form.restoreAtLocal).toISOString() : null,
+          });
+        }}
+      >
+        <label className="flex items-center gap-3 text-sm font-medium md:col-span-2">
+          <input
+            type="checkbox"
+            className="h-5 w-5 accent-[#86242A]"
+            checked={form.enabled}
+            onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.checked }))}
+          />
+          Enable Maintenance Mode
+        </label>
+        <div>
+          <label className="mb-1 block text-xs font-medium">Maintenance Page Title</label>
+          <Input
+            value={form.title}
+            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+            maxLength={120}
+            placeholder="We'll be right back"
+            required
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium">Estimated Restoration (optional)</label>
+          <Input
+            type="datetime-local"
+            value={form.restoreAtLocal}
+            onChange={(e) => setForm((f) => ({ ...f, restoreAtLocal: e.target.value }))}
+          />
+        </div>
+        <div className="md:col-span-2">
+          <label className="mb-1 block text-xs font-medium">Maintenance Message</label>
+          <textarea
+            value={form.message}
+            onChange={(e) => setForm((f) => ({ ...f, message: e.target.value }))}
+            maxLength={1000}
+            rows={4}
+            required
+            className="w-full rounded-lg border border-navy/15 px-3 py-2 text-sm"
+          />
+        </div>
+        <div className="flex justify-end gap-2 md:col-span-2">
+          <Button type="submit" disabled={saveMutation.isPending || isLoading}>
+            {saveMutation.isPending ? "Saving..." : "Save Maintenance Settings"}
+          </Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
 export function SystemSettingsPage() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const qc = useQueryClient();
 
   const { data, isLoading } = useQuery({
@@ -513,6 +636,7 @@ export function SystemSettingsPage() {
           </form>
         </Card>
       )}
+      {user?.role === "super_admin" && <MaintenanceSettingsCard />}
     </div>
   );
 }
