@@ -73,8 +73,8 @@ export function AdminProfilePage() {
                 <option value="hi">Hindi</option>
               </select>
             </div>
-            <Button type="submit" disabled={profileMutation.isPending}>
-              {profileMutation.isPending ? "Saving..." : "Save Profile"}
+            <Button type="submit" isLoading={profileMutation.isPending} loadingText="Saving...">
+              Save Profile
             </Button>
           </form>
         </Card>
@@ -101,8 +101,8 @@ export function AdminProfilePage() {
               <label className="mb-1 block text-xs font-medium">New Password (min 8 chars) *</label>
               <Input name="newPassword" type="password" minLength={8} required />
             </div>
-            <Button type="submit" disabled={passwordMutation.isPending}>
-              {passwordMutation.isPending ? "Updating..." : "Update Password"}
+            <Button type="submit" isLoading={passwordMutation.isPending} loadingText="Updating...">
+              Update Password
             </Button>
           </form>
         </Card>
@@ -182,8 +182,8 @@ export function AcceptInvitationPage() {
           <Input name="token" placeholder="Invitation Token" defaultValue={token} required />
           <Input name="full_name" placeholder="Full Name (optional override)" />
           <Input name="password" type="password" minLength={8} placeholder="Create Password (min 8 chars)" required />
-          <Button type="submit" className="w-full" disabled={mutation.isPending}>
-            {mutation.isPending ? "Activating..." : "Activate Account"}
+          <Button type="submit" className="w-full" isLoading={mutation.isPending} loadingText="Activating...">
+            Activate Account
           </Button>
         </form>
       </Card>
@@ -220,7 +220,7 @@ export function ResetPasswordPage() {
         >
           <Input name="token" placeholder="Reset Token" defaultValue={token} required />
           <Input name="newPassword" type="password" minLength={8} placeholder="New Password" required />
-          <Button type="submit" className="w-full" disabled={mutation.isPending}>
+          <Button type="submit" className="w-full" isLoading={mutation.isPending} loadingText="Resetting...">
             Reset Password
           </Button>
         </form>

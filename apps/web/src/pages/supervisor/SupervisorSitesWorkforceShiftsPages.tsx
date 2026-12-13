@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
@@ -24,7 +24,7 @@ export function SupervisorSitesPage() {
     queryFn: () => api<{ sites: any[] }>("/supervisor/sites"),
   });
 
-  if (isLoading) return <Skeleton className="h-72 w-full rounded-xl" />;
+  if (isLoading) return <ListSkeleton rows={4} />;
   const sites = (data?.sites || []).filter(
     (s) =>
       !search.trim() ||
@@ -145,7 +145,7 @@ export function SupervisorSiteDetailPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   if (isError || !data?.site) {
     return (
       <Card className="p-8 text-center">
@@ -484,7 +484,7 @@ export function SupervisorWorkforcePage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
 
   const list = (data?.workforce || []).filter(
     (w) =>
@@ -722,7 +722,7 @@ export function SupervisorDutyShiftsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   const allShifts = data?.shifts || [];
 
   const filteredShifts = allShifts.filter((sh) => {

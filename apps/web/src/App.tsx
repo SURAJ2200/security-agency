@@ -1,7 +1,9 @@
+import { useIsFetching } from "@tanstack/react-query";
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 import { RouteRobotsGuard } from "@/components/seo/SeoHead";
+import { PageSkeleton, RouteLoadingIndicator } from "@/components/ui/skeleton";
 const AdminLayout = lazy(() => import("@/components/layout/AdminLayout").then(m => ({ default: m.AdminLayout })));
 const ClientLayout = lazy(() => import("@/components/layout/ClientLayout").then(m => ({ default: m.ClientLayout })));
 const EmployeeLayout = lazy(() => import("@/components/layout/EmployeeLayout").then(m => ({ default: m.EmployeeLayout })));
@@ -217,18 +219,18 @@ function EmployeeProfileRouter() {
   return isSimpleGuardRole(user?.role) ? <SimpleEmployeeProfilePage /> : <EmployeeProfilePage />;
 }
 
+function GlobalRouteProgress() {
+  const fetchingCount = useIsFetching();
+  return <RouteLoadingIndicator active={fetchingCount > 0} delayMs={180} />;
+}
+
 export default function App() {
   return (
     <>
     <RouteRobotsGuard />
     <GoogleAnalytics />
-    <Suspense fallback={
-      <div role="status" aria-live="polite"
-        className="flex min-h-[40vh] items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-200 border-t-royal" />
-        <span className="sr-only">Loading page</span>
-      </div>
-    }>
+    <GlobalRouteProgress />
+    <Suspense fallback={<PageSkeleton variant="public" reserveViewport />}>
     <Routes>
       <Route element={<PublicShell />}>
         <Route index element={<HomePage />} />

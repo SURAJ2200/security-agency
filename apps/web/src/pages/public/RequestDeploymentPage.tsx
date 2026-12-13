@@ -294,8 +294,13 @@ export function RequestDeploymentPage() {
                 </p>
                 <div className="flex flex-wrap gap-3">
                   <PublicButton variant="secondary" onClick={() => setStep(4)}>Back</PublicButton>
-                  <PublicButton variant="primary" disabled={submitting} onClick={() => void submit()}>
-                    {submitting ? "Submitting..." : "Submit request"}
+                  <PublicButton
+                    variant="primary"
+                    isLoading={submitting}
+                    loadingText="Submitting request..."
+                    onClick={() => void submit()}
+                  >
+                    Submit request
                   </PublicButton>
                 </div>
               </>

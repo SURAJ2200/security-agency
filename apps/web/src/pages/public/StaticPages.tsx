@@ -44,8 +44,16 @@ const ArticleMarkdown = lazy(() =>
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { api } from "@/lib/api";
+import { api, getFriendlyErrorMessage } from "@/lib/api";
 import { ResponsiveImage } from "@/components/ui/ResponsiveImage";
+import {
+  ArticleSkeleton,
+  CardSkeleton,
+  ListSkeleton,
+  PageSkeleton,
+  TextSkeleton,
+  UpdatingIndicator,
+} from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 
 const SERVICE_IMAGE_MAP: Record<string, string> = {
@@ -366,7 +374,7 @@ export function AboutPage() {
 }
 
 export function ServicesIndexPage() {
-  const { data: websiteData, isLoading } = usePublicWebsite();
+  const { data: websiteData, isFetching } = usePublicWebsite();
   const { data: brandingData } = usePublicBranding();
   const branding = brandingData?.branding;
   const cmsServices = websiteData?.sections?.service || [];
@@ -412,38 +420,39 @@ export function ServicesIndexPage() {
         breadcrumbs={[{ label: "Home", to: "/" }, { label: "Services" }]}
       />
       <section className="pub-section bg-white">
-        {isLoading && cmsServices.length === 0 ? (
-          <div className="pub-container text-[15px] text-[#555555]">Loading services...</div>
-        ) : (
-          <div className="pub-container grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {items.map((svc) => (
-              <Link
-                key={svc.slug}
-                to={`/services/${svc.slug}`}
-                className="group flex min-w-0 flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#86242A]"
-              >
-                <img
-                  src={svc.imageUrl}
-                  alt={svc.imageAlt}
-                  width={800}
-                  height={500}
-                  {...photoProps(svc.imageUrl, photoSizes.card)}
-                  loading="lazy"
-                  className="h-[190px] w-full object-cover"
-                />
-                <div className="flex flex-1 flex-col justify-between p-5">
-                  <div>
-                    <h2 className="pub-card-title capitalize group-hover:text-[#86242A]">{svc.title}</h2>
-                    {svc.summary && <p className="mt-2 text-[14px] text-[#555555]">{svc.summary}</p>}
-                  </div>
-                  <span className="mt-3 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#86242A]">
-                    View details <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                </div>
-              </Link>
-            ))}
+        {isFetching && cmsServices.length === 0 && (
+          <div className="pub-container mb-4 flex justify-end">
+            <UpdatingIndicator active={true} label="Syncing live service updates..." />
           </div>
         )}
+        <div className="pub-container grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {items.map((svc) => (
+            <Link
+              key={svc.slug}
+              to={`/services/${svc.slug}`}
+              className="group flex min-w-0 flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#86242A]"
+            >
+              <img
+                src={svc.imageUrl}
+                alt={svc.imageAlt}
+                width={800}
+                height={500}
+                {...photoProps(svc.imageUrl, photoSizes.card)}
+                loading="lazy"
+                className="h-[190px] w-full object-cover"
+              />
+              <div className="flex flex-1 flex-col justify-between p-5">
+                <div>
+                  <h2 className="pub-card-title capitalize group-hover:text-[#86242A]">{svc.title}</h2>
+                  {svc.summary && <p className="mt-2 text-[14px] text-[#555555]">{svc.summary}</p>}
+                </div>
+                <span className="mt-3 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#86242A]">
+                  View details <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
       </section>
     </>
   );
@@ -511,7 +520,11 @@ export function ServiceDetailPage() {
   });
 
   if (loading && !cmsService && !isKnownStaticSlug) {
-    return <div className="pub-container py-16 text-[16px] text-[#555555]">Loading service details...</div>;
+    return (
+      <section className="pub-section bg-white">
+        <PageSkeleton variant="article" reserveViewport />
+      </section>
+    );
   }
 
   if (isNotFound) {
@@ -1231,6 +1244,7 @@ export function CareersPage() {
   const branding = brandingData?.branding;
   const jobs = jobsQuery.data?.jobs || [];
   const loading = jobsQuery.isLoading;
+  const [applyingJobId, setApplyingJobId] = useState<string | null>(null);
   const origin = getCanonicalSiteOrigin();
   const city = branding?.city?.trim();
 
@@ -1316,8 +1330,17 @@ export function CareersPage() {
               </div>
             ))}
           </div>
-          {loading && <p className="text-[15px] text-[#555555]">Loading open positions...</p>}
-          {!loading && jobs.length === 0 && (
+          {loading && <ListSkeleton rows={3} withAction />}
+          {!loading && jobsQuery.isError && jobs.length === 0 && (
+            <div role="alert" className="rounded-[6px] border border-[#B42318]/25 bg-[#B42318]/5 p-6">
+              <p className="text-[15px] font-semibold text-[#222222]">Unable to load open positions</p>
+              <p className="mt-1 text-[14px] text-[#555555]">{getFriendlyErrorMessage(jobsQuery.error)}</p>
+              <PublicButton variant="secondary" className="mt-4" onClick={() => void jobsQuery.refetch()}>
+                Try again
+              </PublicButton>
+            </div>
+          )}
+          {!loading && !jobsQuery.isError && jobs.length === 0 && (
             <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-8">
               <h2 className="pub-h3 text-[#222222]">No published openings at this moment</h2>
               <p className="mt-2 text-[15px] text-[#555555]">
@@ -1343,8 +1366,10 @@ export function CareersPage() {
                 className="mt-6 grid gap-3 border-t border-[#DEDEDA] pt-5 md:grid-cols-4"
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  if (applyingJobId) return;
                   const formEl = e.currentTarget;
                   const fd = new FormData(formEl);
+                  setApplyingJobId(String(job.id));
                   try {
                     await api(`/public/jobs/${job.id}/apply`, {
                       method: "POST",
@@ -1355,19 +1380,26 @@ export function CareersPage() {
                       },
                     });
                     toast.success(
-                      "Enquiry sent",
-                      "Thank you for contacting RajCommando Security Services. Our team will review your requirements and contact you.",
+                      "Application submitted",
+                      "Thank you for applying with RajCommando Security Services. Our recruitment team will review your details and reach out.",
                     );
                     formEl.reset();
                   } catch (err: any) {
-                    toast.error(err?.message || "Unable to submit application.");
+                    toast.error(getFriendlyErrorMessage(err, "Unable to submit application."));
+                  } finally {
+                    setApplyingJobId(null);
                   }
                 }}
               >
                 <Input name="applicantName" label="Full name" placeholder="Your full name" required className="h-11 rounded-[4px] border-[#DEDEDA]" />
                 <Input name="email" type="email" label="Email address" placeholder="name@example.com" required className="h-11 rounded-[4px] border-[#DEDEDA]" />
                 <Input name="phone" label="Mobile number" placeholder="+91 98XXXXXXXX" required className="h-11 rounded-[4px] border-[#DEDEDA]" />
-                <PublicButton type="submit" variant="primary">
+                <PublicButton
+                  type="submit"
+                  variant="primary"
+                  isLoading={applyingJobId === String(job.id)}
+                  loadingText="Submitting..."
+                >
                   Apply now
                 </PublicButton>
               </form>
@@ -1642,8 +1674,14 @@ export function ContactPage() {
                 <Input id="contact-location" name="siteLocation" label="Site city / location" placeholder="Enter your city and locality" className="h-11 rounded-[4px] border-[#DEDEDA] bg-white" />
               </div>
               <Textarea id="contact-message" name="message" label="Message" rows={4} placeholder="Share your security requirements, shift timings or questions" required minLength={10} className="rounded-[4px] border-[#DEDEDA] bg-white" />
-              <PublicButton type="submit" variant="primary" disabled={submitting} className="w-full sm:w-auto">
-                {submitting ? "Sending..." : "Send message"}
+              <PublicButton
+                type="submit"
+                variant="primary"
+                isLoading={submitting}
+                loadingText="Sending message..."
+                className="w-full sm:w-auto"
+              >
+                Send message
               </PublicButton>
               <p className="text-[12px] leading-[1.55] text-[#666666]">
                 Information submitted here is used only to respond to your enquiry or recruitment request in line with
@@ -1855,15 +1893,16 @@ export function BlogPage() {
           </div>
 
           {loadError && posts.length === 0 && (
-            <p className="rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-4 py-3 text-[14px] text-[#555555]">
-              Showing curated security guides. Live CMS updates are temporarily unavailable.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-4 py-3 text-[14px] text-[#555555]">
+              <span>Showing curated security guides. Live CMS updates are temporarily unavailable.</span>
+              <UpdatingIndicator active={postsQuery.isFetching} label="Refreshing guides..." />
+            </div>
           )}
 
-          {loading ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8">
+          {loading && mergedArticles.length === 0 ? (
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8" aria-busy="true">
               {[1, 2, 3].map((n) => (
-                <div key={n} className="h-[340px] animate-pulse rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0]" />
+                <CardSkeleton key={n} withImage aspectRatio="16/10" lines={3} />
               ))}
             </div>
           ) : visibleArticles.length === 0 ? (
@@ -2064,11 +2103,7 @@ export function BlogPostPage() {
       <section className="pub-section bg-white">
         <div className="pub-container max-w-5xl">
           {loading && !markdownBody ? (
-            <div className="space-y-4">
-              <div className="h-72 animate-pulse rounded-[6px] bg-[#F5F4F0]" />
-              <div className="h-6 w-2/3 animate-pulse rounded bg-[#F5F4F0]" />
-              <div className="h-4 w-full animate-pulse rounded bg-[#F5F4F0]" />
-            </div>
+            <ArticleSkeleton />
           ) : (
             <div className="grid gap-10 lg:grid-cols-12">
               <div className="min-w-0 lg:col-span-8">
@@ -2127,7 +2162,7 @@ export function BlogPostPage() {
                 )}
 
                 {markdownBody ? (
-                  <Suspense fallback={<div className="h-48 animate-pulse rounded-[6px] bg-[#F5F4F0]" />}>
+                  <Suspense fallback={<TextSkeleton lines={6} />}>
                     <ArticleMarkdown content={markdownBody} />
                   </Suspense>
                 ) : (

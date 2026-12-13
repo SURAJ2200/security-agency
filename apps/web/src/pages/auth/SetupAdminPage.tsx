@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, ArrowRight, Building2, Eye, EyeOff, Loader2, Shield } from "lucide-react";
+import { AlertCircle, ArrowRight, Building2, Eye, EyeOff, Shield } from "lucide-react";
 import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { FormSkeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { AuthShell } from "./AuthShell";
@@ -92,10 +93,7 @@ export function SetupAdminPage() {
     >
       <Card className="border-navy/10 bg-white p-6 shadow-xl sm:p-8">
         {isLoading ? (
-          <div className="flex items-center justify-center py-12 text-sm text-slategray">
-            <Loader2 className="mr-2 h-5 w-5 animate-spin text-royal" />
-            Checking initialization status...
-          </div>
+          <FormSkeleton fields={4} columns={1} withSubmit={false} className="border-0 p-0 shadow-none" />
         ) : statusError ? (
           <div className="space-y-4">
             <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -226,16 +224,13 @@ export function SetupAdminPage() {
                 </div>
               )}
 
-              <Button className="w-full" type="submit" disabled={submitting}>
-                {submitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Initializing workspace...
-                  </>
-                ) : (
-                  <>
-                    Initialize Super Admin <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
+              <Button
+                className="w-full"
+                type="submit"
+                isLoading={submitting}
+                loadingText="Initializing workspace..."
+              >
+                Initialize Super Admin <ArrowRight className="h-4 w-4" />
               </Button>
             </form>
           </>

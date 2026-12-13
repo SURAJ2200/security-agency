@@ -11,7 +11,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { DashboardSkeleton, ListSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
@@ -2062,7 +2062,7 @@ export function QuotationsPage() {
                 </div>
 
                 {prefillLoading ? (
-                  <Skeleton className="h-24 w-full" />
+                  <ListSkeleton rows={2} />
                 ) : prefill ? (
                   <dl className="grid gap-3 border-t border-slate-200 pt-3 text-xs sm:grid-cols-3">
                     <div>
@@ -2633,7 +2633,7 @@ export function SalesPipelinePage() {
       }>("/crm/pipeline"),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <DashboardSkeleton metrics={4} charts={0} rows={4} />;
 
   return (
     <div className="space-y-6">

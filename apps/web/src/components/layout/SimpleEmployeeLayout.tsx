@@ -550,7 +550,7 @@ export function SimpleEmployeeLayout() {
               className="w-full flex-1 p-3 sm:p-4 md:p-6"
               style={{ paddingBottom: "calc(5rem + var(--app-safe-bottom))" }}
             >
-              <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
+              <PageLoadingBoundary variant="dashboard"><Outlet /></PageLoadingBoundary>
             </main>
           </div>
         </div>

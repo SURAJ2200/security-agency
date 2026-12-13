@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
@@ -200,7 +200,7 @@ export function SupervisorAttendancePage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
 
   const sum = attData?.summary || {};
   const records = attData?.records || [];
@@ -589,7 +589,7 @@ export function SupervisorLeavePage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   const list = data?.requests || [];
   const pendingCount = list.filter((r) => r.status === "pending").length;
   const approvedCount = list.filter((r) => r.status === "approved").length;
@@ -750,7 +750,7 @@ export function SupervisorReplacementsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
 
   return (
     <div className="space-y-5">

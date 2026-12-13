@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { DashboardSkeleton, FormSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -63,7 +63,7 @@ export function CompanyProfilePage() {
       />
 
       {isLoading ? (
-        <Skeleton className="h-64 w-full" />
+        <FormSkeleton fields={6} columns={2} withSubmit={false} />
       ) : error ? (
         <Card className="border-rose-300 bg-rose-50 text-rose-700">Failed to load company profile.</Card>
       ) : !org ? null : editing ? (
@@ -519,7 +519,7 @@ export function BranchDetailPage() {
     enabled: Boolean(id),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <DashboardSkeleton metrics={4} charts={0} rows={3} />;
   if (error || !data?.branch) {
     return <Card className="border-rose-300 bg-rose-50 text-rose-700">{(error as Error)?.message || "Branch not found"}</Card>;
   }

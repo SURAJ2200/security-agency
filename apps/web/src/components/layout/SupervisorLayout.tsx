@@ -589,7 +589,7 @@ export function SupervisorLayout() {
             )}
 
             <main className="w-full flex-1 p-3 pb-24 sm:p-4 sm:pb-24 md:p-6 md:pb-8">
-              <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
+              <PageLoadingBoundary variant="dashboard"><Outlet /></PageLoadingBoundary>
             </main>
           </div>
         </div>

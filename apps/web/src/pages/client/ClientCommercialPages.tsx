@@ -9,7 +9,7 @@ import { useClientPortal } from "@/components/layout/ClientLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 
@@ -93,12 +93,7 @@ export function ClientSitesPage() {
   });
 
   if (isLoading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-64 w-full" />
-      </div>
-    );
+    return <ListSkeleton rows={5} withAction />;
   }
 
   const sites = sitesData?.sites || [];
@@ -353,7 +348,7 @@ export function ClientSiteDetailPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   const site = data?.site;
   if (!site) return <Card>Site not found or outside your scope.</Card>;
 
@@ -499,7 +494,7 @@ export function ClientDeploymentRequestsPage() {
     enabled: Boolean(selectedId && session),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   const requests = data?.requests || [];
   const stageLabelMap = Object.fromEntries(CLIENT_SERVICE_REQUEST_STAGES.map((s) => [s.key, s.label]));
 
@@ -582,7 +577,7 @@ export function ClientDeploymentRequestsPage() {
       </Card>
 
       {selectedId && detailLoading && (
-        <Skeleton className="h-48 w-full" />
+        <ListSkeleton rows={3} />
       )}
 
       {selectedId && detailError && (
@@ -860,7 +855,7 @@ export function ClientQuotationsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   if (isError) return (
     <Card className="space-y-3 p-4">
       <CardTitle>Unable to load quotations</CardTitle>
@@ -1094,7 +1089,7 @@ export function ClientContractsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   if (isError) return (
     <Card className="space-y-3 p-4">
       <CardTitle>Unable to load contracts</CardTitle>

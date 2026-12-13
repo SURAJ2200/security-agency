@@ -8,7 +8,7 @@ import { useClientPortal } from "@/components/layout/ClientLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { FormSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 
@@ -141,7 +141,7 @@ export function ClientOrganizationPage() {
 
       {tab === "profile" && (
         orgLoading ? (
-          <Skeleton className="h-56 w-full" />
+          <FormSkeleton fields={4} columns={2} withSubmit={false} />
         ) : org ? (
           <Card>
             <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
@@ -421,7 +421,7 @@ export function ClientSettingsPage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <FormSkeleton fields={4} columns={2} withSubmit={false} />;
 
   const profile = data?.profile;
   const prefs = data?.preferences;

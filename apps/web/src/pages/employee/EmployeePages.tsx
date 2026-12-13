@@ -4,6 +4,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { CardSkeleton, ListSkeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
 import { toast } from "@/components/ui/toast";
@@ -130,7 +131,14 @@ export function EmployeeDashboard() {
     }
   };
 
-  if (!data) return <p>Loading...</p>;
+  if (!data) {
+    return (
+      <div className="mx-auto max-w-xl space-y-4">
+        <CardSkeleton lines={3} />
+        <ListSkeleton rows={2} />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-xl space-y-4">

@@ -9,7 +9,7 @@ import { useClientPortal } from "@/components/layout/ClientLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 
@@ -97,7 +97,7 @@ export function ClientAttendancePage() {
     URL.revokeObjectURL(url);
   }
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} />;
   const records = data?.records || [];
   const disputes = data?.disputes || [];
   const summary = data?.summary || { totalRecords: 0, presentToday: 0, lateToday: 0, openDisputes: 0 };
@@ -442,7 +442,7 @@ export function ClientServiceRequestsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} />;
   const requests = data?.requests || [];
   const formValid =
     form.companyName.trim().length >= 2 &&
@@ -944,7 +944,7 @@ export function ClientReplacementsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} />;
   const replacements = data?.replacements || [];
 
   return (

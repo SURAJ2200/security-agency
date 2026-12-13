@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { DashboardSkeleton, ListSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
@@ -26,7 +27,7 @@ export function AdminDashboard() {
     void api("/admin/dashboard").then(setData);
     void api("/reports/kpis").then(setKpis);
   }, []);
-  if (!data) return <p>Loading command center...</p>;
+  if (!data) return <DashboardSkeleton metrics={4} charts={2} rows={0} />;
   const m = data.metrics;
   return (
     <div className="space-y-6">
@@ -447,7 +448,7 @@ export function AdminInventory() {
   useEffect(() => {
     void api("/admin/inventory").then(setData);
   }, []);
-  if (!data) return <p>Loading...</p>;
+  if (!data) return <ListSkeleton rows={5} />;
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">Inventory</h1>
@@ -523,7 +524,7 @@ export function AdminCompliance() {
   useEffect(() => {
     void api("/admin/compliance").then(setData);
   }, []);
-  if (!data) return <p>Loading...</p>;
+  if (!data) return <ListSkeleton rows={5} />;
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">Compliance</h1>

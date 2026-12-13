@@ -10,7 +10,7 @@ import { useClientPortal } from "@/components/layout/ClientLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { DashboardSkeleton, ListSkeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 
@@ -149,7 +149,7 @@ export function ClientDashboardPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-72 w-full" />;
+  if (isLoading) return <DashboardSkeleton metrics={4} charts={1} rows={3} />;
 
   if (isError && !data) {
     return (
@@ -611,7 +611,15 @@ export function ClientLiveOperationsPage() {
     enabled: Boolean(selectedClientId),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) {
+    return (
+      <div className="grid gap-6 lg:grid-cols-3">
+        <ListSkeleton rows={4} />
+        <ListSkeleton rows={4} />
+        <ListSkeleton rows={4} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -725,7 +733,7 @@ export function ClientReportsPage() {
     toast.success("Report exported to CSV");
   }
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <TableSkeleton rows={6} columns={5} />;
   const rows = data?.rows || [];
   const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
   const history = data?.exportHistory || [];

@@ -1,4 +1,7 @@
 const TOKEN_KEY = "sentricore_token";
+const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
+
+export type ApiErrorCode = "OFFLINE" | "TIMEOUT" | "NETWORK" | "RATE_LIMIT" | "HTTP";
 
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY);
@@ -13,54 +16,123 @@ export function setToken(token: string | null) {
 export class ApiError extends Error {
   status: number;
   details: unknown;
-  constructor(message: string, status: number, details?: unknown) {
+  code: ApiErrorCode;
+
+  constructor(message: string, status: number, details?: unknown, code: ApiErrorCode = "HTTP") {
     super(message);
     this.status = status;
     this.details = details;
+    this.code = code;
   }
+}
+
+export function isOfflineError(err: unknown): boolean {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return true;
+  return err instanceof ApiError && err.code === "OFFLINE";
+}
+
+export function isTimeoutError(err: unknown): boolean {
+  return err instanceof ApiError && err.code === "TIMEOUT";
+}
+
+export function getFriendlyErrorMessage(
+  err: unknown,
+  fallback = "Unable to complete request. Please try again.",
+): string {
+  if (isOfflineError(err)) {
+    return "You appear to be offline. Reconnect to the internet and try again.";
+  }
+  if (isTimeoutError(err)) {
+    return "The server took too long to respond. Please retry in a moment.";
+  }
+  if (err instanceof ApiError && err.message && err.message !== "Request failed") {
+    return err.message;
+  }
+  if (err instanceof Error && err.message && err.message !== "Failed to fetch") {
+    return err.message;
+  }
+  return fallback;
 }
 
 export async function api<T = unknown>(
   path: string,
-  options: RequestInit & { json?: unknown } = {},
+  options: RequestInit & { json?: unknown; timeoutMs?: number } = {},
 ): Promise<T> {
-  const headers = new Headers(options.headers || {});
-  if (options.json !== undefined) headers.set("Content-Type", "application/json");
+  const { json, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal: externalSignal, ...fetchOptions } = options;
+
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new ApiError("You are currently offline.", 0, { offline: true }, "OFFLINE");
+  }
+
+  const headers = new Headers(fetchOptions.headers || {});
+  if (json !== undefined) headers.set("Content-Type", "application/json");
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort(externalSignal?.reason);
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+
+  const timeoutId =
+    timeoutMs > 0
+      ? globalThis.setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : undefined;
+
   const started = performance.now();
-  const res = await fetch(`/api${path}`, {
-    ...options,
-    headers,
-    body: options.json !== undefined ? JSON.stringify(options.json) : options.body,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      ...fetchOptions,
+      signal: controller.signal,
+      headers,
+      body: json !== undefined ? JSON.stringify(json) : fetchOptions.body,
+    });
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError("Request timed out. Please try again.", 408, { timeoutMs }, "TIMEOUT");
+    }
+    if (externalSignal?.aborted) {
+      throw err;
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new ApiError("You are currently offline.", 0, { offline: true }, "OFFLINE");
+    }
+    throw new ApiError("Network error. Please check your connection and try again.", 0, undefined, "NETWORK");
+  } finally {
+    if (timeoutId !== undefined) globalThis.clearTimeout(timeoutId);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+  }
 
   const data = await res.json().catch(() => ({}));
 
   if (import.meta.env.DEV) {
     const duration = Math.round(performance.now() - started);
-    const method = options.method || "GET";
+    const method = fetchOptions.method || "GET";
     console.info(
-      `[SentriCore API] ${method} ${path.split("?")[0]} | ${res.status} | ${duration}ms`
+      `[SentriCore API] ${method} ${path.split("?")[0]} | ${res.status} | ${duration}ms`,
     );
   }
 
   if (!res.ok) {
     if (res.status === 429) {
-      const raw = Number(
-        res.headers.get("Retry-After") ||
-        data.retryAfter || 60
-      );
-
-      const seconds = Number.isFinite(raw)
-        ? Math.max(1, Math.ceil(raw))
-        : 60;
-
+      const raw = Number(res.headers.get("Retry-After") || data.retryAfter || 60);
+      const seconds = Number.isFinite(raw) ? Math.max(1, Math.ceil(raw)) : 60;
       throw new ApiError(
         `Too many requests. Please retry after ${seconds} seconds.`,
         429,
-        { ...data, retryAfter: seconds }
+        { ...data, retryAfter: seconds },
+        "RATE_LIMIT",
       );
     }
     if (res.status === 401 && !path.startsWith("/auth/login") && !path.startsWith("/auth/session")) {
@@ -76,6 +148,7 @@ export async function api<T = unknown>(
       typeof data.error === "string" ? data.error : data.message || "Request failed",
       res.status,
       data,
+      "HTTP",
     );
   }
   return data as T;

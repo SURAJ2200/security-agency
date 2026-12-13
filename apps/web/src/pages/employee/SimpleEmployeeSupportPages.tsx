@@ -18,7 +18,7 @@ import { useSimpleEmployee } from "@/components/layout/SimpleEmployeeLayout";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { CardSkeleton, FormSkeleton, ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -33,7 +33,7 @@ export function SimpleEmployeeIdCardPage() {
     queryFn: () => api<{ employee: any; card: any; qrReference: string }>("/employee/id-card"),
   });
 
-  if (isLoading) return <Skeleton className="h-72 w-full" />;
+  if (isLoading) return <FormSkeleton fields={4} columns={1} withSubmit={false} />;
   if (isError || !data?.employee || !data?.card) {
     return (
       <Card className="mx-auto max-w-md space-y-3 p-6 text-center">
@@ -149,7 +149,7 @@ export function SimpleEmployeeTasksPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   const tasks = data?.tasks || [];
   const checkpoints = data?.checkpoints || [];
   const logs = data?.patrolLogs || [];
@@ -231,7 +231,7 @@ export function SimpleEmployeeMessagesPage() {
     },
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   const notifications = data?.notifications || [];
   const announcements = data?.announcements || [];
 
@@ -546,8 +546,8 @@ export function SimpleEmployeeProfilePage() {
   if (isLoading) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-32 w-full rounded-xl" />
-        <Skeleton className="h-64 w-full rounded-xl" />
+        <CardSkeleton lines={2} />
+        <ListSkeleton rows={4} />
       </div>
     );
   }

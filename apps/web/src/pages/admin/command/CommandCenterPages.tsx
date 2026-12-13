@@ -18,19 +18,29 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { DashboardSkeleton, UpdatingIndicator } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
-import { api } from "@/lib/api";
+import { api, getFriendlyErrorMessage } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
 
 export function CommandOverviewPage() {
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["command-overview"],
     queryFn: () => api<{ kpis: Record<string, number>; charts: { branchPerformance: any[]; incidentTrends: any[] } }>("/command/overview"),
   });
 
-  if (isLoading) return <Skeleton className="h-96 w-full" />;
-  if (error || !data?.kpis) return <Card className="border-rose-300 bg-rose-50 text-rose-700">Failed to load Command Center.</Card>;
+  if (isLoading) return <DashboardSkeleton metrics={8} charts={2} rows={0} />;
+  if (error || !data?.kpis) {
+    return (
+      <Card className="space-y-3 border-rose-300 bg-rose-50 p-6 text-rose-700" role="alert">
+        <p className="font-semibold">Failed to load Command Center.</p>
+        <p className="text-sm">{getFriendlyErrorMessage(error)}</p>
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>
+          Retry
+        </Button>
+      </Card>
+    );
+  }
 
   const k = data.kpis;
   const kpiCards = [
@@ -58,6 +68,7 @@ export function CommandOverviewPage() {
         title="Command Center Overview"
         description="Live database-driven operational, workforce and financial KPIs."
         breadcrumbs={[{ label: "Command Center" }, { label: "Overview" }]}
+        actions={<UpdatingIndicator active={isFetching && !isLoading} />}
       />
 
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">

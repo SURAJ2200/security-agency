@@ -461,3 +461,61 @@
   background: rgba(134, 36, 42, 0.6);
   background-clip: padding-box;
 }
+
+/* ── Global lightweight skeleton & route progress animations ── */
+@keyframes rc-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes rc-route-progress {
+  0% {
+    transform: translateX(-100%) scaleX(0.35);
+  }
+  50% {
+    transform: translateX(25%) scaleX(0.65);
+  }
+  100% {
+    transform: translateX(120%) scaleX(0.35);
+  }
+}
+
+.rc-skeleton-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    rgba(226, 232, 240, 0.72) 0%,
+    rgba(245, 244, 240, 0.96) 50%,
+    rgba(226, 232, 240, 0.72) 100%
+  );
+  background-size: 200% 100%;
+  animation: rc-shimmer 1.6s ease-in-out infinite;
+}
+
+.dark .rc-skeleton-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0.14) 50%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+}
+
+.rc-route-progress-bar {
+  animation: rc-route-progress 1.25s ease-in-out infinite;
+  transform-origin: left center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-skeleton-shimmer,
+  .animate-pulse {
+    animation: none !important;
+  }
+  .rc-route-progress-bar {
+    animation: none !important;
+    transform: none !important;
+  }
+}

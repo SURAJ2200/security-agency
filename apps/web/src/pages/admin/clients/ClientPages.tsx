@@ -11,7 +11,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
@@ -29,8 +29,9 @@ export function AllClientsPage() {
   const [exporting, setExporting] = useState(false);
 
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["admin-clients", page, search],
+    placeholderData: (prev) => prev,
     queryFn: () => api<{ clients: any[]; hasMore: boolean }>(`/clients/admin?page=${page}&search=${encodeURIComponent(search)}`),
   });
 
@@ -172,7 +173,9 @@ export function AllClientsPage() {
         data={data?.clients ?? []}
         columns={columns}
         loading={isLoading}
+        fetching={isFetching}
         error={error ? (error as Error).message : null}
+        onRetry={() => void refetch()}
         exportFilename={`sentricore-clients-page-${page}.csv`}
       />
     </div>
@@ -189,7 +192,7 @@ export function ClientDetailPage() {
     enabled: Boolean(id),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} />;
   if (error || !data?.client) return <Card className="border-rose-300 bg-rose-50 text-rose-700">Client not found.</Card>;
 
   const c = data.client;

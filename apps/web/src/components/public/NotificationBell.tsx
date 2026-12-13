@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bell, CheckCheck, Loader2, X } from "lucide-react";
+import { Bell, CheckCheck, X } from "lucide-react";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -231,8 +232,8 @@ export function NotificationBell({ variant = "header" }: Props) {
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {isLoading ? (
-                <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-[#666666]" role="status">
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading notifications…
+                <div className="p-3">
+                  <ListSkeleton rows={4} />
                 </div>
               ) : isError ? (
                 <div className="px-4 py-8 text-center" role="alert">

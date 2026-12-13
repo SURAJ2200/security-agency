@@ -227,7 +227,7 @@ function EmployeeLayoutInner() {
                   <AppUpdateBanner />
                 </>
               )}
-              <div className="mx-auto max-w-[1500px]"><PageLoadingBoundary><Outlet /></PageLoadingBoundary></div>
+              <div className="mx-auto max-w-[1500px]"><PageLoadingBoundary variant="dashboard"><Outlet /></PageLoadingBoundary></div>
             </main>
           </div>
 

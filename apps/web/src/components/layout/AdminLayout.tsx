@@ -627,7 +627,7 @@ export function AdminLayout() {
               <AppUpdateBanner />
             </>
           )}
-          <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
+          <PageLoadingBoundary variant="dashboard"><Outlet /></PageLoadingBoundary>
         </main>
       </div>
       {isMobileApp && <MobileBottomNavigation onMoreClick={() => setMobileOpen(true)} />}

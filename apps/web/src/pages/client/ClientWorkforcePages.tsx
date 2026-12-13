@@ -7,7 +7,7 @@ import { useClientPortal } from "@/components/layout/ClientLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 
@@ -64,7 +64,7 @@ export function ClientDeploymentsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} />;
   const deployments = data?.deployments || [];
   const changeRequests = data?.changeRequests || [];
 
@@ -236,7 +236,7 @@ export function ClientWorkforcePage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} />;
   const workforce = wfData?.workforce || [];
   const supervisors = supData?.supervisors || [];
 
@@ -427,7 +427,7 @@ export function ClientRostersPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} />;
   const shifts = data?.shifts || [];
 
   return (

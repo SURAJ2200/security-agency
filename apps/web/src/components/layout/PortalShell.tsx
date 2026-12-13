@@ -127,7 +127,7 @@ export function PortalShell({
           )}
 
           <main className="p-4 md:p-6">
-            <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
+            <PageLoadingBoundary variant="dashboard"><Outlet /></PageLoadingBoundary>
           </main>
         </div>
       </div>

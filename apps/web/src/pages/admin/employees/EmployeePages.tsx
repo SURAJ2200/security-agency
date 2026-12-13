@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { DashboardSkeleton, ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -24,8 +24,9 @@ export function AllEmployeesPage() {
   const [exporting, setExporting] = useState(false);
 
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["admin-employees", statusFilter, page, search],
+    placeholderData: (prev) => prev,
     queryFn: () => api<{ employees: any[]; hasMore: boolean }>(`/employees/admin?status=${statusFilter}&page=${page}&search=${encodeURIComponent(search)}`),
   });
 
@@ -127,7 +128,9 @@ export function AllEmployeesPage() {
         data={data?.employees ?? []}
         columns={columns}
         loading={isLoading}
+        fetching={isFetching}
         error={error ? (error as Error).message : null}
+        onRetry={() => void refetch()}
         exportFilename={`sentricore-employees-page-${page}.csv`}
         toolbarExtra={
           <select
@@ -277,7 +280,7 @@ function EmployeeDetailReadOnlyPage() {
     enabled: Boolean(id),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <DashboardSkeleton metrics={4} charts={0} rows={3} />;
   if (error || !data?.employee) return <Card className="border-rose-300 bg-rose-50 text-rose-700">Employee not found.</Card>;
 
   const e = data.employee;
@@ -684,7 +687,7 @@ function EmployeeOnboardingActions() {
     onError: (err: Error) => toast.error(err.message)
   });
 
-  if (isLoading) return <Skeleton className="h-40 w-full" />;
+  if (isLoading) return <ListSkeleton rows={3} />;
   if (error) return <Card>{(error as Error).message}</Card>;
 
   const e = data?.employee;

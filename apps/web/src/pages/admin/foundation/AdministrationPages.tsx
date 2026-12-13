@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { FormSkeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -344,7 +344,7 @@ export function RolesPermissionsPage() {
       />
 
       {isLoading ? (
-        <Skeleton className="h-64 w-full" />
+        <TableSkeleton rows={6} columns={5} />
       ) : (
         <div className="grid gap-6 lg:grid-cols-4">
           <Card className="space-y-2 lg:col-span-1">
@@ -444,7 +444,7 @@ export function SystemSettingsPage() {
         breadcrumbs={[{ label: "Administration" }, { label: "System Settings" }]}
       />
       {isLoading ? (
-        <Skeleton className="h-64 w-full" />
+        <FormSkeleton fields={6} columns={2} withSubmit={false} />
       ) : (
         <Card>
           <form
@@ -540,7 +540,7 @@ export function IntegrationsPage() {
         breadcrumbs={[{ label: "Administration", to: "/app/admin/settings" }, { label: "Integrations" }]}
       />
       {isLoading ? (
-        <Skeleton className="h-48 w-full" />
+        <TableSkeleton rows={4} columns={4} />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {(data?.integrations ?? []).map((item) => (
@@ -637,7 +637,7 @@ export function SecurityPage() {
       />
 
       {isLoading ? (
-        <Skeleton className="h-48 w-full" />
+        <TableSkeleton rows={4} columns={4} />
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
@@ -719,7 +719,7 @@ export function BackupRecoveryPage() {
         breadcrumbs={[{ label: "Administration", to: "/app/admin/settings" }, { label: "Backup & Recovery" }]}
       />
       {isLoading ? (
-        <Skeleton className="h-48 w-full" />
+        <TableSkeleton rows={4} columns={4} />
       ) : (
         <>
           <Card className="border-royal/20 bg-royal/5">

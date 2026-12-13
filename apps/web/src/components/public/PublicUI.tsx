@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useSeoMeta } from "@/components/seo/SeoHead";
+import { ButtonLoader } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { publicLiveOptions } from "@/lib/public-live-query";
 import type { PublicBranding } from "@/lib/seo";
@@ -88,6 +89,8 @@ export function PublicButton({
   className,
   type = "button",
   disabled,
+  isLoading = false,
+  loadingText,
   onClick,
 }: {
   to?: string;
@@ -96,17 +99,20 @@ export function PublicButton({
   className?: string;
   type?: "button" | "submit" | "reset";
   disabled?: boolean;
+  isLoading?: boolean;
+  loadingText?: string;
   onClick?: () => void;
 }) {
+  const blocked = Boolean(disabled || isLoading);
   const base =
     "inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[4px] px-5 py-2.5 text-[15px] font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2";
   const variants = {
     primary:
-      "bg-[#86242A] text-white hover:bg-[#6D1D22] disabled:opacity-50",
+      "bg-[#86242A] text-white hover:bg-[#6D1D22] disabled:cursor-not-allowed disabled:opacity-50",
     secondary:
-      "border border-[#DEDEDA] bg-white text-[#222222] hover:bg-[#F5F4F0] disabled:opacity-50",
+      "border border-[#DEDEDA] bg-white text-[#222222] hover:bg-[#F5F4F0] disabled:cursor-not-allowed disabled:opacity-50",
     ghost:
-      "text-[#86242A] hover:bg-[#F5F4F0] px-3",
+      "text-[#86242A] hover:bg-[#F5F4F0] px-3 disabled:cursor-not-allowed disabled:opacity-50",
   };
   const cls = cn(base, variants[variant], className);
 
@@ -118,8 +124,20 @@ export function PublicButton({
     );
   }
   return (
-    <button type={type} disabled={disabled} onClick={onClick} className={cls}>
-      {children}
+    <button
+      type={type}
+      disabled={blocked}
+      aria-busy={isLoading || undefined}
+      onClick={(e) => {
+        if (blocked) {
+          e.preventDefault();
+          return;
+        }
+        onClick?.();
+      }}
+      className={cls}
+    >
+      {isLoading ? <ButtonLoader label={loadingText || "Submitting..."} /> : children}
     </button>
   );
 }

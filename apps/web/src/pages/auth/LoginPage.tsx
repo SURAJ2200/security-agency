@@ -1,5 +1,5 @@
 import { PORTAL_BY_ROLE, resolvePostLoginDestination } from "@sentricore/shared";
-import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
+import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -163,16 +163,13 @@ export function LoginPage() {
             </div>
           )}
 
-          <Button className="w-full" type="submit" disabled={submitting}>
-            {submitting ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" /> Signing in...
-              </>
-            ) : (
-              <>
-                Sign In <ArrowRight className="h-4 w-4" />
-              </>
-            )}
+          <Button
+            className="w-full"
+            type="submit"
+            isLoading={submitting}
+            loadingText="Signing in..."
+          >
+            Sign In <ArrowRight className="h-4 w-4" />
           </Button>
         </form>
 

@@ -5,7 +5,7 @@ import { DataTable } from "@/components/admin/DataTable";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
+import { api, getFriendlyErrorMessage } from "@/lib/api";
 
 export function ReportViewPage({
   reportType,
@@ -16,7 +16,7 @@ export function ReportViewPage({
   title: string;
   description: string;
 }) {
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["admin-report", reportType],
     queryFn: () => api<{ rows: Array<Record<string, unknown>> }>(`/reports/admin/data?type=${reportType}`),
   });
@@ -44,7 +44,9 @@ export function ReportViewPage({
         data={rows}
         columns={columns}
         loading={isLoading}
-        error={error ? (error as Error).message : null}
+        fetching={isFetching}
+        error={error ? getFriendlyErrorMessage(error) : null}
+        onRetry={() => void refetch()}
         exportFilename={`sentricore-${reportType}-report.csv`}
       />
     </div>
@@ -52,7 +54,7 @@ export function ReportViewPage({
 }
 
 export function ExportHistoryPage() {
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["admin-export-history"],
     queryFn: () => api<{ exports: any[] }>("/reports/admin/exports"),
   });
@@ -68,7 +70,14 @@ export function ExportHistoryPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Export History" description="Audit log of authorized report exports." breadcrumbs={[{ label: "Reports & Analytics", to: "/app/admin/reports" }, { label: "Export History" }]} />
-      <DataTable data={data?.exports ?? []} columns={columns} loading={isLoading} error={error ? (error as Error).message : null} />
+      <DataTable
+        data={data?.exports ?? []}
+        columns={columns}
+        loading={isLoading}
+        fetching={isFetching}
+        error={error ? getFriendlyErrorMessage(error) : null}
+        onRetry={() => void refetch()}
+      />
     </div>
   );
 }

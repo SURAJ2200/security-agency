@@ -13,13 +13,15 @@ import { ArrowUpDown, Columns3, Download, Search } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton, UpdatingIndicator } from "@/components/ui/skeleton";
 
 export function DataTable<T extends object>({
   data,
   columns,
   loading = false,
+  fetching = false,
   error = null,
+  onRetry,
   searchPlaceholder = "Search records...",
   emptyMessage = "No records found.",
   exportFilename,
@@ -28,7 +30,9 @@ export function DataTable<T extends object>({
   data: T[];
   columns: ColumnDef<T, any>[];
   loading?: boolean;
+  fetching?: boolean;
   error?: string | null;
+  onRetry?: () => void;
   searchPlaceholder?: string;
   emptyMessage?: string;
   exportFilename?: string;
@@ -90,6 +94,7 @@ export function DataTable<T extends object>({
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <UpdatingIndicator active={Boolean(fetching && !loading)} label="Refreshing..." />
           {toolbarExtra}
           <div className="relative">
             <Button variant="outline" size="sm" onClick={() => setShowCols((v) => !v)} className="gap-1.5">
@@ -122,12 +127,17 @@ export function DataTable<T extends object>({
       </div>
 
       {error && (
-        <div className="rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {error}
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <span>{error}</span>
+          {onRetry && (
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          )}
         </div>
       )}
 
-      <div className="premium-scroll max-h-[calc(100dvh-300px)] overflow-auto rounded-xl border border-navy/10 bg-white">
+      <div aria-busy={loading || fetching ? "true" : undefined} className="premium-scroll max-h-[calc(100dvh-300px)] overflow-auto rounded-xl border border-navy/10 bg-white">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-navy/10 bg-cloud/70 text-xs uppercase tracking-wider text-slategray">
             {table.getHeaderGroups().map((hg) => (
@@ -153,13 +163,7 @@ export function DataTable<T extends object>({
           </thead>
           <tbody className="divide-y divide-navy/10">
             {loading ? (
-              Array.from({ length: 5 }).map((_, idx) => (
-                <tr key={idx}>
-                  <td colSpan={columns.length} className="px-4 py-3">
-                    <Skeleton className="h-5 w-full" />
-                  </td>
-                </tr>
-              ))
+              <TableSkeleton showHeader={false} columns={Math.max(columns.length, 4)} rows={5} />
             ) : table.getRowModel().rows.length === 0 ? (
               <tr>
                 <td colSpan={columns.length} className="px-4 py-10 text-center text-sm text-slategray">

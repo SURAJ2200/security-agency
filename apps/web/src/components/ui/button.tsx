@@ -1,7 +1,7 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ButtonHTMLAttributes } from "react";
-import { Loader2 } from "lucide-react";
+import { ButtonLoader } from "@/components/ui/skeleton";
 
 import { cn } from "@/lib/utils";
 
@@ -72,10 +72,7 @@ export function Button({
       }}
     >
       {isLoading && !asChild ? (
-        <>
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          {loadingText || "Processing..."}
-        </>
+        <ButtonLoader label={loadingText || "Processing..."} />
       ) : children}
     </Comp>
   );

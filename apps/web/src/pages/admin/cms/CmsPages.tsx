@@ -93,8 +93,9 @@ export function CmsSectionPage({
     enabled: formOpen && sectionType !== "media" && !isHistory,
   });
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["cms-items", sectionType, statusFilter, searchQuery],
+    placeholderData: (prev) => prev,
     queryFn: () => {
       if (isHistory) {
         return api<{ items?: any[]; history?: any[] }>("/cms/admin/history");
@@ -746,8 +747,8 @@ export function CmsSectionPage({
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? "Saving..." : editingId ? "Save Changes" : "Save Draft"}
+              <Button type="submit" isLoading={saveMutation.isPending} loadingText="Saving...">
+                {editingId ? "Save Changes" : "Save Draft"}
               </Button>
             </div>
           </form>
@@ -759,14 +760,18 @@ export function CmsSectionPage({
           data={(data as any)?.history ?? []}
           columns={historyColumns}
           loading={isLoading}
+          fetching={isFetching}
           error={error ? (error as Error).message : null}
+          onRetry={() => void refetch()}
         />
       ) : (
         <DataTable
           data={itemsList}
           columns={columns}
           loading={isLoading}
+          fetching={isFetching}
           error={error ? (error as Error).message : null}
+          onRetry={() => void refetch()}
         />
       )}
     </div>

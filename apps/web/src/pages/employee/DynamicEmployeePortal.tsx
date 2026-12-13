@@ -10,7 +10,7 @@ import { useEmployeePortal } from "@/components/layout/EmployeeLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { DashboardSkeleton, ListSkeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 
@@ -48,7 +48,7 @@ export function DynamicEmployeeDashboard() {
 
   const assignments = assignmentQuery.data?.assignments || [];
 
-  if (isLoading) return <Skeleton className="h-72 w-full" />;
+  if (isLoading) return <DashboardSkeleton metrics={3} charts={0} rows={4} />;
   const widgets = new Set(data?.widgets || bootstrap?.dashboardWidgets || []);
   const cards = data?.cards || {};
   const charts = data?.charts || {};
@@ -96,7 +96,7 @@ export function DynamicEmployeeDashboard() {
         <CardTitle>My Assigned Sites</CardTitle>
 
         {assignmentQuery.isLoading ? (
-          <Skeleton className="h-24 w-full" />
+          <ListSkeleton rows={2} />
         ) : assignmentQuery.isError ? (
           <div className="space-y-2">
             <p className="text-sm text-red-600">
@@ -287,7 +287,7 @@ export function DynamicEmployeeModulePage() {
     );
   }
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <TableSkeleton rows={5} columns={5} />;
   const rows = data?.rows || [];
   const actions = data?.actions || [];
   const cols = rows.length > 0 ? Object.keys(rows[0]).filter((k) => k !== "id") : [];

@@ -1,9 +1,10 @@
-import { AlertTriangle, ChevronLeft, ChevronRight, Inbox, Search } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, Inbox, Search, WifiOff } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { ListSkeleton, UpdatingIndicator } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 export type PortalBreadcrumb = {
@@ -221,11 +222,22 @@ export function PortalErrorState({
   message?: string;
   onRetry?: () => void;
 }) {
+  const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+  const Icon = isOffline ? WifiOff : AlertTriangle;
   return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-[#B42318]/25 bg-[#B42318]/5 px-6 py-8 text-center">
-      <AlertTriangle className="h-6 w-6 text-[#B42318]" aria-hidden="true" />
-      <p className="mt-2 text-sm font-semibold text-[#222222]">Something went wrong</p>
-      <p className="mt-1 text-xs text-[#555555]">{message}</p>
+    <div
+      role="alert"
+      className="flex flex-col items-center justify-center rounded-lg border border-[#B42318]/25 bg-[#B42318]/5 px-6 py-8 text-center"
+    >
+      <Icon className="h-6 w-6 text-[#B42318]" aria-hidden="true" />
+      <p className="mt-2 text-sm font-semibold text-[#222222]">
+        {isOffline ? "You are offline" : "Something went wrong"}
+      </p>
+      <p className="mt-1 text-xs text-[#555555]">
+        {isOffline
+          ? "Offline or uncached data cannot be fetched right now. Reconnect and try again."
+          : message}
+      </p>
       {onRetry && (
         <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>
           Try again
@@ -236,16 +248,11 @@ export function PortalErrorState({
 }
 
 export function PortalLoadingSkeleton({ rows = 4 }: { rows?: number }) {
-  return (
-    <div className="space-y-3" aria-busy="true" aria-label="Loading">
-      {Array.from({ length: rows }).map((_, i) => (
-        <div
-          key={i}
-          className="h-14 animate-pulse rounded-lg border border-[#E2E5E9] bg-white/80"
-        />
-      ))}
-    </div>
-  );
+  return <ListSkeleton rows={rows} />;
+}
+
+export function PortalUpdatingBanner({ active, label }: { active: boolean; label?: string }) {
+  return <UpdatingIndicator active={active} label={label} />;
 }
 
 export function PortalPagination({

@@ -449,7 +449,7 @@ export function ClientLayout() {
                   </p>
                 </div>
               ) : (
-                <PageLoadingBoundary><Outlet /></PageLoadingBoundary>
+                <PageLoadingBoundary variant="dashboard"><Outlet /></PageLoadingBoundary>
               )}
             </main>
           </div>

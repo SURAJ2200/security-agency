@@ -6,13 +6,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { DashboardSkeleton } from "@/components/ui/skeleton";
 
 export function ClientDashboard() {
   const [data, setData] = useState<any>(null);
   useEffect(() => {
     void api("/clients/dashboard").then(setData);
   }, []);
-  if (!data) return <p>Loading...</p>;
+  if (!data) return <DashboardSkeleton metrics={4} charts={0} rows={3} />;
   const m = data.metrics;
   return (
     <div className="space-y-6">

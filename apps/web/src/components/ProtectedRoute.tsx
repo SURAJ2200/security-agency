@@ -2,7 +2,7 @@ import { OfflineAttendanceRecovery } from "./OfflineAttendanceRecovery";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import type { Role } from "@sentricore/shared";
 import { useAuth } from "@/lib/auth";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PageSkeleton } from "@/components/ui/skeleton";
 
 export function ProtectedRoute({
   roles,
@@ -15,12 +15,7 @@ export function ProtectedRoute({
   const location = useLocation();
 
   if (loading) {
-    return (
-      <div className="space-y-3 p-8">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-40 w-full" />
-      </div>
-    );
+    return <PageSkeleton variant="dashboard" reserveViewport />;
   }
 
   if (!user && !navigator.onLine && location.pathname === "/app/employee/attendance") {

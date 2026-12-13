@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
@@ -253,7 +253,7 @@ export function SupervisorOperationsPage() {
       </div>
 
       {activeLoading && (
-        <Skeleton className="h-80 w-full rounded-xl" />
+        <ListSkeleton rows={4} withAction />
       )}
 
       {activeError && (
@@ -677,7 +677,7 @@ export function SupervisorIncidentsPage() {
     },
   });
 
-  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
 
   const filteredIncidents = (data?.incidents || []).filter((inc) => {
     const q = incSearch.trim().toLowerCase();
@@ -1031,7 +1031,7 @@ export function SupervisorDailyReportsPage() {
     },
   });
 
-  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   const m = previewData?.metrics || {};
   const existing = previewData?.existingReport;
 

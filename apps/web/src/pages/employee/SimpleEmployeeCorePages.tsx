@@ -24,7 +24,7 @@ import { useSimpleEmployee } from "@/components/layout/SimpleEmployeeLayout";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { DashboardSkeleton, ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { translateEmpStatus } from "@/lib/employee-i18n";
 
@@ -63,7 +63,7 @@ export function SimpleEmployeeHomePage() {
     enabled: Boolean(homeData?.employee),
   });
 
-  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+  if (isLoading) return <DashboardSkeleton metrics={4} charts={0} rows={3} />;
   if (!homeData?.employee) {
     return (
       <Card className="space-y-3 p-6 text-center">
@@ -656,7 +656,7 @@ function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
           <Card className="space-y-3 p-4 md:p-5">
             <p className="text-base font-bold text-navy">{t.attendanceHistory}</p>
             {isLoading ? (
-              <Skeleton className="h-40 w-full" />
+              <ListSkeleton rows={3} />
             ) : records.length === 0 ? (
               <p className="py-6 text-center text-sm text-slate">{t.noAttendanceRecords}</p>
             ) : (
@@ -766,7 +766,7 @@ export function SimpleEmployeeDutyPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   const dep = data?.activeDeployment;
   const shifts = data?.shifts || [];
 
@@ -950,7 +950,7 @@ export function SimpleEmployeeSalaryPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   const payslips = data?.payslips || [];
   const emp = idData?.employee;
   const card = idData?.card;
@@ -1190,7 +1190,7 @@ export function SimpleEmployeeLeavePage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (isLoading) return <ListSkeleton rows={5} withAction />;
   const balances = data?.balances || [];
   const requests = data?.requests || [];
 

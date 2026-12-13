@@ -21,7 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { DashboardSkeleton, FormSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -63,7 +63,7 @@ export function SupervisorDashboardPage() {
     refetchIntervalInBackground: false,
   });
 
-  if (isLoading) return <Skeleton className="h-96 w-full rounded-xl" />;
+  if (isLoading) return <DashboardSkeleton metrics={8} charts={1} rows={4} />;
 
   if (!data || data.emptyState) {
     return (
@@ -398,7 +398,7 @@ export function SupervisorProfilePage() {
     },
   });
 
-  if (isLoading) return <Skeleton className="h-80 w-full rounded-xl" />;
+  if (isLoading) return <FormSkeleton fields={4} columns={2} withSubmit={false} />;
 
   const u = data?.user;
   const emp = data?.employee;

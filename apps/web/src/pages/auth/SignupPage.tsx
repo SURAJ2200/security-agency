@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  Loader2,
   Lock,
   Mail,
   Phone,
@@ -319,16 +318,13 @@ export function SignupPage() {
               Role assignment and branch/site/organization access are governed by your administrator. Admin accounts cannot be created via public signup.
             </p>
 
-            <Button className="w-full" type="submit" disabled={submitting}>
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Creating account...
-                </>
-              ) : (
-                <>
-                  Create Account <ArrowRight className="h-4 w-4" />
-                </>
-              )}
+            <Button
+              className="w-full"
+              type="submit"
+              isLoading={submitting}
+              loadingText="Creating account..."
+            >
+              Create Account <ArrowRight className="h-4 w-4" />
             </Button>
           </form>
         )}
