@@ -11,7 +11,6 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-
 import { Textarea } from "@/components/ui/textarea";
 import type { JobListing } from "@sentricore/shared";
 
@@ -57,9 +56,9 @@ export function JobListingsPage() {
   const columns: ColumnDef<any>[] = [
     { accessorKey: "job_code", header: "Job ID", cell: ({ row }) => <span className="font-mono text-xs">{row.original.job_code || row.original.id.slice(0, 8)}</span> },
     { accessorKey: "title", header: "Title" },
-    { accessorKey: "designation", header: "Designation", cell: ({ row }) => row.original.designation || "?" },
+    { accessorKey: "designation", header: "Designation", cell: ({ row }) => row.original.designation || "Not specified" },
     { accessorKey: "location", header: "Location" },
-    { accessorKey: "vacancies", header: "Vacancies", cell: ({ row }) => row.original.vacancies ?? "?" },
+    { accessorKey: "vacancies", header: "Vacancies", cell: ({ row }) => row.original.vacancies ?? "Not specified" },
     { accessorKey: "applicant_count", header: "Applicants" },
     { accessorKey: "status", header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     {
@@ -68,7 +67,7 @@ export function JobListingsPage() {
       cell: ({ row }) => (
         <div className="flex gap-2">
           {can("recruitment", "edit") && (
-            <Button size="sm" variant="outline" disabled={saveMutation.isPending} onClick={() => {
+            <Button size="sm" variant="outline" disabled={!!draft} onClick={() => {
               setDraft(row.original);
               document.getElementById("job-listings")?.scrollIntoView({ block: "start" });
             }}>Edit</Button>
