@@ -1,3 +1,4 @@
+import { normalizeCmsImages } from "@sentricore/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Archive, ArrowDown, ArrowUp, ExternalLink, Globe, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
@@ -18,9 +19,9 @@ import { calculateReadingStats, sanitizeSafeUrl } from "@/lib/blog-utils";
 
 function parseBodyJson(raw: unknown): Record<string, any> {
   if (!raw) return {};
-  if (typeof raw === "object") return raw as Record<string, any>;
+  if (typeof raw === "object") return normalizeCmsImages(raw as Record<string, unknown>);
   try {
-    return JSON.parse(String(raw));
+    return normalizeCmsImages(JSON.parse(String(raw)));
   } catch {
     return {};
   }
@@ -339,6 +340,7 @@ export function CmsSectionPage({
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Upload failed");
       toast.success("Public media uploaded");
+      void qc.invalidateQueries({ queryKey: ["cms-media-picker"] });
       void qc.invalidateQueries({ queryKey: ["cms-items", sectionType] });
     } catch (e: any) {
       toast.error(e?.message || "Media upload failed");

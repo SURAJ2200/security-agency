@@ -1,3 +1,4 @@
+import { aboutBriefing } from "./photos.js";
 import { BRAND, INDUSTRY_SLUGS, INSIGHT_SLUGS, SERVICE_SLUGS } from "./constants.js";
 import {
   CAREERS_EXPECTATIONS,
@@ -60,7 +61,7 @@ export function buildDefaultCmsItems(): DefaultCmsSeedItem[] {
       summary:
         "RajCommando Security Services combines disciplined on-site personnel with structured supervision and transparent reporting. Every deployment is backed by documented rosters, attendance verification and responsive client support.",
       bodyJson: {
-        imageUrl: "/images/rajcommando/03-company-operations.webp",
+        imageUrl: aboutBriefing,
         imageAlt: "RajCommando operations review meeting with site attendance and inspection documentation",
         highlights: [
           "Verified background & onboarding records",
@@ -85,7 +86,7 @@ export function buildDefaultCmsItems(): DefaultCmsSeedItem[] {
           "Deliver dependable protection and clear operational transparency for every client site, backed by documented compliance and verifiable attendance.",
         principles:
           "We focus on consistent staffing, timely supervisor check-ins, clear incident escalation and responsive client support.",
-        imageUrl: "/images/rajcommando/03-company-operations.webp",
+        imageUrl: aboutBriefing,
         imageAlt: "RajCommando operations briefing and workforce oversight",
       },
       status: "published",

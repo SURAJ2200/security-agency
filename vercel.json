@@ -62,6 +62,10 @@
   ],
   "rewrites": [
     {
+      "source": "/images/:brand(rajforce|rajcommando)/03-company-operations.webp",
+      "destination": "/images/rajcommando/05-supervisor-team-briefing.webp"
+    },
+    {
       "source": "/images/rajforce/(.*)",
       "destination": "/images/rajcommando/$1"
     },

@@ -1,3 +1,4 @@
+import { PublicPhoto } from "@/components/ui/ResponsiveImage";
 import { photoProps, photoSizes } from "@sentricore/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePublicLiveQuery } from "@/lib/public-live-query";
@@ -129,7 +130,7 @@ export function AboutPage() {
           </div>
           <div className="min-w-0 lg:col-span-6">
             <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
-              <img
+              <PublicPhoto
                 src={pageItem?.data?.imageUrl || PUBLIC_IMAGES.aboutBriefing.src}
                 alt={pageItem?.data?.imageAlt || PUBLIC_IMAGES.aboutBriefing.alt}
                 width={1000}
@@ -176,7 +177,7 @@ export function AboutPage() {
       <section className="pub-section border-t border-[#DEDEDA] bg-white">
         <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
           <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-6">
-            <img
+            <PublicPhoto
               src={PUBLIC_IMAGES.training.src}
               alt={PUBLIC_IMAGES.training.alt}
               width={800}
@@ -185,7 +186,7 @@ export function AboutPage() {
               loading="lazy"
               className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] object-cover object-top"
             />
-            <img
+            <PublicPhoto
               src={PUBLIC_IMAGES.morningParade.src}
               alt={PUBLIC_IMAGES.morningParade.alt}
               width={800}
@@ -224,7 +225,7 @@ export function AboutPage() {
             </div>
           </div>
           <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-6">
-            <img
+            <PublicPhoto
               src={PUBLIC_IMAGES.managementMeeting.src}
               alt={PUBLIC_IMAGES.managementMeeting.alt}
               width={800}
@@ -233,7 +234,7 @@ export function AboutPage() {
               loading="lazy"
               className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] bg-white object-cover object-top"
             />
-            <img
+            <PublicPhoto
               src={PUBLIC_IMAGES.clientMeeting.src}
               alt={PUBLIC_IMAGES.clientMeeting.alt}
               width={800}
@@ -357,7 +358,7 @@ export function AboutPage() {
               {leadership.map((leader) => (
                 <article key={leader.id} className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
                   {leader.data?.imageUrl && (
-                    <img
+                    <PublicPhoto
                       src={leader.data.imageUrl}
                       alt={leader.data?.imageAlt || leader.title}
                       width={400}
@@ -442,7 +443,7 @@ export function ServicesIndexPage() {
               to={`/services/${svc.slug}`}
               className="group flex min-w-0 flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#86242A]"
             >
-              <img
+              <PublicPhoto
                 src={svc.imageUrl}
                 alt={svc.imageAlt}
                 width={800}
@@ -567,7 +568,7 @@ export function ServiceDetailPage() {
     <>
       {/* Section A: Compact Service Hero */}
       <section className="relative flex min-h-[300px] items-center overflow-hidden border-b border-[#DEDEDA] bg-[#1E242B] py-10 md:min-h-[360px]">
-        <img
+        <PublicPhoto
           src={imageUrl}
           alt={imageAlt}
           width={1400}
@@ -624,7 +625,7 @@ export function ServiceDetailPage() {
           </div>
           <div className="min-w-0 lg:col-span-6">
             <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
-              <img
+              <PublicPhoto
                 src={imageUrl}
                 alt={imageAlt}
                 width={1000}
@@ -742,7 +743,7 @@ export function ServiceDetailPage() {
         <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-5">
             <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
-              <img
+              <PublicPhoto
                 src={PUBLIC_IMAGES.aboutBriefing.src}
                 alt={PUBLIC_IMAGES.aboutBriefing.alt}
                 width={900}
@@ -822,7 +823,7 @@ export function ServiceDetailPage() {
                 to={`/services/${rel.slug}`}
                 className="group flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white hover:border-[#86242A]"
               >
-                <img
+                <PublicPhoto
                   src={rel.imageUrl}
                   alt={rel.imageAlt}
                   width={800}
@@ -940,7 +941,7 @@ export function IndustriesPage() {
                 <div className="grid items-center gap-8 lg:grid-cols-12">
                   <div className="min-w-0 lg:col-span-5">
                     <div className="overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0]">
-                      <img
+                      <PublicPhoto
                         src={industry.imageUrl}
                         alt={industry.imageAlt}
                         width={960}
@@ -1116,7 +1117,7 @@ export function IndustriesPage() {
               to={`/industries/${ind.slug}`}
               className="flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#86242A]"
             >
-              <img
+              <PublicPhoto
                 src={ind.imageUrl}
                 alt={ind.imageAlt}
                 width={800}
@@ -1329,7 +1330,7 @@ export function CareersPage() {
             </ul>
           </div>
           <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-6">
-            <img
+            <PublicPhoto
               src={PUBLIC_IMAGES.professionalGuard.src}
               alt={PUBLIC_IMAGES.professionalGuard.alt}
               width={800}
@@ -1338,7 +1339,7 @@ export function CareersPage() {
               loading="eager"
               className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] bg-white object-cover object-top"
             />
-            <img
+            <PublicPhoto
               src={PUBLIC_IMAGES.morningParade.src}
               alt={PUBLIC_IMAGES.morningParade.alt}
               width={800}
@@ -1592,7 +1593,7 @@ export function ContactPage() {
               </ul>
             </div>
             <div className="mt-4 overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
-              <img
+              <PublicPhoto
                 src={PUBLIC_IMAGES.clientMeeting.src}
                 alt={PUBLIC_IMAGES.clientMeeting.alt}
                 width={800}
@@ -1870,7 +1871,7 @@ export function BlogPage() {
           {showFeatured && (
             <article className="grid overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] lg:grid-cols-12">
               <div className="min-w-0 lg:col-span-5">
-                <img
+                <PublicPhoto
                   src={featuredArticle.imageUrl}
                   alt={featuredArticle.imageAlt}
                   width={960}
@@ -2166,7 +2167,7 @@ export function BlogPostPage() {
               <div className="min-w-0 lg:col-span-8">
                 {coverUrl && !coverFailed && (
                   <figure className="mb-8 overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0]">
-                    <img
+                    <PublicPhoto
                       src={coverUrl}
                       alt={coverAlt}
                       width={1200}

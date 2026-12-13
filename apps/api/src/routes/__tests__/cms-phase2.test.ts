@@ -58,7 +58,7 @@ describe("Phase 2 CMS public/admin endpoints, permissions & security", () => {
         slug: "hero",
         title: "Protecting people.",
         summary: "Trained personnel.",
-        body_json: '{"primaryCtaLabel":"Request a Quote"}',
+        body_json: '{"primaryCtaLabel":"Request a Quote","imageUrl":"/images/rajcommando/03-company-operations.webp"}',
         is_demo: 0,
         display_order: 1,
         published_at: "2026-12-10T10:00:00.000Z",
@@ -70,6 +70,7 @@ describe("Phase 2 CMS public/admin endpoints, permissions & security", () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.sections.homepage).toHaveLength(1);
+    expect(json.sections.homepage[0].data.imageUrl).toBe("/images/rajcommando/05-supervisor-team-briefing.webp");
     expect(json.sections.homepage[0].title).toBe("Protecting people.");
   });
 
@@ -132,6 +133,26 @@ describe("Phase 2 CMS public/admin endpoints, permissions & security", () => {
   it("rejects invalid/traversal filenames on GET /api/public/media/:filename", async () => {
     const res = await app.request("/api/public/media/malicious.svg");
     expect(res.status).toBe(400);
+  });
+
+  it("does not save a local media URL on Vercel when storage is unavailable", async () => {
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    try {
+      const mounted = new Hono();
+      mounted.use("*", async (c, next) => {
+        c.set("user" as any, { id: "usr_admin_1", role: "super_admin", is_active: 1, organization_id: "org_1" });
+        await next();
+      });
+      mounted.route("/cms/admin", cmsAdminRoutes);
+      const body = new FormData();
+      body.append("file", new File(["RIFF0000WEBP"], "photo.webp", { type: "image/webp" }));
+      const res = await mounted.request("/cms/admin/media/upload", { method: "POST", body });
+      expect(res.status).toBe(503);
+      expect(mockRun).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("rejects non-image uploads on POST /api/cms/admin/media/upload", async () => {

@@ -1,3 +1,4 @@
+import { PublicPhoto } from "@/components/ui/ResponsiveImage";
 import { photoProps, photoSizes } from "@sentricore/shared";
 import { PUBLIC_IMAGES, PublicButton, usePublicBranding, usePublicWebsite } from "@/components/public/PublicUI";
 import { useSeoMeta } from "@/components/seo/SeoHead";
@@ -200,7 +201,7 @@ export function HomePage() {
     <div>
       {/* Section A: Hero */}
       <section className="relative flex min-h-[340px] items-center overflow-hidden border-b border-[#DEDEDA] bg-[#1E242B] py-10 md:min-h-[440px] md:py-12 lg:min-h-[480px] lg:py-14">
-        <img
+        <PublicPhoto
           src={heroSrc}
           alt={heroItem?.data?.imageAlt || PUBLIC_IMAGES.heroSecurity.alt}
           width={1600}
@@ -408,7 +409,7 @@ export function HomePage() {
             <div className="grid items-center gap-6 lg:grid-cols-12 lg:gap-8">
               <div className="min-w-0 lg:col-span-5">
                 <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
-                  <img
+                  <PublicPhoto
                     src={activeIndustry.imageUrl}
                     alt={activeIndustry.imageAlt}
                     width={960}
@@ -515,7 +516,7 @@ export function HomePage() {
         <div className="pub-container grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
           <div className="min-w-0 lg:col-span-5">
             <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
-              <img
+              <PublicPhoto
                 src={aboutItem?.data?.imageUrl || PUBLIC_IMAGES.aboutBriefing.src}
                 alt={aboutItem?.data?.imageAlt || PUBLIC_IMAGES.aboutBriefing.alt}
                 width={1000}
@@ -654,7 +655,7 @@ export function HomePage() {
           </div>
           <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-6">
             <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
-              <img
+              <PublicPhoto
                 src={PUBLIC_IMAGES.training.src}
                 alt={PUBLIC_IMAGES.training.alt}
                 width={800}
@@ -665,7 +666,7 @@ export function HomePage() {
               />
             </div>
             <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0]">
-              <img
+              <PublicPhoto
                 src={PUBLIC_IMAGES.morningParade.src}
                 alt={PUBLIC_IMAGES.morningParade.alt}
                 width={800}
@@ -684,7 +685,7 @@ export function HomePage() {
         <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
           <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-6">
             <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-white">
-              <img
+              <PublicPhoto
                 src={PUBLIC_IMAGES.managementMeeting.src}
                 alt={PUBLIC_IMAGES.managementMeeting.alt}
                 width={800}
@@ -695,7 +696,7 @@ export function HomePage() {
               />
             </div>
             <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-white">
-              <img
+              <PublicPhoto
                 src={PUBLIC_IMAGES.clientMeeting.src}
                 alt={PUBLIC_IMAGES.clientMeeting.alt}
                 width={800}
@@ -751,7 +752,7 @@ export function HomePage() {
                 key={article.slug}
                 className="flex min-w-0 flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#86242A]"
               >
-                <img
+                <PublicPhoto
                   src={article.imageUrl}
                   alt={article.imageAlt}
                   width={800}
@@ -788,7 +789,7 @@ export function HomePage() {
         <div className="pub-container grid items-center gap-6 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 md:grid-cols-12 md:p-8">
           <div className="min-w-0 md:col-span-4">
             <div className="overflow-hidden rounded-[4px] border border-[#DEDEDA] bg-white">
-              <img
+              <PublicPhoto
                 src={PUBLIC_IMAGES.professionalGuard.src}
                 alt={PUBLIC_IMAGES.professionalGuard.alt}
                 width={800}

@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { computeAnnouncementLifecycleStatus } from "@sentricore/shared";
+import { computeAnnouncementLifecycleStatus, normalizeCmsImages } from "@sentricore/shared";
 import { Hono } from "hono";
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -135,7 +135,7 @@ cmsAdminRoutes.post("/items", requirePermission("cms", "create"), async (c) => {
   const itemId = id("cms_");
   const safeTitle = sanitizeRichText(body.title.trim());
   const safeSummary = body.summary ? sanitizeRichText(body.summary.trim()) : null;
-  const safeJson = sanitizeRichText(JSON.stringify(body.bodyJson || {}));
+  const safeJson = sanitizeRichText(JSON.stringify(normalizeCmsImages(body.bodyJson || {})));
   const displayOrder = Number.isFinite(Number(body.displayOrder)) ? Number(body.displayOrder) : 0;
 
   await db.prepare(
@@ -195,7 +195,7 @@ cmsAdminRoutes.put("/items/:id", requirePermission("cms", "edit"), async (c) => 
 
   const safeTitle = body.title ? sanitizeRichText(body.title.trim()) : existing.title;
   const safeSummary = body.summary !== undefined ? sanitizeRichText(String(body.summary).trim()) : existing.summary;
-  const safeJson = body.bodyJson !== undefined ? sanitizeRichText(JSON.stringify(body.bodyJson)) : existing.body_json;
+  const safeJson = body.bodyJson !== undefined ? sanitizeRichText(JSON.stringify(normalizeCmsImages(body.bodyJson ?? {}))) : existing.body_json;
   const displayOrder = body.displayOrder !== undefined ? Number(body.displayOrder) : Number(existing.display_order || 0);
   const isDemo = body.isDemo !== undefined ? (body.isDemo ? 1 : 0) : Number(existing.is_demo || 0);
 
@@ -392,14 +392,18 @@ cmsAdminRoutes.post("/media/upload", requirePermission("cms", "create"), async (
       contentType: detected.mime,
       upsert: false,
     });
-    if (!error) {
-      const pub = supabase.storage.from(bucket).getPublicUrl(key);
-      if (pub?.data?.publicUrl) {
-        publicUrl = pub.data.publicUrl;
-        provider = "supabase_public";
-      }
+    if (error) return c.json({ error: "Public media upload failed" }, 502);
+    publicUrl = supabase.storage.from(bucket).getPublicUrl(key).data.publicUrl;
+    // getPublicUrl constructs a URL even for private buckets.
+    const probe = publicUrl && await fetch(publicUrl, {
+      method: "HEAD", signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+    if (!probe || !probe.ok || !probe.headers.get("content-type")?.startsWith("image/")) {
+      return c.json({ error: "Uploaded image is not publicly readable. Check the public media bucket." }, 502);
     }
+    provider = "supabase_public";
   } else {
+    if (process.env.VERCEL === "1") return c.json({ error: "Public media storage is unavailable" }, 503);
     await mkdir(LOCAL_MEDIA_DIR, { recursive: true });
     await writeFile(join(LOCAL_MEDIA_DIR, safeFilename), buf);
   }

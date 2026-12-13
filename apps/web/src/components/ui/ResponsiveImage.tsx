@@ -1,4 +1,4 @@
-import { photoProps } from "@sentricore/shared";
+import { canonicalPhotoUrl, photoProps } from "@sentricore/shared";
 import { Shield } from "lucide-react";
 import { useState, type ImgHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
@@ -10,6 +10,36 @@ export type ResponsiveImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "cl
   imageClassName?: string;
   aspectRatio?: "auto" | "1/1" | "4/3" | "16/9" | "16/10" | "3/2";
 };
+
+// For layouts that already provide their own image frame.
+export function PublicPhoto(props: ImgHTMLAttributes<HTMLImageElement>) {
+  return <PhotoContent key={props.src} {...props} src={props.src && canonicalPhotoUrl(props.src)} />;
+}
+
+function PhotoContent({ onError, ...props }: ImgHTMLAttributes<HTMLImageElement>) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <span role="img" aria-label={props.alt || "Image unavailable"} className={props.className}>
+        <span className="block p-3 text-center text-sm">Image unavailable</span>
+      </span>
+    );
+  }
+  return (
+    <img
+      {...props}
+      onError={(event) => {
+        const image = event.currentTarget;
+        if (image.srcset && image.src && image.currentSrc !== image.src) {
+          image.removeAttribute("srcset");
+          return;
+        }
+        if (onError) onError(event);
+        else setFailed(true);
+      }}
+    />
+  );
+}
 
 function ResponsiveImageInner({
   fit = "cover",
@@ -52,7 +82,7 @@ function ResponsiveImageInner({
           <span>{alt || "Image unavailable offline"}</span>
         </span>
       ) : (
-        <img
+        <PublicPhoto
           {...photoProps(props.src)}
           {...props}
           alt={alt}

@@ -1,4 +1,4 @@
-import { brandedJob, photoSizes } from "@sentricore/shared";
+import { brandedJob, normalizeCmsImages, photoSizes } from "@sentricore/shared";
 import { Hono } from "hono";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -56,10 +56,10 @@ const LOCAL_MEDIA_DIR = resolve(__dirname, "../../uploads/public-media");
 const SAFE_MEDIA_FILE_RE = /^[a-zA-Z0-9_-]+\.(png|jpe?g|webp)$/;
 
 function parseJsonSafe(raw: unknown): Record<string, unknown> {
-  if (typeof raw !== "string") return (raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {});
+  if (typeof raw !== "string") return (raw && typeof raw === "object" ? normalizeCmsImages(raw as Record<string, unknown>) : {});
   try {
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : {};
+    return parsed && typeof parsed === "object" ? normalizeCmsImages(parsed) : {};
   } catch {
     return {};
   }
