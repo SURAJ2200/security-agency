@@ -972,17 +972,17 @@ publicRoutes.get("/page-html", async (c) => {
       });
     } else if (pathname === "/faq") {
       try {
-        const [{ c: totalFaqCount }, cmsFaqRows] = await Promise.all([
+        const [totalRow, cmsFaqRows] = await Promise.all([
           db
             .prepare(`SELECT COUNT(*) as c FROM cms_items WHERE section_type = 'faq'`)
-            .get() as Promise<{ c: number }>,
+            .get() as Promise<{ c?: number } | undefined>,
           db
             .prepare(
               `SELECT title, summary, body_json FROM cms_items WHERE section_type = 'faq' AND status = 'published' ORDER BY COALESCE(display_order, 0) ASC, updated_at DESC`,
             )
             .all() as Promise<Array<{ title?: string; summary?: string; body_json?: string }>>,
         ]);
-        const hasCmsFaqs = Number(totalFaqCount || 0) > 0;
+        const hasCmsFaqs = Number(totalRow?.c ?? 0) > 0;
         if (hasCmsFaqs) {
           const grouped = new Map<string, Array<{ q: string; a: string; linkTo?: string; linkLabel?: string }>>();
           for (const r of cmsFaqRows) {
