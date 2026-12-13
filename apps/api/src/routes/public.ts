@@ -1,4 +1,4 @@
-import { photoSizes } from "@sentricore/shared";
+import { brandedJob, photoSizes } from "@sentricore/shared";
 import { Hono } from "hono";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -378,7 +378,7 @@ publicRoutes.get("/jobs", async (c) => {
        ORDER BY created_at DESC`,
     )
     .all(today);
-  return c.json({ jobs });
+  return c.json({ jobs: jobs.map(brandedJob) });
 });
 
 publicRoutes.post("/jobs/:id/apply", async (c) => {

@@ -1,3 +1,5 @@
+import { brandedJob } from "@sentricore/shared";
+import { z } from "zod";
 import { Hono } from "hono";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAdmin, requireAuth, requirePermission } from "../middleware/auth.js";
@@ -30,25 +32,27 @@ recruitmentRoutes.get("/jobs", requirePermission("recruitment", "view"), async (
        ORDER BY j.created_at DESC`,
     )
     .all();
-  return c.json({ jobs });
+  return c.json({ jobs: jobs.map(brandedJob) });
 });
+
+const optionalText = z.string().nullish().transform(value => value?.trim() ? value : null);
+const jobInput = z.object({
+  title: z.string().trim().min(1),
+  location: z.string().trim().min(1),
+  description: z.string().refine(value => !!value.trim()),
+  designation: optionalText,
+  vacancies: z.number().int().positive().max(2147483647).nullish(),
+  qualifications: optionalText,
+  salary_range: optionalText,
+  branch_id: optionalText,
+  closing_date: optionalText,
+}).transform(brandedJob);
 
 recruitmentRoutes.post("/jobs", requirePermission("recruitment", "create"), async (c) => {
   const user = c.get("user");
-  const body = (await c.req.json().catch(() => ({}))) as {
-    title: string;
-    designation?: string;
-    branch_id?: string;
-    location: string;
-    vacancies?: number;
-    qualifications?: string;
-    salary_range?: string;
-    description: string;
-    closing_date?: string;
-  };
-  if (!body.title || !body.location || !body.description) {
-    return c.json({ error: "title, location, and description are required" }, 400);
-  }
+  const parsed = jobInput.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid job details" }, 400);
+  const body = parsed.data;
   const jobId = id("job_");
   const jobCode = `JOB-${id("").slice(0, 6).toUpperCase()}`;
   await db.prepare(
@@ -62,9 +66,9 @@ recruitmentRoutes.post("/jobs", requirePermission("recruitment", "create"), asyn
     user.organization_id,
     body.branch_id ?? user.branch_id ?? null,
     body.title,
-    body.designation ?? body.title,
+    body.designation,
     body.location,
-    body.vacancies ?? 1,
+    body.vacancies ?? null,
     body.qualifications ?? null,
     body.salary_range ?? null,
     body.description,
@@ -80,6 +84,26 @@ recruitmentRoutes.post("/jobs", requirePermission("recruitment", "create"), asyn
     newValue: { jobCode, title: body.title },
   });
   return c.json({ id: jobId, jobCode }, 201);
+});
+
+recruitmentRoutes.put("/jobs/:id", requirePermission("recruitment", "edit"), async (c) => {
+  const user = c.get("user");
+  const parsed = jobInput.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid job details" }, 400);
+  const job = parsed.data;
+  const jobId = c.req.param("id");
+  const result = await db.prepare(
+    `UPDATE job_listings SET title = ?, designation = ?, location = ?, vacancies = ?,
+      salary_range = ?, qualifications = ?, description = ?
+     WHERE id = ? AND organization_id = ?`,
+  ).run(job.title, job.designation, job.location, job.vacancies ?? null,
+    job.salary_range, job.qualifications, job.description, jobId, user.organization_id);
+  if (!result.changes) return c.json({ error: "Job not found" }, 404);
+  await auditExtended({
+    actorUserId: user.id, action: "job_updated", entityType: "job_listing",
+    entityId: jobId, organizationId: user.organization_id, newValue: { title: job.title },
+  });
+  return c.json({ id: jobId });
 });
 
 recruitmentRoutes.post("/jobs/:id/toggle-publish", requirePermission("recruitment", "publish"), async (c) => {
