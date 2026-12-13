@@ -512,6 +512,17 @@
 }
 
 /* ── Global lightweight skeleton & route progress animations ── */
+/* Keep the pending layout reserved. Removing the fallback cancels the delay.
+   Only the outer skeleton owns the clock, including under reduced motion. */
+[data-skeleton=""]:not([data-skeleton] *) {
+  animation: rc-skeleton-wait 0s 160ms backwards;
+}
+
+@keyframes rc-skeleton-wait {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
+
 @keyframes rc-shimmer {
   0% {
     background-position: 200% 0;

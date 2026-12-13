@@ -96,7 +96,7 @@ export function TextSkeleton({
   animation?: SkeletonAnimation;
 }) {
   return (
-    <div aria-hidden="true" className={cn("space-y-2.5", className)}>
+    <div data-skeleton="" aria-hidden="true" className={cn("space-y-2.5", className)}>
       {Array.from({ length: Math.max(1, lines) }).map((_, i) => (
         <Skeleton
           key={i}
@@ -145,6 +145,7 @@ export function CardSkeleton({
 }) {
   return (
     <div
+      data-skeleton=""
       aria-hidden="true"
       className={cn(
         "flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white dark:border-white/10 dark:bg-slate-900/60",
@@ -174,6 +175,7 @@ export function ListSkeleton({
 }) {
   return (
     <div
+      data-skeleton=""
       role="status"
       aria-busy="true"
       aria-label="Loading list"
@@ -218,7 +220,7 @@ export function TableSkeleton({
     return (
       <>
         {Array.from({ length: Math.max(1, rows) }).map((_, rIdx) => (
-          <tr key={rIdx} aria-hidden="true">
+          <tr key={rIdx} data-skeleton="" aria-hidden="true">
             {Array.from({ length: columns }).map((__, cIdx) => (
               <td key={cIdx} className="px-3 py-3">
                 <Skeleton className={cn("h-4", widthPattern[cIdx % widthPattern.length])} />
@@ -232,6 +234,7 @@ export function TableSkeleton({
 
   return (
     <div
+      data-skeleton=""
       role="status"
       aria-busy="true"
       aria-label="Loading table"
@@ -280,6 +283,7 @@ export function ChartSkeleton({
   const barHeights = ["h-[42%]", "h-[68%]", "h-[54%]", "h-[82%]", "h-[60%]", "h-[74%]", "h-[48%]"];
   return (
     <div
+      data-skeleton=""
       aria-hidden="true"
       className={cn(
         "rounded-xl border border-[#E2E5E9] bg-white p-4 sm:p-5 dark:border-white/10 dark:bg-slate-900/60",
@@ -314,6 +318,7 @@ export function DashboardSkeleton({
 }) {
   return (
     <div
+      data-skeleton=""
       role="status"
       aria-busy="true"
       aria-label="Loading dashboard"
@@ -366,6 +371,7 @@ export function FormSkeleton({
 }) {
   return (
     <div
+      data-skeleton=""
       role="status"
       aria-busy="true"
       aria-label="Loading form"
@@ -403,6 +409,7 @@ export function FormSkeleton({
 export function ArticleSkeleton({ className }: { className?: string }) {
   return (
     <div
+      data-skeleton=""
       role="status"
       aria-busy="true"
       aria-label="Loading article"
@@ -451,7 +458,7 @@ export function PageSkeleton({
 
   if (variant === "table") {
     return (
-      <div className={wrapperClass} aria-busy="true" role="status">
+      <div className={wrapperClass} data-skeleton="" aria-busy="true" role="status">
         <div aria-hidden="true" className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-2">
             <Skeleton className="h-7 w-48" />
@@ -489,14 +496,26 @@ export function PageSkeleton({
     );
   }
 
+  return <PublicPageSkeleton reserveViewport={reserveViewport} className={className} />;
+}
+
+function PublicPageSkeleton({ reserveViewport, className }: { reserveViewport: boolean; className?: string }) {
+  // Don't mount the card grid on quick transitions. Keep the footer below
+  // the fold while the route chunk is pending.
+  const visible = useDelayedLoading(true, 160);
+  if (!visible) {
+    return <div aria-busy="true" className={cn(reserveViewport && "min-h-dvh", className)} />;
+  }
+
   return (
     <div
+      data-skeleton="ready"
       role="status"
       aria-busy="true"
       aria-label="Loading page"
       className={cn(
         "mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6",
-        reserveViewport && "min-h-[75dvh]",
+        reserveViewport && "min-h-dvh",
         className,
       )}
     >

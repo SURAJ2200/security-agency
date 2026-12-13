@@ -1,4 +1,5 @@
 import { photoProps, photoSizes } from "@sentricore/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePublicLiveQuery } from "@/lib/public-live-query";
 import { PUBLIC_IMAGES, PublicButton, PublicPageHeader, usePublicBranding, usePublicWebsite } from "@/components/public/PublicUI";
 import { useSeoMeta } from "@/components/seo/SeoHead";
@@ -35,12 +36,9 @@ import {
 } from "@/lib/structured-data";
 import { SERVICE_SLUGS } from "@sentricore/shared";
 import { ArrowLeft, ArrowRight, Calendar, Check, CheckCircle2, ChevronDown, Clock, Search, Share2 } from "lucide-react";
-import { Suspense, lazy, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-const ArticleMarkdown = lazy(() =>
-  import("@/components/public/ArticleMarkdown").then((m) => ({ default: m.ArticleMarkdown })),
-);
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
@@ -55,6 +53,13 @@ import {
   UpdatingIndicator,
 } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
+
+// Subscribe to the published record the shell already fetches. The detail
+// request remains authoritative, including 404s.
+function usePublishedItem(section: string, slug: string) {
+  const { data } = usePublicWebsite();
+  return data?.sections?.[section]?.find(item => item.slug === slug);
+}
 
 const SERVICE_IMAGE_MAP: Record<string, string> = {
   "corporate-office-security": PUBLIC_IMAGES.services.corporate,
@@ -127,7 +132,8 @@ export function AboutPage() {
                 width={1000}
                 height={700}
                 {...photoProps(pageItem?.data?.imageUrl || PUBLIC_IMAGES.aboutBriefing.src, photoSizes.half)}
-                loading="lazy"
+                loading="eager"
+                fetchPriority="high"
                 className="aspect-[4/3] w-full object-cover"
               />
             </div>
@@ -426,7 +432,7 @@ export function ServicesIndexPage() {
           </div>
         )}
         <div className="pub-container grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {items.map((svc) => (
+          {items.map((svc, index) => (
             <Link
               key={svc.slug}
               to={`/services/${svc.slug}`}
@@ -438,7 +444,8 @@ export function ServicesIndexPage() {
                 width={800}
                 height={500}
                 {...photoProps(svc.imageUrl, photoSizes.card)}
-                loading="lazy"
+                loading={index === 0 ? "eager" : "lazy"}
+                fetchPriority={index === 0 ? "high" : "auto"}
                 className="h-[190px] w-full object-cover"
               />
               <div className="flex flex-1 flex-col justify-between p-5">
@@ -465,8 +472,11 @@ export function ServiceDetailPage() {
   );
   const { data: brandingData } = usePublicBranding();
   const branding = brandingData?.branding;
-  const cmsService = serviceQuery.data?.service || null;
   const loading = serviceQuery.isLoading;
+  const item = usePublishedItem("service", slug);
+  const cmsService = serviceQuery.data?.service ?? (loading && item
+    ? { title: item.title, overview: item.summary, ...item.data }
+    : null);
 
   const isKnownStaticSlug = (SERVICE_SLUGS as readonly string[]).includes(slug);
   const isNotFound = !loading && !cmsService && !isKnownStaticSlug;
@@ -1093,7 +1103,7 @@ export function IndustriesPage() {
       />
       <section className="pub-section bg-white">
         <div className="pub-container grid gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8">
-          {industries.map((ind) => (
+          {industries.map((ind, index) => (
             <Link
               key={ind.slug}
               to={`/industries/${ind.slug}`}
@@ -1105,7 +1115,8 @@ export function IndustriesPage() {
                 width={800}
                 height={500}
                 {...photoProps(ind.imageUrl, photoSizes.card)}
-                loading="lazy"
+                loading={index === 0 ? "eager" : "lazy"}
+                fetchPriority={index === 0 ? "high" : "auto"}
                 className="h-[190px] w-full object-cover object-top"
               />
               <div className="flex flex-1 flex-col p-6">
@@ -1299,7 +1310,7 @@ export function CareersPage() {
               width={800}
               height={600}
               {...photoProps(PUBLIC_IMAGES.professionalGuard.src, photoSizes.pair)}
-              loading="lazy"
+              loading="eager"
               className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] bg-white object-cover object-top"
             />
             <img
@@ -1739,7 +1750,7 @@ function insightSectionsToMarkdown(
     .join("\n\n");
 }
 
-function BlogCardImage({ src, alt }: { src: string | null; alt: string }) {
+function BlogCardImage({ src, alt, eager = false }: { src: string | null; alt: string; eager?: boolean }) {
   const [failed, setFailed] = useState(false);
   if (!src || failed) {
     return (
@@ -1750,6 +1761,8 @@ function BlogCardImage({ src, alt }: { src: string | null; alt: string }) {
   }
   return (
     <ResponsiveImage
+      loading={eager ? "eager" : "lazy"}
+      fetchPriority={eager ? "high" : "auto"}
       src={src}
       alt={alt}
       width={800}
@@ -1807,6 +1820,7 @@ export function BlogPage() {
   const featuredArticle = mergedArticles.find((a) => a.featured) || (posts.length > 0 ? mergedArticles[0] : null);
   const categories = ["All", ...Array.from(new Set(mergedArticles.map((a) => a.category)))];
   const q = searchQuery.trim().toLowerCase();
+  const showFeatured = featuredArticle && selectedCategory === "All" && !q;
   const visibleArticles = mergedArticles.filter((a) => {
     const matchesCat = selectedCategory === "All" || a.category === selectedCategory;
     const matchesQuery =
@@ -1826,7 +1840,7 @@ export function BlogPage() {
       />
       <section className="pub-section bg-white">
         <div className="pub-container space-y-8">
-          {featuredArticle && selectedCategory === "All" && !q && (
+          {showFeatured && (
             <article className="grid overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] lg:grid-cols-12">
               <div className="min-w-0 lg:col-span-5">
                 <img
@@ -1912,12 +1926,12 @@ export function BlogPage() {
             </div>
           ) : (
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8">
-              {visibleArticles.map((p) => (
+              {visibleArticles.map((p, index) => (
                 <article
                   key={p.slug}
                   className="flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#86242A]"
                 >
-                  <BlogCardImage src={p.imageUrl} alt={p.imageAlt} />
+                  <BlogCardImage src={p.imageUrl} alt={p.imageAlt} eager={index === 0 && !showFeatured} />
                   <div className="flex flex-1 flex-col p-6">
                     <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                       <span>{p.category}</span>
@@ -1957,8 +1971,24 @@ export function BlogPostPage() {
   );
   const { data: brandingData } = usePublicBranding();
   const branding = brandingData?.branding;
-  const post = postQuery.data?.post || null;
   const loading = postQuery.isLoading;
+  const cache = useQueryClient();
+  const item = usePublishedItem("blog", slug);
+  const listedPost = cache.getQueryData<{ posts?: { slug: string }[] }>(["public-live", "/public/posts"])
+    ?.posts?.find(entry => entry.slug === slug);
+  const post = postQuery.data?.post ?? (loading
+    ? listedPost ?? (item && { title: item.title, excerpt: item.summary, publishedAt: item.publishedAt, ...item.data })
+    : null);
+
+  // Fetch the renderer in parallel with the post. A nested Suspense
+  // reveal can keep the text placeholder up even after the import resolves.
+  const { data: renderer } = useQuery({
+    queryKey: ["article-markdown-module"],
+    queryFn: () => import("@/components/public/ArticleMarkdown"),
+    staleTime: Infinity,
+    networkMode: "always", // the PWA precaches this chunk
+    throwOnError: true,
+  });
   const [coverFailed, setCoverFailed] = useState(false);
   const [tocOpenMobile, setTocOpenMobile] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -2162,9 +2192,7 @@ export function BlogPostPage() {
                 )}
 
                 {markdownBody ? (
-                  <Suspense fallback={<TextSkeleton lines={6} />}>
-                    <ArticleMarkdown content={markdownBody} />
-                  </Suspense>
+                  renderer ? <renderer.ArticleMarkdown content={markdownBody} /> : <TextSkeleton lines={6} />
                 ) : (
                   <p className="text-[15px] text-[#404040]">Article not found.</p>
                 )}

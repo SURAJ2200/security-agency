@@ -162,7 +162,7 @@ export function DataTable<T extends object>({
             ))}
           </thead>
           <tbody className="divide-y divide-navy/10">
-            {loading ? (
+            {loading && data.length === 0 ? (
               <TableSkeleton showHeader={false} columns={Math.max(columns.length, 4)} rows={5} />
             ) : table.getRowModel().rows.length === 0 ? (
               <tr>

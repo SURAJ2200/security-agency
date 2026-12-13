@@ -44,6 +44,15 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
       : "text-[#171717] hover:text-[#86242A]"
   }`;
 
+// Warm only the shared public route chunk on navigation intent. React.lazy
+// still owns rendering and error handling if the speculative import fails.
+function warmPublicRoute(event: React.SyntheticEvent) {
+  const link = event.target instanceof Element ? event.target.closest("a") : null;
+  if (link && /^\/(about|services|industries|careers|contact|blog)(\/|$)/.test(link.pathname)) {
+    void import("@/pages/public/StaticPages").catch(() => {});
+  }
+}
+
 export function PublicShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
@@ -175,6 +184,8 @@ export function PublicShell() {
       </a>
 
       <header
+        onPointerOver={warmPublicRoute}
+        onFocus={warmPublicRoute}
         className="sticky top-0 z-50 border-b border-[#DEDEDA] bg-white"
         style={{ paddingTop: "var(--app-safe-top)" }}
       >
@@ -511,8 +522,7 @@ export function PublicShell() {
       <AppUpdateBanner />
 
       <main id="main-content" className="flex-1">
-        {/* The homepage fills the viewport even before CMS data arrives. */}
-        <PageLoadingBoundary reserveViewport={location.pathname === "/"}>
+        <PageLoadingBoundary reserveViewport>
           <Outlet />
         </PageLoadingBoundary>
       </main>

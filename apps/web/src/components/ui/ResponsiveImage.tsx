@@ -20,12 +20,9 @@ function ResponsiveImageInner({
   alt = "",
   loading = "lazy",
   decoding = "async",
-  onLoad,
   onError,
   ...props
 }: ResponsiveImageProps) {
-  const isEager = loading === "eager";
-  const [loaded, setLoaded] = useState(isEager);
   const [failed, setFailed] = useState(false);
 
   const aspectClass = {
@@ -41,7 +38,6 @@ function ResponsiveImageInner({
     <span
       className={cn(
         "relative block min-w-0 overflow-hidden bg-[#ECEAE4] dark:bg-slate-800/70",
-        !loaded && !failed && !isEager && "rc-skeleton-shimmer",
         aspectClass,
         frameClassName,
       )}
@@ -62,17 +58,12 @@ function ResponsiveImageInner({
           alt={alt}
           loading={loading}
           decoding={decoding}
-          onLoad={(e) => {
-            setLoaded(true);
-            onLoad?.(e);
-          }}
           onError={(e) => {
             setFailed(true);
             onError?.(e);
           }}
           className={cn(
-            "block h-full w-full transition-opacity duration-200 motion-reduce:transition-none",
-            isEager || loaded ? "opacity-100" : "opacity-0",
+            "block h-full w-full",
             fit === "cover" ? "object-cover" : "object-contain",
             imageClassName,
           )}
