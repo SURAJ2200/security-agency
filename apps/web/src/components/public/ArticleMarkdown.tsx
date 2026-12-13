@@ -1,3 +1,4 @@
+import { photoProps, photoSizes } from "@sentricore/shared";
 import {
   normalizeMarkdownContent,
   sanitizeSafeUrl,
@@ -36,6 +37,7 @@ function ArticleInlineImage({ src, alt }: { src?: string; alt?: string }) {
   return (
     <figure className="my-7 overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0]">
       <img
+        {...photoProps(safeSrc, photoSizes.article)}
         src={safeSrc}
         alt={alt || "RajForce security article illustration"}
         loading="lazy"

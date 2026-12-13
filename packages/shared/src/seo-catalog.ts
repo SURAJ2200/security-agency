@@ -1,5 +1,59 @@
 import type { IndustrySlug, InsightSlug, ServiceSlug } from "./constants.js";
 
+export const DEFAULT_ORGANIZATION_LOGO_PATH = "/icon-512.png";
+export const DEFAULT_OG_IMAGE_PATH = "/images/rajforce/01-hero-security-team.webp";
+
+/**
+ * Resolves a public SEO/Schema/Social asset URL to an absolute HTTPS/HTTP URL.
+ * Rejects `data:`, `blob:`, `javascript:`, and non-HTTP schemes so malformed URIs
+ * like `https://example.com/data:image/...` are never emitted.
+ */
+export function resolveAbsoluteSeoAssetUrl(
+  assetPathOrUrl: string | null | undefined,
+  origin: string,
+  fallbackPath = DEFAULT_OG_IMAGE_PATH,
+  options?: { requireRaster?: boolean },
+): string {
+  const baseOrigin = origin.replace(/\/+$/, "");
+  const fallbackClean = fallbackPath.startsWith("/") ? fallbackPath : `/${fallbackPath}`;
+  const fallbackAbs = baseOrigin ? `${baseOrigin}${fallbackClean}` : fallbackClean;
+
+  const raw = assetPathOrUrl?.trim();
+  if (!raw) return fallbackAbs;
+
+  if (/^(data|blob|javascript|vbscript|file):/i.test(raw)) {
+    return fallbackAbs;
+  }
+
+  const normalized = raw.startsWith("//") ? `https:${raw}` : raw;
+
+  if (/^https?:\/\//i.test(normalized)) {
+    try {
+      const parsed = new URL(normalized);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return fallbackAbs;
+      }
+      if (options?.requireRaster && /\.svg(?:$|\?)/i.test(parsed.pathname)) {
+        return fallbackAbs;
+      }
+      return parsed.toString();
+    } catch {
+      return fallbackAbs;
+    }
+  }
+
+  // Reject any other explicit URI scheme (e.g. mailto:, custom:)
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized)) {
+    return fallbackAbs;
+  }
+
+  const cleanPath = normalized.startsWith("/") ? normalized : `/${normalized}`;
+  if (options?.requireRaster && /\.svg(?:$|\?)/i.test(cleanPath)) {
+    return fallbackAbs;
+  }
+  return baseOrigin ? `${baseOrigin}${cleanPath}` : cleanPath;
+}
+
 export type SeoStaticPageMeta = {
   path: string;
   title: string;

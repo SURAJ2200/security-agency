@@ -1,7 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BRAND, NOINDEX_ROUTE_PREFIXES } from "@sentricore/shared";
+import {
+  BRAND,
+  photoPreload,
+  DEFAULT_OG_IMAGE_PATH,
+  DEFAULT_ORGANIZATION_LOGO_PATH,
+  NOINDEX_ROUTE_PREFIXES,
+  resolveAbsoluteSeoAssetUrl,
+} from "@sentricore/shared";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -44,6 +51,7 @@ export type HtmlSeoSection = {
 };
 
 export type HtmlSeoPayload = {
+  preloadSizes?: string;
   status: number;
   title: string;
   description: string;
@@ -262,12 +270,14 @@ export function buildRobotsTxt(opts: { siteUrl: string; isPreview: boolean }): s
   ].join("\n");
 }
 
-function resolveAbsUrl(pathOrUrl: string | null | undefined, origin: string): string {
-  const fallback = "/images/rajforce/01-hero-security-team.webp";
-  const target = pathOrUrl?.trim() || fallback;
-  if (/^https?:\/\//i.test(target)) return target;
-  const clean = target.startsWith("/") ? target : `/${target}`;
-  return `${origin.replace(/\/+$/, "")}${clean}`;
+function resolveAbsUrl(
+  pathOrUrl: string | null | undefined,
+  origin: string,
+  fallbackPath = DEFAULT_OG_IMAGE_PATH,
+): string {
+  return resolveAbsoluteSeoAssetUrl(pathOrUrl, origin, fallbackPath, {
+    requireRaster: true,
+  });
 }
 
 export function buildUnifiedBusinessEntitySchema(
@@ -278,10 +288,11 @@ export function buildUnifiedBusinessEntitySchema(
   const name = branding?.legalName || branding?.name || BRAND.name;
   const url = branding?.website || `${baseOrigin}/`;
   const logo = resolveAbsUrl(
-    branding?.logoUrl || "/branding/rajforce-logo-horizontal.svg",
+    branding?.logoUrl || DEFAULT_ORGANIZATION_LOGO_PATH,
     baseOrigin,
+    DEFAULT_ORGANIZATION_LOGO_PATH,
   );
-  const image = resolveAbsUrl("/images/rajforce/01-hero-security-team.webp", baseOrigin);
+  const image = resolveAbsUrl(DEFAULT_OG_IMAGE_PATH, baseOrigin, DEFAULT_OG_IMAGE_PATH);
   const hasVerifiedAddress = Boolean(
     branding?.address || (branding?.city && branding?.state),
   );
@@ -494,7 +505,11 @@ function buildInitialRootContent(payload: HtmlSeoPayload): string {
 }
 
 export function renderSeoHtmlDocument(payload: HtmlSeoPayload): string {
-  let html = loadWebHtmlTemplate();
+  // The static index is also the template for every Hono route.
+  const hint = payload.preloadSizes ? photoPreload(payload.imageUrl, payload.preloadSizes) : "";
+  let html = loadWebHtmlTemplate()
+    .replace(/<link rel="preload" as="image" imagesrcset="[^"]+"[^>]*>/g, "")
+    .replace(/<meta name="viewport"[^>]*>/, tag => tag + "\n    " + hint);
 
   const robotsContent = payload.noindex
     ? "noindex, nofollow"

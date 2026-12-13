@@ -1,3 +1,4 @@
+import { photoProps, photoSizes } from "@sentricore/shared";
 import { PUBLIC_IMAGES, PublicButton, usePublicBranding, usePublicWebsite } from "@/components/public/PublicUI";
 import { useSeoMeta } from "@/components/seo/SeoHead";
 import { PUBLIC_INDUSTRY_CATALOG, type IndustryProfile } from "@/data/publicIndustryCatalog";
@@ -106,6 +107,7 @@ export function HomePage() {
 
   const sections = websiteData?.sections || {};
   const heroItem = (sections.homepage || []).find((i) => i.slug === "hero");
+  const heroSrc = heroItem?.data?.imageUrl || PUBLIC_IMAGES.heroSecurity.src;
   const aboutItem = (sections.homepage || []).find((i) => i.slug === "about");
   const seoItem = (sections.seo || []).find((i) => i.slug === "default-seo");
 
@@ -185,7 +187,7 @@ export function HomePage() {
     title: homeTitle,
     description: homeDescription,
     path: "/",
-    imageUrl: heroItem?.data?.imageUrl || PUBLIC_IMAGES.heroSecurity.src,
+    imageUrl: heroSrc,
     imageAlt: heroItem?.data?.imageAlt || PUBLIC_IMAGES.heroSecurity.alt,
     structuredData: [
       buildOrganizationSchema(branding, origin),
@@ -199,10 +201,11 @@ export function HomePage() {
       {/* Section A: Hero */}
       <section className="relative flex min-h-[340px] items-center overflow-hidden border-b border-[#DEDEDA] bg-[#1E242B] py-10 md:min-h-[440px] md:py-12 lg:min-h-[480px] lg:py-14">
         <img
-          src={heroItem?.data?.imageUrl || PUBLIC_IMAGES.heroSecurity.src}
+          src={heroSrc}
           alt={heroItem?.data?.imageAlt || PUBLIC_IMAGES.heroSecurity.alt}
           width={1600}
           height={900}
+          {...photoProps(heroSrc, photoSizes.hero)}
           loading="eager"
           decoding="sync"
           fetchPriority="high"
@@ -410,6 +413,7 @@ export function HomePage() {
                     alt={activeIndustry.imageAlt}
                     width={960}
                     height={640}
+                    {...photoProps(activeIndustry.imageUrl, photoSizes.panel)}
                     loading="lazy"
                     decoding="async"
                     className="aspect-[16/10] w-full object-cover object-top"
@@ -516,6 +520,7 @@ export function HomePage() {
                 alt={aboutItem?.data?.imageAlt || PUBLIC_IMAGES.aboutBriefing.alt}
                 width={1000}
                 height={700}
+                {...photoProps(aboutItem?.data?.imageUrl || PUBLIC_IMAGES.aboutBriefing.src, photoSizes.panel)}
                 loading="lazy"
                 decoding="async"
                 className="aspect-[4/3] w-full object-cover"
@@ -654,6 +659,7 @@ export function HomePage() {
                 alt={PUBLIC_IMAGES.training.alt}
                 width={800}
                 height={600}
+                {...photoProps(PUBLIC_IMAGES.training.src, photoSizes.pair)}
                 loading="lazy"
                 className="aspect-[4/3] w-full object-cover object-top"
               />
@@ -664,6 +670,7 @@ export function HomePage() {
                 alt={PUBLIC_IMAGES.morningParade.alt}
                 width={800}
                 height={600}
+                {...photoProps(PUBLIC_IMAGES.morningParade.src, photoSizes.pair)}
                 loading="lazy"
                 className="aspect-[4/3] w-full object-cover object-top"
               />
@@ -682,6 +689,7 @@ export function HomePage() {
                 alt={PUBLIC_IMAGES.managementMeeting.alt}
                 width={800}
                 height={600}
+                {...photoProps(PUBLIC_IMAGES.managementMeeting.src, photoSizes.pair)}
                 loading="lazy"
                 className="aspect-[4/3] w-full object-cover object-top"
               />
@@ -692,6 +700,7 @@ export function HomePage() {
                 alt={PUBLIC_IMAGES.clientMeeting.alt}
                 width={800}
                 height={600}
+                {...photoProps(PUBLIC_IMAGES.clientMeeting.src, photoSizes.pair)}
                 loading="lazy"
                 className="aspect-[4/3] w-full object-cover object-top"
               />
@@ -747,6 +756,7 @@ export function HomePage() {
                   alt={article.imageAlt}
                   width={800}
                   height={500}
+                  {...photoProps(article.imageUrl, photoSizes.card)}
                   loading="lazy"
                   decoding="async"
                   className="aspect-[16/10] h-auto w-full object-cover object-[50%_20%]"
@@ -783,6 +793,7 @@ export function HomePage() {
                 alt={PUBLIC_IMAGES.professionalGuard.alt}
                 width={800}
                 height={600}
+                {...photoProps(PUBLIC_IMAGES.professionalGuard.src, photoSizes.card)}
                 loading="lazy"
                 className="aspect-[4/3] w-full object-cover object-top"
               />

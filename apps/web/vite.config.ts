@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { homeHero, photoNames, photoPreload, photoRoot, photoSizes } from "@sentricore/shared";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -40,6 +42,7 @@ function escapeAttr(value: string): string {
 }
 
 function seoHtmlPlugin(): Plugin {
+  const hint = photoPreload(homeHero, photoSizes.hero);
   const isPreview = process.env.VERCEL_ENV === "preview";
   const gscToken = process.env.VITE_GOOGLE_SITE_VERIFICATION?.trim() || "";
   const siteOrigin = resolveBuildSiteOrigin();
@@ -80,7 +83,13 @@ function seoHtmlPlugin(): Plugin {
       if (tags.length > 0) {
         out = out.replace("</head>", `    ${tags.join("\n    ")}\n  </head>`);
       }
-      return out;
+      return out.replace(/<meta name="viewport"[^>]*>/, tag => tag + "\n    " + hint);
+    },
+    writeBundle({ dir }) {
+      // Offline navigation can open any route, so keep the fallback neutral.
+      if (!dir) return;
+      const index = readFileSync(path.join(dir, "index.html"), "utf8");
+      writeFileSync(path.join(dir, "offline.html"), index.replace(hint, ""));
     },
   };
 }
@@ -168,11 +177,21 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,webp,webmanifest}"],
-        navigateFallback: "/index.html",
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}", "images/rajforce/responsive/*-480.webp"],
+        globIgnores: ["index.html", "**/node_modules/**/*"],
+        navigateFallback: "/offline.html",
         navigateFallbackDenylist: [/^\/api\//, /^\/sitemap.*\.xml$/, /^\/robots\.txt$/],
         cleanupOutdatedCaches: true,
-        runtimeCaching: [],
+        // One small offline copy per photograph, with requested sizes refreshed online.
+        runtimeCaching: photoNames.map(name => ({
+          urlPattern: new RegExp("/images/rajforce/(?:responsive/" + name + "-[0-9]+|" + name + ")\\.webp$"),
+          handler: "StaleWhileRevalidate" as const,
+          options: {
+            cacheName: "rajforce-photos",
+            expiration: { maxEntries: 36, maxAgeSeconds: 604800 },
+            precacheFallback: { fallbackURL: photoRoot + "responsive/" + name + "-480.webp" },
+          },
+        })),
       },
     }),
   ],

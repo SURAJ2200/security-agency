@@ -1,3 +1,4 @@
+import { photoProps, photoSizes } from "@sentricore/shared";
 import { usePublicLiveQuery } from "@/lib/public-live-query";
 import { PUBLIC_IMAGES, PublicButton, PublicPageHeader, usePublicBranding, usePublicWebsite } from "@/components/public/PublicUI";
 import { useSeoMeta } from "@/components/seo/SeoHead";
@@ -117,6 +118,7 @@ export function AboutPage() {
                 alt={pageItem?.data?.imageAlt || PUBLIC_IMAGES.aboutBriefing.alt}
                 width={1000}
                 height={700}
+                {...photoProps(pageItem?.data?.imageUrl || PUBLIC_IMAGES.aboutBriefing.src, photoSizes.half)}
                 loading="lazy"
                 className="aspect-[4/3] w-full object-cover"
               />
@@ -162,6 +164,7 @@ export function AboutPage() {
               alt={PUBLIC_IMAGES.training.alt}
               width={800}
               height={600}
+              {...photoProps(PUBLIC_IMAGES.training.src, photoSizes.pair)}
               loading="lazy"
               className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] object-cover object-top"
             />
@@ -170,6 +173,7 @@ export function AboutPage() {
               alt={PUBLIC_IMAGES.morningParade.alt}
               width={800}
               height={600}
+              {...photoProps(PUBLIC_IMAGES.morningParade.src, photoSizes.pair)}
               loading="lazy"
               className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] object-cover object-top"
             />
@@ -208,6 +212,7 @@ export function AboutPage() {
               alt={PUBLIC_IMAGES.managementMeeting.alt}
               width={800}
               height={600}
+              {...photoProps(PUBLIC_IMAGES.managementMeeting.src, photoSizes.pair)}
               loading="lazy"
               className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] bg-white object-cover object-top"
             />
@@ -216,6 +221,7 @@ export function AboutPage() {
               alt={PUBLIC_IMAGES.clientMeeting.alt}
               width={800}
               height={600}
+              {...photoProps(PUBLIC_IMAGES.clientMeeting.src, photoSizes.pair)}
               loading="lazy"
               className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] bg-white object-cover object-top"
             />
@@ -339,6 +345,7 @@ export function AboutPage() {
                       alt={leader.data?.imageAlt || leader.title}
                       width={400}
                       height={300}
+                      {...photoProps(leader.data.imageUrl, photoSizes.card)}
                       loading="lazy"
                       className="mb-4 h-48 w-full rounded-[4px] object-cover"
                     />
@@ -420,6 +427,7 @@ export function ServicesIndexPage() {
                   alt={svc.imageAlt}
                   width={800}
                   height={500}
+                  {...photoProps(svc.imageUrl, photoSizes.card)}
                   loading="lazy"
                   className="h-[190px] w-full object-cover"
                 />
@@ -537,6 +545,8 @@ export function ServiceDetailPage() {
           alt={imageAlt}
           width={1400}
           height={700}
+          {...photoProps(imageUrl, photoSizes.hero)}
+          loading="eager"
           fetchPriority="high"
           className="absolute inset-0 h-full w-full object-cover object-center"
         />
@@ -592,6 +602,7 @@ export function ServiceDetailPage() {
                 alt={imageAlt}
                 width={1000}
                 height={750}
+                {...photoProps(imageUrl, photoSizes.half)}
                 loading="lazy"
                 className="aspect-[4/3] w-full object-cover object-top"
               />
@@ -709,6 +720,7 @@ export function ServiceDetailPage() {
                 alt={PUBLIC_IMAGES.aboutBriefing.alt}
                 width={900}
                 height={675}
+                {...photoProps(PUBLIC_IMAGES.aboutBriefing.src, photoSizes.panel)}
                 loading="lazy"
                 className="aspect-[4/3] w-full object-cover object-top"
               />
@@ -788,6 +800,7 @@ export function ServiceDetailPage() {
                   alt={rel.imageAlt}
                   width={800}
                   height={500}
+                  {...photoProps(rel.imageUrl, photoSizes.card)}
                   loading="lazy"
                   className="h-[190px] w-full object-cover object-top"
                 />
@@ -902,6 +915,7 @@ export function IndustriesPage() {
                         alt={industry.imageAlt}
                         width={960}
                         height={640}
+                        {...photoProps(industry.imageUrl, photoSizes.panel)}
                         fetchPriority="high"
                         decoding="sync"
                         className="aspect-[16/10] w-full object-cover object-top"
@@ -1077,6 +1091,7 @@ export function IndustriesPage() {
                 alt={ind.imageAlt}
                 width={800}
                 height={500}
+                {...photoProps(ind.imageUrl, photoSizes.card)}
                 loading="lazy"
                 className="h-[190px] w-full object-cover object-top"
               />
@@ -1269,6 +1284,7 @@ export function CareersPage() {
               alt={PUBLIC_IMAGES.professionalGuard.alt}
               width={800}
               height={600}
+              {...photoProps(PUBLIC_IMAGES.professionalGuard.src, photoSizes.pair)}
               loading="lazy"
               className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] bg-white object-cover object-top"
             />
@@ -1277,6 +1293,7 @@ export function CareersPage() {
               alt={PUBLIC_IMAGES.morningParade.alt}
               width={800}
               height={600}
+              {...photoProps(PUBLIC_IMAGES.morningParade.src, photoSizes.pair)}
               loading="lazy"
               className="aspect-[4/3] w-full rounded-[4px] border border-[#DEDEDA] bg-white object-cover object-top"
             />
@@ -1512,6 +1529,7 @@ export function ContactPage() {
                 alt={PUBLIC_IMAGES.clientMeeting.alt}
                 width={800}
                 height={550}
+                {...photoProps(PUBLIC_IMAGES.clientMeeting.src, photoSizes.panel)}
                 loading="lazy"
                 className="aspect-[16/9] w-full object-cover object-top"
               />
@@ -1778,6 +1796,7 @@ export function BlogPage() {
                   alt={featuredArticle.imageAlt}
                   width={960}
                   height={640}
+                  {...photoProps(featuredArticle.imageUrl, photoSizes.panel)}
                   fetchPriority="high"
                   decoding="sync"
                   className="h-full min-h-[220px] w-full object-cover object-top"
@@ -2060,6 +2079,7 @@ export function BlogPostPage() {
                       alt={coverAlt}
                       width={1200}
                       height={675}
+                      {...photoProps(coverUrl, photoSizes.article)}
                       fetchPriority="high"
                       onError={() => setCoverFailed(true)}
                       className="h-auto max-h-[620px] w-full object-contain object-center bg-[#F5F4F0]"

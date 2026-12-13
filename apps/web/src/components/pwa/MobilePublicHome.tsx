@@ -1,3 +1,4 @@
+import { photoProps } from "@sentricore/shared";
 import { publicLiveOptions } from "@/lib/public-live-query";
 import { PUBLIC_IMAGES, usePublicWebsite } from "@/components/public/PublicUI";
 import { api } from "@/lib/api";
@@ -22,6 +23,7 @@ function ServiceThumb({ src, alt }: { src: string; alt: string }) {
       alt={alt}
       width={64}
       height={64}
+      {...photoProps(src, "56px")}
       onError={() => setFailed(true)}
       className="h-14 w-14 shrink-0 rounded-[4px] bg-white object-contain p-0.5"
     />

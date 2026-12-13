@@ -28,6 +28,11 @@ vi.mock("../../db/index.js", () => {
   };
 });
 
+import {
+  DEFAULT_OG_IMAGE_PATH,
+  DEFAULT_ORGANIZATION_LOGO_PATH,
+  resolveAbsoluteSeoAssetUrl,
+} from "@sentricore/shared";
 import { app } from "../../app.js";
 import { buildRobotsTxt, buildSitemapXml, resolveSiteUrl } from "../../lib/seo.js";
 
@@ -287,6 +292,9 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     const homeRes = await app.request("/api/public/page-html?path=/");
     expect(homeRes.status).toBe(200);
     const homeHtml = await homeRes.text();
+    expect(homeHtml.match(/as="image"/g)).toHaveLength(1);
+    expect(homeHtml).toContain('imagesrcset="/images/rajforce/responsive/01-hero-security-team-480.webp 480w');
+    expect(homeHtml).toContain('imagesizes="100vw" fetchpriority="high"');
     expect(homeHtml).toContain("<title>RajForce Security Services");
     expect(homeHtml).toContain('<link rel="canonical" href="https://rajforcesecurity.com/" />');
     expect(homeHtml).toContain('<meta name="google-site-verification" content="gsc-test-token" />');
@@ -298,6 +306,8 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     const svcRes = await app.request("/api/public/page-html?path=/services/corporate-office-security");
     expect(svcRes.status).toBe(200);
     const svcHtml = await svcRes.text();
+    expect(svcHtml).not.toContain("01-hero-security-team-480.webp");
+    expect(svcHtml).toContain("09-corporate-security-480.webp 480w");
     expect(svcHtml).toContain("Corporate Office Security");
     expect(svcHtml).toContain('"@type":"Service"');
     expect(svcHtml).toContain('"@type":"BreadcrumbList"');
@@ -408,5 +418,103 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     const eventHtml = await eventRes.text();
     expect(eventHtml).toContain('"@type":"Service"');
     expect(eventHtml).toContain("/request-deployment?service=event-security");
+  });
+
+  it("rejects data: URIs and SVG logos in structured data and social metadata, emitting valid /icon-512.png HTTPS URLs", async () => {
+    // 1. Direct shared helper tests (client + server consistency)
+    const origin = "https://security-agency-teal.vercel.app";
+    expect(
+      resolveAbsoluteSeoAssetUrl(
+        "data:image/svg+xml;base64,PHN2Zy8+",
+        origin,
+        DEFAULT_ORGANIZATION_LOGO_PATH,
+        { requireRaster: true },
+      ),
+    ).toBe("https://security-agency-teal.vercel.app/icon-512.png");
+    expect(
+      resolveAbsoluteSeoAssetUrl(
+        "/branding/rajforce-logo-horizontal.svg",
+        origin,
+        DEFAULT_ORGANIZATION_LOGO_PATH,
+        { requireRaster: true },
+      ),
+    ).toBe("https://security-agency-teal.vercel.app/icon-512.png");
+    expect(
+      resolveAbsoluteSeoAssetUrl(
+        "https://cdn.example.com/official-logo.png",
+        origin,
+        DEFAULT_ORGANIZATION_LOGO_PATH,
+        { requireRaster: true },
+      ),
+    ).toBe("https://cdn.example.com/official-logo.png");
+    expect(
+      resolveAbsoluteSeoAssetUrl(
+        "data:image/png;base64,iVBORw0KGgo=",
+        "https://rajforcesecurity.com",
+        DEFAULT_OG_IMAGE_PATH,
+        { requireRaster: true },
+      ),
+    ).toBe("https://rajforcesecurity.com/images/rajforce/01-hero-security-team.webp");
+
+    // 2. End-to-end SSR Organization + LocalBusiness JSON-LD with data:image logo_url in organizations table
+    mockGetRow.mockImplementation(async (sql?: string) => {
+      if (sql && sql.includes("FROM organizations")) {
+        return {
+          id: "org_1",
+          name: "RajForce Security Services",
+          legal_name: "RajForce Security Services Pvt Ltd",
+          display_name: "RajForce",
+          tagline: "Protection. Discipline. Trust.",
+          email: "info@rajforcesecurity.com",
+          phone: "+91-9876543210",
+          website: "https://security-agency-teal.vercel.app",
+          logo_url: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg==",
+          registered_office: "Sector 62",
+          city: "Noida",
+          state: "Uttar Pradesh",
+          pin_code: "201301",
+        };
+      }
+      if (sql && sql.includes("cms_items") && sql.includes("section_type = 'blog'")) {
+        return {
+          title: "Choosing a Security Partner",
+          summary: "Checklist for commercial facilities.",
+          body_json: JSON.stringify({
+            imageUrl: "data:image/svg+xml;base64,PHN2Zy8+",
+          }),
+          published_at: "2026-12-01T00:00:00.000Z",
+        };
+      }
+      return undefined;
+    });
+
+    process.env.SITE_URL = "https://security-agency-teal.vercel.app";
+    const homeRes = await app.request("/api/public/page-html?path=/");
+    expect(homeRes.status).toBe(200);
+    const homeHtml = await homeRes.text();
+    expect(homeHtml).toContain('"logo":"https://security-agency-teal.vercel.app/icon-512.png"');
+    expect(homeHtml).not.toContain("data:image");
+
+    // Custom domain portability check
+    process.env.SITE_URL = "https://custom.rajforcesecurity.com/";
+    const customRes = await app.request("/api/public/page-html?path=/");
+    expect(customRes.status).toBe(200);
+    const customHtml = await customRes.text();
+    expect(customHtml).toContain('"logo":"https://custom.rajforcesecurity.com/icon-512.png"');
+    expect(customHtml).not.toContain("data:image");
+
+    // BlogPosting & social meta image safety check when CMS image is a data: URI
+    const blogRes = await app.request(
+      "/api/public/page-html?path=/blog/how-to-choose-a-professional-security-services-company",
+    );
+    expect(blogRes.status).toBe(200);
+    const blogHtml = await blogRes.text();
+    expect(blogHtml).toContain(
+      '<meta property="og:image" content="https://custom.rajforcesecurity.com/images/rajforce/01-hero-security-team.webp" />',
+    );
+    expect(blogHtml).toContain(
+      '"image":"https://custom.rajforcesecurity.com/images/rajforce/01-hero-security-team.webp"',
+    );
+    expect(blogHtml).not.toContain("data:image");
   });
 });

@@ -1,3 +1,4 @@
+import { photoSizes } from "@sentricore/shared";
 import { Hono } from "hono";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -8,6 +9,7 @@ import {
   CAREERS_EXPECTATIONS,
   CAREERS_FAQS,
   COMPLIANCE_SECTIONS,
+  DEFAULT_OG_IMAGE_PATH,
   FAQ_CATEGORIES,
   INDUSTRY_SEO_CATALOG,
   INDUSTRY_SLUGS,
@@ -24,6 +26,7 @@ import {
   TERMS_SECTIONS,
   TRAINING_RECRUITMENT_SECTIONS,
   WHY_CHOOSE_US_SECTIONS,
+  resolveAbsoluteSeoAssetUrl,
   type ContentSectionBlock,
   type IndustrySlug,
   type InsightSlug,
@@ -1055,6 +1058,7 @@ publicRoutes.get("/page-html", async (c) => {
       description,
       canonicalUrl,
       noindex: forceNoIndexEnv,
+      preloadSizes: pathname === "/" ? photoSizes.hero : undefined,
       imageUrl,
       imageAlt,
       heading,
@@ -1167,6 +1171,7 @@ publicRoutes.get("/page-html", async (c) => {
           description,
           canonicalUrl,
           noindex: forceNoIndexEnv,
+          preloadSizes: photoSizes.hero,
           imageUrl,
           imageAlt,
           heading: name,
@@ -1227,6 +1232,7 @@ publicRoutes.get("/page-html", async (c) => {
           description,
           canonicalUrl,
           noindex: forceNoIndexEnv,
+          preloadSizes: photoSizes.panel,
           imageUrl,
           imageAlt,
           heading,
@@ -1311,6 +1317,7 @@ publicRoutes.get("/page-html", async (c) => {
           canonicalUrl,
           noindex: forceNoIndexEnv,
           ogType: "article",
+          preloadSizes: photoSizes.article,
           imageUrl,
           imageAlt,
           publishedTime,
@@ -1330,6 +1337,12 @@ publicRoutes.get("/page-html", async (c) => {
               headline: postTitle,
               description,
               mainEntityOfPage: { "@type": "WebPage", "@id": canonicalUrl },
+              image: resolveAbsoluteSeoAssetUrl(
+                imageUrl,
+                siteUrl,
+                DEFAULT_OG_IMAGE_PATH,
+                { requireRaster: true },
+              ),
               ...(publishedTime ? { datePublished: publishedTime } : {}),
               author: author
                 ? { "@type": "Person", name: author }

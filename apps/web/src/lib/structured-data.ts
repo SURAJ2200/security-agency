@@ -1,4 +1,4 @@
-import { BRAND } from "@sentricore/shared";
+import { BRAND, DEFAULT_ORGANIZATION_LOGO_PATH } from "@sentricore/shared";
 import {
   DEFAULT_OG_IMAGE_PATH,
   resolveAbsoluteAssetUrl,
@@ -15,8 +15,9 @@ export function buildOrganizationSchema(
   const name = branding?.legalName || branding?.name || BRAND.name;
   const url = branding?.website || (baseOrigin ? `${baseOrigin}/` : undefined);
   const logo = resolveAbsoluteAssetUrl(
-    branding?.logoUrl || "/branding/rajforce-logo-horizontal.svg",
+    branding?.logoUrl || DEFAULT_ORGANIZATION_LOGO_PATH,
     baseOrigin,
+    DEFAULT_ORGANIZATION_LOGO_PATH,
   );
   const image = resolveAbsoluteAssetUrl(DEFAULT_OG_IMAGE_PATH, baseOrigin);
   const hasVerifiedAddress = Boolean(
@@ -200,8 +201,9 @@ export function buildArticleSchema({
           logo: {
             "@type": "ImageObject",
             url: resolveAbsoluteAssetUrl(
-              branding?.logoUrl || "/branding/rajforce-logo-horizontal.svg",
+              branding?.logoUrl || DEFAULT_ORGANIZATION_LOGO_PATH,
               baseOrigin,
+              DEFAULT_ORGANIZATION_LOGO_PATH,
             ),
           },
         },

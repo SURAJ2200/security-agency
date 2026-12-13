@@ -1,4 +1,11 @@
-import { BRAND, NOINDEX_ROUTE_PREFIXES } from "@sentricore/shared";
+import {
+  BRAND,
+  DEFAULT_OG_IMAGE_PATH,
+  NOINDEX_ROUTE_PREFIXES,
+  resolveAbsoluteSeoAssetUrl,
+} from "@sentricore/shared";
+
+export { DEFAULT_OG_IMAGE_PATH };
 
 export type PublicBranding = {
   name?: string;
@@ -24,7 +31,6 @@ export type PublicBranding = {
   copyrightText?: string | null;
 };
 
-export const DEFAULT_OG_IMAGE_PATH = "/images/rajforce/01-hero-security-team.webp";
 export const DEFAULT_OG_IMAGE_ALT =
   "RajForce uniformed Indian security team stationed at a corporate office entrance";
 
@@ -102,11 +108,11 @@ export function buildCanonicalUrl(pathname: string, origin = getCanonicalSiteOri
 export function resolveAbsoluteAssetUrl(
   assetPathOrUrl?: string | null,
   origin = getCanonicalSiteOrigin(),
+  fallbackPath = DEFAULT_OG_IMAGE_PATH,
 ): string {
-  const target = assetPathOrUrl?.trim() || DEFAULT_OG_IMAGE_PATH;
-  if (/^https?:\/\//i.test(target)) return target;
-  const cleanPath = target.startsWith("/") ? target : `/${target}`;
-  return origin ? `${origin}${cleanPath}` : cleanPath;
+  return resolveAbsoluteSeoAssetUrl(assetPathOrUrl, origin, fallbackPath, {
+    requireRaster: true,
+  });
 }
 
 export function formatSeoTitle(title?: string, brandName = BRAND.name): string {

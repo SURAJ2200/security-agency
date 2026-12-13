@@ -1,3 +1,4 @@
+import { photoProps } from "@sentricore/shared";
 import type { ImgHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +32,7 @@ export function ResponsiveImage({
   return (
     <span className={cn("block min-w-0 overflow-hidden", aspectClass, frameClassName)}>
       <img
+        {...photoProps(props.src)}
         {...props}
         alt={alt}
         loading={loading}
