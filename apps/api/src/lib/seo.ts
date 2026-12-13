@@ -388,8 +388,8 @@ function serializeJsonLd(data: Record<string, unknown>): string {
 function buildInitialRootContent(payload: HtmlSeoPayload): string {
   if (payload.status === 404) {
     return [
-      '<main style="max-width:720px;margin:48px auto;padding:0 16px;font-family:system-ui,sans-serif">',
-      "  <h1>Page Not Found</h1>",
+      '<main style="max-width:720px;margin:48px auto;padding:0 16px;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,\'Segoe UI\',Arial,sans-serif;line-height:1.65;color:#404040">',
+      '  <h1 style="color:#171717;line-height:1.22">Page Not Found</h1>',
       `  <p>${escapeHtml(payload.description)}</p>`,
       '  <p><a href="/">Return to Home</a> · <a href="/services">Explore Security Services</a></p>',
       "</main>",
@@ -465,7 +465,7 @@ function buildInitialRootContent(payload: HtmlSeoPayload): string {
       : "";
 
   return [
-    '<div class="rf-ssr-shell" style="max-width:1040px;margin:0 auto;padding:24px 16px;font-family:system-ui,sans-serif;color:#222222">',
+    '<div class="rf-ssr-shell" style="max-width:1040px;margin:0 auto;padding:24px 16px;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,\'Segoe UI\',Arial,sans-serif;line-height:1.65;color:#404040">',
     "  <header>",
     '    <a href="/">RajCommando Security Services</a>',
     '    <nav aria-label="Primary navigation">',

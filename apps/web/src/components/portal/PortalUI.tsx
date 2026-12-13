@@ -31,7 +31,7 @@ export function PortalPageHeader({
     <div className={cn("mb-6 flex flex-col gap-3 border-b border-[#E2E5E9] pb-4 sm:flex-row sm:items-center sm:justify-between", className)}>
       <div className="min-w-0">
         {breadcrumbs && breadcrumbs.length > 0 && (
-          <nav aria-label="Breadcrumb" className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[#6B7280]">
+          <nav aria-label="Breadcrumb" className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[#595959]">
             {breadcrumbs.map((crumb, idx) => (
               <span key={`${crumb.label}-${idx}`} className="inline-flex items-center gap-1.5">
                 {idx > 0 && <span aria-hidden="true">/</span>}
@@ -40,19 +40,19 @@ export function PortalPageHeader({
                     {crumb.label}
                   </Link>
                 ) : (
-                  <span className="font-medium text-[#222222]">{crumb.label}</span>
+                  <span className="font-medium text-[#171717]">{crumb.label}</span>
                 )}
               </span>
             ))}
           </nav>
         )}
         <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-[24px] font-semibold leading-tight text-[#222222] sm:text-[26px]">
+          <h1 className="text-[24px] font-semibold leading-tight text-[#171717] sm:text-[26px]">
             {title}
           </h1>
           {badge}
         </div>
-        {subtitle && <p className="mt-1 text-sm text-[#555555]">{subtitle}</p>}
+        {subtitle && <p className="mt-1 text-sm leading-[1.55] text-[#404040]">{subtitle}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>

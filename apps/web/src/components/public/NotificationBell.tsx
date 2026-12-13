@@ -263,9 +263,9 @@ export function NotificationBell({ variant = "header" }: Props) {
                           style={{ backgroundColor: n.read_at ? "#D8D8D2" : BURGUNDY }}
                         />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-semibold text-[#222222]">{n.title}</span>
-                          {n.body && <span className="mt-0.5 block line-clamp-2 text-[12px] leading-[1.45] text-[#555555]">{n.body}</span>}
-                          <span className="mt-1 block text-[11px] text-[#888888]">{relativeTime(n.created_at)}</span>
+                          <span className="block truncate text-[13px] font-semibold text-[#171717]">{n.title}</span>
+                          {n.body && <span className="mt-0.5 block line-clamp-2 text-[12px] leading-[1.45] text-[#404040]">{n.body}</span>}
+                          <span className="mt-1 block text-[12px] text-[#595959]">{relativeTime(n.created_at)}</span>
                         </span>
                       </button>
                     </li>

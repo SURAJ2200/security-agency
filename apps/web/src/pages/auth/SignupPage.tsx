@@ -112,7 +112,12 @@ export function SignupPage() {
         // the session, then land on the public homepage with the authenticated
         // header. Verification-required accounts keep the existing notice flow.
         setSession(res.token, res.user);
-        toast({ title: "Account created successfully", type: "success" });
+        toast({
+          title: "Welcome to Rajcommando Agency!",
+          description: "Your account has been created successfully.",
+          type: "success",
+          duration: 6000,
+        });
         navigate("/", { replace: true });
         return;
       }

@@ -105,7 +105,7 @@ export function PublicButton({
 }) {
   const blocked = Boolean(disabled || isLoading);
   const base =
-    "inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[4px] px-5 py-2.5 text-[15px] font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2";
+    "inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[4px] px-5 py-2.5 text-[15px] font-semibold leading-[1.4] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2";
   const variants = {
     primary:
       "bg-[#86242A] text-white hover:bg-[#6D1D22] disabled:cursor-not-allowed disabled:opacity-50",
@@ -155,7 +155,7 @@ export function PublicPageHeader({
     <section className="border-b border-[#DEDEDA] bg-[#F5F4F0] py-5 md:py-7">
       <div className="pub-container">
         {breadcrumbs && breadcrumbs.length > 0 && (
-          <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-2 text-[13px] font-medium text-[#666666]">
+          <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-2 text-[14px] font-medium text-[#595959]">
             {breadcrumbs.map((b, idx) => (
               <span key={b.label} className="inline-flex items-center gap-2">
                 {idx > 0 && <span aria-hidden="true">/</span>}
@@ -164,15 +164,15 @@ export function PublicPageHeader({
                     {b.label}
                   </Link>
                 ) : (
-                  <span className="text-[#222222]">{b.label}</span>
+                  <span className="text-[#171717]">{b.label}</span>
                 )}
               </span>
             ))}
           </nav>
         )}
-        <h1 className="pub-h1 max-w-3xl text-[#222222]">{title}</h1>
+        <h1 className="pub-h1 max-w-3xl text-[#171717]">{title}</h1>
         {subtitle && (
-          <p className="mt-2 max-w-2xl text-[15px] leading-[1.55] text-[#555555]">
+          <p className="mt-2.5 max-w-[68ch] text-[16px] leading-[1.65] text-[#404040] sm:text-[17px]">
             {subtitle}
           </p>
         )}

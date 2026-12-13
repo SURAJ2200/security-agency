@@ -161,15 +161,15 @@ export function useToast() {
     if (item.duration > 0) clearSharedTimer(item.id);
   }, []);
 
-  const resume = useCallback(
-    (item: ToastItem) => {
-      if (item.duration > 0) {
-        clearSharedTimer(item.id);
-        sharedTimers.set(item.id, setTimeout(() => removeSharedToast(item.id), item.duration));
-      }
-    },
-    [],
-  );
+  // Resume from the *remaining* time frozen at pause — not the full
+  // duration, which made the popup linger a second full cycle after hover.
+  const resume = useCallback((item: ToastItem, remainingMs?: number) => {
+    if (item.duration > 0) {
+      clearSharedTimer(item.id);
+      const delay = remainingMs && remainingMs > 0 ? remainingMs : item.duration;
+      sharedTimers.set(item.id, setTimeout(() => removeSharedToast(item.id), delay + 200));
+    }
+  }, []);
 
   return { toasts: sharedToasts, toast, remove, pause, resume };
 }
@@ -205,7 +205,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             item={t}
             remove={remove}
             onPause={() => pause(t)}
-            onResume={() => resume(t)}
+            onResume={(remainingMs) => resume(t, remainingMs)}
           />
         ))}
       </div>
@@ -223,51 +223,80 @@ function Toast({
   item: ToastItem;
   remove: (id: string) => void;
   onPause: () => void;
-  onResume: () => void;
+  onResume: (remainingMs: number) => void;
 }) {
   const { iconBg, track, progress, Icon, accent } = TOAST_STYLES[item.type];
   const [progressWidth, setProgressWidth] = useState(100);
+  const [exiting, setExiting] = useState(false);
   const remainingRef = useRef(item.duration);
-  const startedRef = useRef(0);
+  const deadlineRef = useRef(0);
+  const frameRef = useRef(0);
+  const exitTimerRef = useRef<number | undefined>(undefined);
 
-  // Animate the progress bar from the actual deadline so pausing on hover
-  // restarts cleanly rather than jumping.
+  // Single countdown engine: progress bar (rAF) and auto-dismiss share the
+  // same deadline. At 0% the toast plays its exit animation, then removes
+  // itself — dismissal never depends solely on the hover pause/resume timer.
+  const startCountdown = useCallback(
+    (fromRemaining: number) => {
+      cancelAnimationFrame(frameRef.current);
+      deadlineRef.current = performance.now() + fromRemaining;
+      const tick = (now: number) => {
+        const remaining = Math.max(0, deadlineRef.current - now);
+        remainingRef.current = remaining;
+        setProgressWidth((remaining / item.duration) * 100);
+        if (remaining > 0) {
+          frameRef.current = requestAnimationFrame(tick);
+        } else {
+          setExiting(true);
+          exitTimerRef.current = window.setTimeout(() => remove(item.id), 200);
+        }
+      };
+      frameRef.current = requestAnimationFrame(tick);
+    },
+    [item.duration, item.id, remove],
+  );
+
   useEffect(() => {
     if (item.duration <= 0) return;
     remainingRef.current = item.duration;
-    startedRef.current = performance.now();
-    let frameId = 0;
-    const animate = (now: number) => {
-      const elapsed = now - startedRef.current;
-      remainingRef.current = Math.max(0, item.duration - elapsed);
-      setProgressWidth((remainingRef.current / item.duration) * 100);
-      if (remainingRef.current > 0) frameId = requestAnimationFrame(animate);
+    startCountdown(item.duration);
+    return () => {
+      cancelAnimationFrame(frameRef.current);
+      if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
     };
-    frameId = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(frameId);
-  }, [item.duration]);
+  }, [item.duration, startCountdown]);
 
+  // Pause only for mouse/pen hover and keyboard focus. Touch taps fire
+  // pointerenter but usually no pointerleave — pausing there cleared the
+  // only dismiss timer and left the popup stuck on screen forever.
   const handleEnter = () => {
+    if (item.duration <= 0) return;
+    cancelAnimationFrame(frameRef.current);
+    remainingRef.current = Math.max(0, deadlineRef.current - performance.now());
     onPause();
-    // Freeze the bar at its current value while hovered.
-    const elapsed = performance.now() - startedRef.current;
-    remainingRef.current = Math.max(0, item.duration - elapsed);
   };
 
   const handleLeave = () => {
-    startedRef.current = performance.now();
-    onResume();
+    if (item.duration <= 0) return;
+    onResume(remainingRef.current);
+    startCountdown(remainingRef.current);
   };
 
   return (
     <div
       role={item.type === "error" ? "alert" : "status"}
       aria-live={item.type === "error" ? "assertive" : "polite"}
-      onMouseEnter={handleEnter}
-      onMouseLeave={handleLeave}
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse" || e.pointerType === "pen") handleEnter();
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === "mouse" || e.pointerType === "pen") handleLeave();
+      }}
       onFocus={handleEnter}
       onBlur={handleLeave}
-      className={`pointer-events-auto w-full overflow-hidden rounded-[8px] border border-[#DEDEDA] border-l-4 bg-white shadow-[0_8px_24px_rgba(34,34,34,0.16)] ${accent}`}
+      className={`pointer-events-auto w-full overflow-hidden rounded-[8px] border border-[#DEDEDA] border-l-4 bg-white shadow-[0_8px_24px_rgba(34,34,34,0.16)] ${accent} ${
+        exiting ? "scale-[0.98] opacity-0 transition-all duration-200" : "rc-toast-enter"
+      }`}
     >
       <div className={`flex gap-2.5 px-3.5 py-3 ${item.description ? "items-start" : "items-center"}`}>
         <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white ${iconBg}`} aria-hidden="true">
@@ -275,11 +304,11 @@ function Toast({
         </span>
 
         <div className="min-w-0 flex-1">
-          <p className="text-[13.5px] font-semibold leading-5 text-[#222222] break-words">
+          <p className="text-[14px] font-semibold leading-5 text-[#171717] break-words">
             {item.title}
           </p>
           {item.description ? (
-            <p className="mt-0.5 text-xs leading-4 text-[#555555] break-words">
+            <p className="mt-0.5 text-xs leading-4 text-[#404040] break-words">
               {item.description}
             </p>
           ) : null}
@@ -288,7 +317,7 @@ function Toast({
         <button
           type="button"
           onClick={() => remove(item.id)}
-          className="-mr-1 -mt-1 shrink-0 self-start rounded p-1 text-[#888888] transition-colors hover:text-[#222222] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#86242A]"
+          className="-mr-1 -mt-1 shrink-0 self-start rounded p-1 text-[#595959] transition-colors hover:text-[#171717] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#86242A]"
           aria-label="Dismiss notification"
         >
           <X className="h-4 w-4" />

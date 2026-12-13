@@ -224,26 +224,26 @@ export function HomePage() {
         />
         <div className="pub-container relative z-10 w-full">
           <div className="max-w-2xl text-left">
-            <h1 className="text-[28px] font-semibold leading-[1.16] text-white sm:text-[32px] md:text-[42px] lg:text-[48px]">
+            <h1 className="pub-hero-title text-white">
               {heroItem?.title || cms["home.hero"]?.headline || "Protecting people. Securing businesses."}
             </h1>
-            <p className="mt-4 max-w-xl text-[15px] leading-[1.6] text-white/90 sm:text-[16px]">
+            <p className="mt-4 max-w-xl text-[16px] leading-[1.65] text-white/95 sm:text-[17px]">
               {heroItem?.summary ||
                 cms["home.hero"]?.support ||
-                "RajCommando provides trained security personnel, dedicated field supervision and transparent workforce operations for commercial, residential and industrial sites."}
+                "RajCommando provides trained security guards, active field supervision and clear attendance tracking for commercial, residential and industrial sites."}
             </p>
             <div className="mt-6 flex flex-nowrap items-center gap-2 sm:mt-7 sm:gap-3">
               <PublicButton
                 to={heroItem?.data?.primaryCtaTo || "/request-deployment"}
                 variant="primary"
-                className="h-12 min-w-0 flex-1 whitespace-nowrap px-2.5 text-[12px] sm:flex-none sm:px-6 sm:text-[15px]"
+                className="h-12 min-w-0 flex-1 whitespace-nowrap px-2.5 text-[13px] sm:flex-none sm:px-6 sm:text-[15px]"
               >
                 {heroItem?.data?.primaryCtaLabel || cms["home.hero"]?.primaryCta || "Request a Quote"}
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </PublicButton>
               <Link
                 to={heroItem?.data?.secondaryCtaTo || "/services"}
-                className="inline-flex h-12 min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-[4px] border border-white/85 bg-transparent px-2.5 text-center text-[12px] font-semibold text-white transition-colors duration-150 hover:bg-white/15 sm:flex-none sm:px-6 sm:text-[15px]"
+                className="inline-flex h-12 min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-[4px] border border-white/85 bg-transparent px-2.5 text-center text-[13px] font-semibold leading-[1.4] text-white transition-colors duration-150 hover:bg-white/15 sm:flex-none sm:px-6 sm:text-[15px]"
               >
                 {heroItem?.data?.secondaryCtaLabel || cms["home.hero"]?.secondaryCta || "Explore Our Services"}
               </Link>
@@ -275,8 +275,8 @@ export function HomePage() {
               },
             ].map((item) => (
               <div key={item.title} className="border-l-2 border-[#86242A] pl-4">
-                <h2 className="text-[16px] font-semibold text-[#222222]">{item.title}</h2>
-                <p className="mt-1.5 text-[14px] leading-[1.55] text-[#555555]">{item.body}</p>
+                <h2 className="text-[16px] font-semibold text-[#171717]">{item.title}</h2>
+                <p className="mt-1.5 text-[14px] leading-[1.55] text-[#404040]">{item.body}</p>
               </div>
             ))}
           </div>
@@ -285,8 +285,8 @@ export function HomePage() {
             <div className="mt-8 grid gap-6 border-t border-[#DEDEDA] pt-8 sm:grid-cols-2 lg:grid-cols-4">
               {stats.map((s) => (
                 <div key={s.label}>
-                  <p className="text-[28px] font-semibold text-[#222222]">{s.value}</p>
-                  <p className="text-[14px] text-[#666666]">{s.label}</p>
+                  <p className="text-[28px] font-semibold text-[#171717]">{s.value}</p>
+                  <p className="text-[14px] text-[#595959]">{s.label}</p>
                 </div>
               ))}
             </div>
@@ -299,8 +299,8 @@ export function HomePage() {
         <div className="pub-container">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h2 className="pub-h2 text-[#222222]">Security services</h2>
-              <p className="mt-2 max-w-2xl text-[16px] text-[#555555]">
+              <h2 className="pub-h2 text-[#171717]">Security services</h2>
+              <p className="mt-2 max-w-2xl text-[16px] text-[#404040]">
                 Practical physical security and facility support tailored to your property type and operating hours.
               </p>
             </div>
@@ -327,7 +327,7 @@ export function HomePage() {
                 />
                 <div className="flex flex-1 flex-col p-6">
                   <h3 className="pub-card-title">{service.title}</h3>
-                  <p className="mt-2 flex-1 text-[15px] leading-[1.6] text-[#555555]">{service.description}</p>
+                  <p className="mt-2 flex-1 text-[15px] leading-[1.6] text-[#404040]">{service.description}</p>
                   <Link
                     to={`/services/${service.slug}`}
                     className="mt-4 inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#86242A] hover:text-[#6D1D22]"
@@ -350,8 +350,8 @@ export function HomePage() {
               <p className="text-[13px] font-semibold uppercase tracking-wide text-[#86242A]">
                 Sector Coverage
               </p>
-              <h2 className="pub-h2 mt-1 text-[#222222]">Industries we serve</h2>
-              <p className="mt-2 text-[16px] text-[#555555]">
+              <h2 className="pub-h2 mt-1 text-[#171717]">Industries we serve</h2>
+              <p className="mt-2 text-[16px] text-[#404040]">
                 Select your property sector to review common security requirements, supported guard coverage, deployed roles and practical benefits.
               </p>
             </div>
@@ -390,7 +390,7 @@ export function HomePage() {
                   className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-[4px] border px-4 py-2 text-[14px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#86242A] ${
                     selected
                       ? "border-[#86242A] bg-[#86242A] text-white"
-                      : "border-[#DEDEDA] bg-white text-[#222222] hover:border-[#86242A] hover:text-[#86242A]"
+                      : "border-[#DEDEDA] bg-white text-[#171717] hover:border-[#86242A] hover:text-[#86242A]"
                   }`}
                 >
                   {ind.label}
@@ -424,8 +424,8 @@ export function HomePage() {
                 <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                   {activeIndustry.label}
                 </p>
-                <h3 className="pub-h3 mt-1 text-[#222222]">{activeIndustry.heading}</h3>
-                <p className="mt-3 text-[15px] leading-[1.68] text-[#555555] sm:text-[16px]">
+                <h3 className="pub-h3 mt-1 text-[#171717]">{activeIndustry.heading}</h3>
+                <p className="mt-3 text-[15px] leading-[1.68] text-[#404040] sm:text-[16px]">
                   {activeIndustry.introduction}
                 </p>
                 <div className="mt-6 flex flex-wrap gap-3">
@@ -451,8 +451,8 @@ export function HomePage() {
 
             <div className="mt-8 grid gap-6 border-t border-[#DEDEDA] pt-6 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <h4 className="text-[14px] font-semibold text-[#222222]">Common security requirements</h4>
-                <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                <h4 className="text-[14px] font-semibold text-[#171717]">Common security requirements</h4>
+                <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#404040]">
                   {activeIndustry.commonRequirements.map((req) => (
                     <li key={req} className="flex items-start gap-2">
                       <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -462,8 +462,8 @@ export function HomePage() {
                 </ul>
               </div>
               <div>
-                <h4 className="text-[14px] font-semibold text-[#222222]">Supported service coverage</h4>
-                <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                <h4 className="text-[14px] font-semibold text-[#171717]">Supported service coverage</h4>
+                <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#404040]">
                   {activeIndustry.serviceCoverage.map((cov) => (
                     <li key={cov} className="flex items-start gap-2">
                       <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -473,8 +473,8 @@ export function HomePage() {
                 </ul>
               </div>
               <div>
-                <h4 className="text-[14px] font-semibold text-[#222222]">Typical personnel deployed</h4>
-                <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                <h4 className="text-[14px] font-semibold text-[#171717]">Typical personnel deployed</h4>
+                <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#404040]">
                   {activeIndustry.roles.map((role) => (
                     <li key={role} className="flex items-start gap-2">
                       <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -484,8 +484,8 @@ export function HomePage() {
                 </ul>
               </div>
               <div>
-                <h4 className="text-[14px] font-semibold text-[#222222]">Practical benefits &amp; services</h4>
-                <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                <h4 className="text-[14px] font-semibold text-[#171717]">Practical benefits &amp; services</h4>
+                <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#404040]">
                   {activeIndustry.benefits.map((b) => (
                     <li key={b} className="flex items-start gap-2">
                       <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#287A45]" aria-hidden="true" />
@@ -498,7 +498,7 @@ export function HomePage() {
                     <Link
                       key={svc.slug}
                       to={`/services/${svc.slug}`}
-                      className="inline-flex items-center rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-2.5 py-1 text-[12px] font-semibold text-[#222222] hover:border-[#86242A] hover:text-[#86242A]"
+                      className="inline-flex items-center rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-2.5 py-1 text-[12px] font-semibold text-[#171717] hover:border-[#86242A] hover:text-[#86242A]"
                     >
                       {svc.title}
                     </Link>
@@ -528,8 +528,8 @@ export function HomePage() {
             </div>
           </div>
           <div className="min-w-0 lg:col-span-7">
-            <h2 className="pub-h2 text-[#222222]">{aboutItem?.title || "Built for operational accountability"}</h2>
-            <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
+            <h2 className="pub-h2 text-[#171717]">{aboutItem?.title || "Built for operational accountability"}</h2>
+            <p className="mt-4 text-[16px] leading-[1.65] text-[#404040]">
               {aboutItem?.summary ||
                 cms["company.about"]?.body ||
                 "RajCommando Security Services combines disciplined on-site personnel with structured supervision and transparent reporting. Every deployment is backed by documented rosters, attendance verification and responsive client support."}
@@ -544,7 +544,7 @@ export function HomePage() {
                     "Dedicated service replacement coordination",
                   ]
               ).map((pt) => (
-                <div key={pt} className="flex items-start gap-2 text-[15px] text-[#222222]">
+                <div key={pt} className="flex items-start gap-2 text-[15px] text-[#171717]">
                   <Check className="mt-1 h-4 w-4 shrink-0 text-[#287A45]" aria-hidden="true" />
                   <span>{pt}</span>
                 </div>
@@ -566,7 +566,7 @@ export function HomePage() {
       <section className="pub-section border-y border-[#DEDEDA] bg-[#F5F4F0]">
         <div className="pub-container grid gap-12 lg:grid-cols-2">
           <div>
-            <h2 className="pub-h2 text-[#222222]">Why organizations choose RajCommando</h2>
+            <h2 className="pub-h2 text-[#171717]">Why organizations choose RajCommando</h2>
             <div className="mt-6 divide-y divide-[#DEDEDA] border-t border-[#DEDEDA]">
               {[
                 {
@@ -583,15 +583,15 @@ export function HomePage() {
                 },
               ].map((row) => (
                 <div key={row.title} className="py-4">
-                  <h3 className="text-[18px] font-semibold text-[#222222]">{row.title}</h3>
-                  <p className="mt-1 text-[15px] text-[#555555]">{row.body}</p>
+                  <h3 className="text-[18px] font-semibold text-[#171717]">{row.title}</h3>
+                  <p className="mt-1 text-[15px] text-[#404040]">{row.body}</p>
                 </div>
               ))}
             </div>
           </div>
 
           <div>
-            <h2 className="pub-h2 text-[#222222]">How engagement works</h2>
+            <h2 className="pub-h2 text-[#171717]">How engagement works</h2>
             <ol className="mt-6 space-y-4">
               {[
                 {
@@ -621,8 +621,8 @@ export function HomePage() {
                 >
                   <span className="text-[15px] font-semibold text-[#86242A]">{item.step}</span>
                   <div>
-                    <h3 className="text-[17px] font-semibold text-[#222222]">{item.title}</h3>
-                    <p className="mt-1 text-[14px] text-[#555555]">{item.body}</p>
+                    <h3 className="text-[17px] font-semibold text-[#171717]">{item.title}</h3>
+                    <p className="mt-1 text-[14px] text-[#404040]">{item.body}</p>
                   </div>
                 </li>
               ))}
@@ -638,10 +638,10 @@ export function HomePage() {
             <p className="text-[13px] font-semibold uppercase tracking-wide text-[#86242A]">
               Training &amp; Workforce Readiness
             </p>
-            <h2 className="pub-h2 mt-2 text-[#222222]">
+            <h2 className="pub-h2 mt-2 text-[#171717]">
               Prepared through structured training and daily parade discipline
             </h2>
-            <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
+            <p className="mt-4 text-[16px] leading-[1.65] text-[#404040]">
               Before deployment, personnel receive classroom orientation on visitor etiquette, post instructions,
               emergency escalation and workplace safety awareness. Daily shift parades reinforce uniform standards,
               alertness and clear communication across every site.
@@ -710,10 +710,10 @@ export function HomePage() {
             <p className="text-[13px] font-semibold uppercase tracking-wide text-[#86242A]">
               Operations &amp; Client Coordination
             </p>
-            <h2 className="pub-h2 mt-2 text-[#222222]">
+            <h2 className="pub-h2 mt-2 text-[#171717]">
               Direct management oversight and transparent client communication
             </h2>
-            <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
+            <p className="mt-4 text-[16px] leading-[1.65] text-[#404040]">
               Our operations team reviews site requirements, shift rosters and supervisor inspection feedback with client
               representatives on an ongoing basis. Clear points of contact ensure staffing adjustments and service
               requests are coordinated promptly.
@@ -735,8 +735,8 @@ export function HomePage() {
               <p className="text-[13px] font-semibold uppercase tracking-wide text-[#86242A]">
                 Security Knowledge
               </p>
-              <h2 className="pub-h2 mt-1 text-[#222222]">Security insights &amp; planning guides</h2>
-              <p className="mt-2 max-w-2xl text-[16px] text-[#555555]">
+              <h2 className="pub-h2 mt-1 text-[#171717]">Security insights &amp; planning guides</h2>
+              <p className="mt-2 max-w-2xl text-[16px] text-[#404040]">
                 Practical guidance to help property managers, housing societies and businesses plan effective guarding and supervision.
               </p>
             </div>
@@ -764,11 +764,11 @@ export function HomePage() {
                 <div className="flex flex-1 flex-col p-6">
                   <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                     <span>{article.category}</span>
-                    <span className="text-[#888888]">·</span>
-                    <span className="font-medium normal-case text-[#666666]">{article.readTime}</span>
+                    <span className="text-[#595959]">·</span>
+                    <span className="font-medium normal-case text-[#595959]">{article.readTime}</span>
                   </div>
-                  <h3 className="pub-card-title mt-2 text-[#222222] wrap-anywhere">{article.title}</h3>
-                  <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#555555]">{article.excerpt}</p>
+                  <h3 className="pub-card-title mt-2 text-[#171717] wrap-anywhere">{article.title}</h3>
+                  <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#404040]">{article.excerpt}</p>
                   <Link
                     to={`/blog/${article.slug}`}
                     className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#86242A] hover:text-[#6D1D22]"
@@ -800,8 +800,8 @@ export function HomePage() {
             </div>
           </div>
           <div className="min-w-0 md:col-span-8">
-            <h2 className="pub-h2 text-[#222222]">Careers at RajCommando</h2>
-            <p className="mt-2 text-[16px] text-[#555555]">
+            <h2 className="pub-h2 text-[#171717]">Careers at RajCommando</h2>
+            <p className="mt-2 text-[16px] text-[#404040]">
               We hire disciplined security guards, supervisors and operations coordinators with clear onboarding,
               digital attendance and structured payroll support.
             </p>
@@ -816,7 +816,7 @@ export function HomePage() {
       <section className="pub-section border-t border-[#DEDEDA] bg-[#F5F4F0]">
         <div className="pub-container max-w-3xl">
           <div className="flex flex-wrap items-end justify-between gap-4">
-            <h2 className="pub-h2 text-[#222222]">Frequently asked questions</h2>
+            <h2 className="pub-h2 text-[#171717]">Frequently asked questions</h2>
             <Link to="/faq" className="text-[14px] font-semibold text-[#86242A] hover:underline">
               View all FAQs →
             </Link>
@@ -831,18 +831,18 @@ export function HomePage() {
                     aria-expanded={isOpen}
                     aria-controls={`faq-panel-${idx}`}
                     onClick={() => setOpenFaq(isOpen ? null : idx)}
-                    className="flex min-h-[56px] w-full items-center justify-between gap-4 px-5 py-4 text-left text-[16px] font-semibold text-[#222222] hover:text-[#86242A]"
+                    className="flex min-h-[56px] w-full items-center justify-between gap-4 px-5 py-4 text-left text-[16px] font-semibold text-[#171717] hover:text-[#86242A]"
                   >
                     <span>{faq.q}</span>
                     <ChevronDown
-                      className={`h-5 w-5 shrink-0 text-[#666666] transition-transform duration-150 ${
+                      className={`h-5 w-5 shrink-0 text-[#595959] transition-transform duration-150 ${
                         isOpen ? "rotate-180 text-[#86242A]" : ""
                       }`}
                       aria-hidden="true"
                     />
                   </button>
                   {isOpen && (
-                    <div id={`faq-panel-${idx}`} className="px-5 pb-5 text-[15px] leading-[1.6] text-[#555555]">
+                    <div id={`faq-panel-${idx}`} className="px-5 pb-5 text-[15px] leading-[1.6] text-[#404040]">
                       {faq.a}
                     </div>
                   )}
@@ -857,19 +857,19 @@ export function HomePage() {
       <section className="pub-section border-t border-[#DEDEDA] bg-white">
         <div className="pub-container grid gap-10 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-5">
-            <h2 className="pub-h2 text-[#222222]">Request a tailored security proposal</h2>
-            <p className="mt-3 text-[16px] leading-[1.62] text-[#555555]">
+            <h2 className="pub-h2 text-[#171717]">Request a tailored security proposal</h2>
+            <p className="mt-3 text-[16px] leading-[1.62] text-[#404040]">
               Share your site location, property type, and shift staffing needs. Our sales and operations team will
               review your requirements, arrange a site assessment, and prepare a tailored quotation.
             </p>
             {(branding?.phone || branding?.email || branding?.address || (branding?.serviceAreas && branding.serviceAreas.length > 0)) && (
-              <address className="mt-5 not-italic space-y-1 text-[14px] text-[#555555]">
-                <p className="font-semibold text-[#222222]">{branding?.legalName || branding?.name || "RajCommando Security Services"}</p>
+              <address className="mt-5 not-italic space-y-1 text-[14px] text-[#404040]">
+                <p className="font-semibold text-[#171717]">{branding?.legalName || branding?.name || "RajCommando Security Services"}</p>
                 {branding?.address && <p>{branding.address}</p>}
                 {branding?.phone && (
                   <p>
                     Phone:{" "}
-                    <a href={`tel:${branding.phone}`} className="font-medium text-[#222222] hover:text-[#86242A]">
+                    <a href={`tel:${branding.phone}`} className="font-medium text-[#171717] hover:text-[#86242A]">
                       {branding.phone}
                     </a>
                   </p>
@@ -877,7 +877,7 @@ export function HomePage() {
                 {branding?.email && (
                   <p>
                     Email:{" "}
-                    <a href={`mailto:${branding.email}`} className="font-medium text-[#222222] hover:text-[#86242A]">
+                    <a href={`mailto:${branding.email}`} className="font-medium text-[#171717] hover:text-[#86242A]">
                       {branding.email}
                     </a>
                   </p>
@@ -887,7 +887,7 @@ export function HomePage() {
                 )}
               </address>
             )}
-            <div className="mt-6 space-y-2 text-[15px] text-[#555555]">
+            <div className="mt-6 space-y-2 text-[15px] text-[#404040]">
               <p>
                 Need a full multi-site deployment specification?{" "}
                 <Link to="/request-deployment" className="font-semibold text-[#86242A] hover:underline">
@@ -946,7 +946,7 @@ export function HomePage() {
                   label="Full name"
                   required
                   placeholder="Your full name"
-                  className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
+                  className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#171717]"
                 />
                 <Input
                   id="home-quote-email"
@@ -955,7 +955,7 @@ export function HomePage() {
                   label="Work email"
                   required
                   placeholder="name@company.com"
-                  className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
+                  className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#171717]"
                 />
                 <Input
                   id="home-quote-phone"
@@ -963,14 +963,14 @@ export function HomePage() {
                   label="Phone number"
                   required
                   placeholder="+91 98XXXXXXXX"
-                  className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
+                  className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#171717]"
                 />
                 <Input
                   id="home-quote-org"
                   name="organization"
                   label="Organization"
                   placeholder="Company or society name"
-                  className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
+                  className="h-12 rounded-[4px] border-[#DEDEDA] bg-white text-[#171717]"
                 />
               </div>
 
@@ -981,14 +981,14 @@ export function HomePage() {
                 required
                 rows={4}
                 placeholder="City, property type, number of shifts or guards required"
-                className="rounded-[4px] border-[#DEDEDA] bg-white text-[#222222]"
+                className="rounded-[4px] border-[#DEDEDA] bg-white text-[#171717]"
               />
 
               <PublicButton type="submit" variant="primary" disabled={submitting} className="w-full sm:w-auto">
                 {submitting ? "Submitting..." : "Submit quotation request"}
               </PublicButton>
 
-              <p className="text-[12px] text-[#666666]">
+              <p className="text-[12px] text-[#595959]">
                 By submitting this form, you acknowledge our{" "}
                 <Link to="/privacy" className="underline hover:text-[#86242A]">
                   Privacy Policy

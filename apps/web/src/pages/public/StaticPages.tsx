@@ -103,12 +103,12 @@ export function AboutPage() {
       <section className="pub-section bg-white">
         <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-6">
-            <h2 className="pub-h2 text-[#222222]">
+            <h2 className="pub-h2 text-[#171717]">
               {pageItem?.data?.heading || "Accountable physical security operations"}
             </h2>
-            <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
+            <p className="pub-prose mt-4 text-[16px] leading-[1.68] text-[#404040] sm:text-[17px]">
               {pageItem?.data?.body ||
-                "We plan and deliver structured security deployments for commercial offices, residential communities, healthcare facilities, educational campuses and industrial sites."}
+                "We plan and deploy security teams for offices, housing societies, hospitals, schools, and factories."}
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <PublicButton to="/services" variant="primary">
@@ -139,24 +139,24 @@ export function AboutPage() {
         <div className="pub-container grid gap-6 md:grid-cols-3">
           <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
             <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">Philosophy</p>
-            <h3 className="pub-h3 mt-1 text-[#222222]">Protecting people. Securing businesses.</h3>
-            <p className="mt-3 text-[15px] leading-[1.62] text-[#555555]">
+            <h3 className="pub-h3 mt-1 text-[#171717]">Protecting people. Securing businesses.</h3>
+            <p className="mt-3 text-[15px] leading-[1.62] text-[#404040]">
               Every site deployment is built around alert uniformed presence, clear post instructions and respectful
               conduct toward employees, residents and visitors.
             </p>
           </div>
           <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
             <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">Mission</p>
-            <h3 className="pub-h3 mt-1 text-[#222222]">Our Mission</h3>
-            <p className="mt-3 text-[15px] leading-[1.62] text-[#555555]">
+            <h3 className="pub-h3 mt-1 text-[#171717]">Our Mission</h3>
+            <p className="mt-3 text-[15px] leading-[1.62] text-[#404040]">
               {pageItem?.data?.mission ||
                 "Deliver dependable protection and clear operational transparency for every client site, backed by documented compliance and verifiable attendance."}
             </p>
           </div>
           <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
             <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">Standards</p>
-            <h3 className="pub-h3 mt-1 text-[#222222]">Operating Principles</h3>
-            <p className="mt-3 text-[15px] leading-[1.62] text-[#555555]">
+            <h3 className="pub-h3 mt-1 text-[#171717]">Operating Principles</h3>
+            <p className="mt-3 text-[15px] leading-[1.62] text-[#404040]">
               {pageItem?.data?.principles ||
                 "We focus on consistent staffing, timely supervisor check-ins, clear incident escalation and responsive client support without exaggerated claims."}
             </p>
@@ -187,8 +187,8 @@ export function AboutPage() {
             />
           </div>
           <div className="min-w-0 lg:col-span-6">
-            <h2 className="pub-h2 text-[#222222]">Workforce training &amp; shift discipline</h2>
-            <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
+            <h2 className="pub-h2 text-[#171717]">Workforce training &amp; shift discipline</h2>
+            <p className="mt-4 text-[16px] leading-[1.65] text-[#404040]">
               RajCommando personnel undergo classroom orientation and site-specific induction covering visitor handling,
               gate documentation, emergency escalation and workplace safety awareness. Daily shift parades reinforce
               uniformity and readiness.
@@ -200,8 +200,8 @@ export function AboutPage() {
       <section className="pub-section border-t border-[#DEDEDA] bg-[#F5F4F0]">
         <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-6">
-            <h2 className="pub-h2 text-[#222222]">Management oversight &amp; client coordination</h2>
-            <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
+            <h2 className="pub-h2 text-[#171717]">Management oversight &amp; client coordination</h2>
+            <p className="mt-4 text-[16px] leading-[1.65] text-[#404040]">
               Operations managers and field supervisors regularly review site requirements, shift handovers and client
               feedback. Every deployment has clear escalation contacts and portal visibility for authorized client teams.
             </p>
@@ -240,8 +240,8 @@ export function AboutPage() {
       <section className="pub-section border-t border-[#DEDEDA] bg-white">
         <div className="pub-container">
           <div className="max-w-3xl">
-            <h2 className="pub-h2 text-[#222222]">Our vision, values &amp; service approach</h2>
-            <p className="mt-3 text-[16px] leading-[1.65] text-[#555555]">
+            <h2 className="pub-h2 text-[#171717]">Our vision, values &amp; service approach</h2>
+            <p className="mt-3 text-[16px] leading-[1.65] text-[#404040]">
               Our vision is to set a dependable standard for private security manpower and facility support through
               structured supervision, verified attendance tracking, and clear communication with client stakeholders.
             </p>
@@ -266,16 +266,16 @@ export function AboutPage() {
               },
             ].map((val) => (
               <div key={val.label} className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5">
-                <h3 className="text-[16px] font-semibold text-[#222222]">{val.label}</h3>
-                <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">{val.body}</p>
+                <h3 className="text-[16px] font-semibold text-[#171717]">{val.label}</h3>
+                <p className="mt-2 text-[14px] leading-[1.6] text-[#404040]">{val.body}</p>
               </div>
             ))}
           </div>
 
           <div className="mt-10 grid gap-8 border-t border-[#DEDEDA] pt-8 lg:grid-cols-12">
             <div className="lg:col-span-7">
-              <h2 className="pub-h3 text-[#222222]">Industries we support</h2>
-              <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">
+              <h2 className="pub-h3 text-[#171717]">Industries we support</h2>
+              <p className="mt-2 text-[14px] leading-[1.6] text-[#404040]">
                 RajCommando deploys tailored security personnel across commercial, residential, industrial, healthcare,
                 logistics, and educational environments.
               </p>
@@ -284,7 +284,7 @@ export function AboutPage() {
                   <Link
                     key={ind.slug}
                     to={`/industries/${ind.slug}`}
-                    className="rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-3.5 py-2 text-[13px] font-semibold text-[#222222] hover:border-[#86242A] hover:text-[#86242A]"
+                    className="rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-3.5 py-2 text-[13px] font-semibold text-[#171717] hover:border-[#86242A] hover:text-[#86242A]"
                   >
                     {ind.label}
                   </Link>
@@ -303,8 +303,8 @@ export function AboutPage() {
               </div>
             </div>
             <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 lg:col-span-5">
-              <h2 className="pub-h3 text-[#222222]">Service locations &amp; enquiries</h2>
-              <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">
+              <h2 className="pub-h3 text-[#171717]">Service locations &amp; enquiries</h2>
+              <p className="mt-2 text-[14px] leading-[1.6] text-[#404040]">
                 {branding?.serviceAreas && branding.serviceAreas.length > 0
                   ? `Active coverage includes ${branding.serviceAreas.join(", ")}.`
                   : city
@@ -312,12 +312,12 @@ export function AboutPage() {
                     : "Coverage depends on site location, manpower requirements, and operational feasibility confirmed during enquiry review."}
               </p>
               {(branding?.address || branding?.phone || branding?.email) && (
-                <address className="mt-3 not-italic space-y-1 text-[13px] text-[#555555]">
+                <address className="mt-3 not-italic space-y-1 text-[13px] text-[#404040]">
                   {branding?.address && <p>{branding.address}</p>}
                   {branding?.phone && (
                     <p>
                       Phone:{" "}
-                      <a href={`tel:${branding.phone}`} className="font-medium text-[#222222] hover:text-[#86242A]">
+                      <a href={`tel:${branding.phone}`} className="font-medium text-[#171717] hover:text-[#86242A]">
                         {branding.phone}
                       </a>
                     </p>
@@ -325,7 +325,7 @@ export function AboutPage() {
                   {branding?.email && (
                     <p>
                       Email:{" "}
-                      <a href={`mailto:${branding.email}`} className="font-medium text-[#222222] hover:text-[#86242A]">
+                      <a href={`mailto:${branding.email}`} className="font-medium text-[#171717] hover:text-[#86242A]">
                         {branding.email}
                       </a>
                     </p>
@@ -343,7 +343,7 @@ export function AboutPage() {
       {leadership.length > 0 && (
         <section className="pub-section border-t border-[#DEDEDA] bg-white">
           <div className="pub-container">
-            <h2 className="pub-h2 text-[#222222]">Leadership</h2>
+            <h2 className="pub-h2 text-[#171717]">Leadership</h2>
             <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {leadership.map((leader) => (
                 <article key={leader.id} className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
@@ -362,7 +362,7 @@ export function AboutPage() {
                   {leader.data?.designation && (
                     <p className="mt-1 text-[14px] font-medium text-[#86242A]">{leader.data.designation}</p>
                   )}
-                  {leader.summary && <p className="mt-2 text-[14px] text-[#555555]">{leader.summary}</p>}
+                  {leader.summary && <p className="mt-2 text-[14px] text-[#404040]">{leader.summary}</p>}
                 </article>
               ))}
             </div>
@@ -444,7 +444,7 @@ export function ServicesIndexPage() {
               <div className="flex flex-1 flex-col justify-between p-5">
                 <div>
                   <h2 className="pub-card-title capitalize group-hover:text-[#86242A]">{svc.title}</h2>
-                  {svc.summary && <p className="mt-2 text-[14px] text-[#555555]">{svc.summary}</p>}
+                  {svc.summary && <p className="mt-2 text-[14px] text-[#404040]">{svc.summary}</p>}
                 </div>
                 <span className="mt-3 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#86242A]">
                   View details <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -537,7 +537,7 @@ export function ServiceDetailPage() {
         />
         <section className="pub-section bg-white">
           <div className="pub-container space-y-4">
-            <p className="text-[16px] text-[#555555]">
+            <p className="text-[16px] text-[#404040]">
               Please browse our active security and facility services directory.
             </p>
             <PublicButton to="/services" variant="primary">
@@ -601,8 +601,8 @@ export function ServiceDetailPage() {
       <section className="pub-section bg-white">
         <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-6">
-            <h2 className="pub-h2 text-[#222222]">Service overview</h2>
-            <div className="mt-4 space-y-4 text-[16px] leading-[1.65] text-[#555555]">
+            <h2 className="pub-h2 text-[#171717]">Service overview</h2>
+            <div className="mt-4 space-y-4 text-[16px] leading-[1.65] text-[#404040]">
               {profile.paragraphs.map((p) => (
                 <p key={p}>{p}</p>
               ))}
@@ -629,7 +629,7 @@ export function ServiceDetailPage() {
         <div className="pub-container grid gap-6 lg:grid-cols-3">
           <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
             <h2 className="pub-card-title">What this service includes</h2>
-            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
+            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#404040]">
               {includes.map((item) => (
                 <li key={item} className="flex items-start gap-2">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -641,7 +641,7 @@ export function ServiceDetailPage() {
 
           <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
             <h2 className="pub-card-title">Who this service is for</h2>
-            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
+            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#404040]">
               {profile.whoItIsFor.map((item) => (
                 <li key={item} className="flex items-start gap-2">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -653,7 +653,7 @@ export function ServiceDetailPage() {
 
           <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
             <h2 className="pub-card-title">Practical benefits</h2>
-            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
+            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#404040]">
               {benefits.map((item) => (
                 <li key={item} className="flex items-start gap-2">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -670,7 +670,7 @@ export function ServiceDetailPage() {
         <div className="pub-container grid gap-6 lg:grid-cols-3">
           <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
             <h2 className="pub-card-title">Typical customer requirements</h2>
-            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
+            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#404040]">
               {profile.customerRequirements.map((item) => (
                 <li key={item} className="flex items-start gap-2">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -682,7 +682,7 @@ export function ServiceDetailPage() {
 
           <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
             <h2 className="pub-card-title">Deployment considerations</h2>
-            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
+            <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#404040]">
               {profile.deploymentConsiderations.map((item) => (
                 <li key={item} className="flex items-start gap-2">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -694,7 +694,7 @@ export function ServiceDetailPage() {
 
           <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
             <h2 className="pub-card-title">Service areas &amp; relevant sectors</h2>
-            <p className="mt-3 text-[14px] leading-[1.6] text-[#555555]">
+            <p className="mt-3 text-[14px] leading-[1.6] text-[#404040]">
               {branding?.serviceAreas && branding.serviceAreas.length > 0
                 ? `Verified coverage areas: ${branding.serviceAreas.join(", ")}.`
                 : city
@@ -711,7 +711,7 @@ export function ServiceDetailPage() {
                     <Link
                       key={ind.slug}
                       to={`/industries/${ind.slug}`}
-                      className="rounded-[4px] border border-[#DEDEDA] bg-white px-3 py-1.5 text-[13px] font-medium text-[#222222] hover:border-[#86242A] hover:text-[#86242A]"
+                      className="rounded-[4px] border border-[#DEDEDA] bg-white px-3 py-1.5 text-[13px] font-medium text-[#171717] hover:border-[#86242A] hover:text-[#86242A]"
                     >
                       {ind.label}
                     </Link>
@@ -738,11 +738,11 @@ export function ServiceDetailPage() {
                 className="aspect-[4/3] w-full object-cover object-top"
               />
             </div>
-            <h2 className="pub-h3 mt-5 text-[#222222]">Personnel &amp; supervision</h2>
-            <p className="mt-2 text-[15px] leading-[1.6] text-[#555555]">{profile.supervisionNote}</p>
-            <div className="mt-6 space-y-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 text-[14px] leading-[1.6] text-[#555555]">
+            <h2 className="pub-h3 mt-5 text-[#171717]">Personnel &amp; supervision</h2>
+            <p className="mt-2 text-[15px] leading-[1.6] text-[#404040]">{profile.supervisionNote}</p>
+            <div className="mt-6 space-y-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 text-[14px] leading-[1.6] text-[#404040]">
               <div>
-                <h3 className="text-[15px] font-semibold text-[#222222]">What to include for a quotation</h3>
+                <h3 className="text-[15px] font-semibold text-[#171717]">What to include for a quotation</h3>
                 <p className="mt-1">
                   Share your property type, site locality, number of entry/exit gates, desired shift hours, and required
                   roles (guards, female security personnel, or supervisors). You can also use our structured{" "}
@@ -753,7 +753,7 @@ export function ServiceDetailPage() {
                 </p>
               </div>
               <div className="border-t border-[#DEDEDA] pt-3">
-                <h3 className="text-[15px] font-semibold text-[#222222]">Recruitment enquiries</h3>
+                <h3 className="text-[15px] font-semibold text-[#171717]">Recruitment enquiries</h3>
                 <p className="mt-1">
                   Candidates applying for guard or supervisor openings can check active positions on our{" "}
                   <Link to="/careers" className="font-medium text-[#86242A] hover:underline">
@@ -769,12 +769,12 @@ export function ServiceDetailPage() {
             </div>
           </div>
           <div className="min-w-0 lg:col-span-7">
-            <h2 className="pub-h2 text-[#222222]">Service coordination process</h2>
+            <h2 className="pub-h2 text-[#171717]">Service coordination process</h2>
             <ol className="mt-5 space-y-3">
               {process.map((step, i) => (
                 <li key={step} className="flex gap-4 rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] p-4">
                   <span className="text-[14px] font-semibold text-[#86242A]">0{i + 1}</span>
-                  <span className="text-[15px] leading-[1.55] text-[#222222]">{step}</span>
+                  <span className="text-[15px] leading-[1.55] text-[#171717]">{step}</span>
                 </li>
               ))}
             </ol>
@@ -785,12 +785,12 @@ export function ServiceDetailPage() {
       {/* Section H: Service FAQs */}
       <section className="pub-section border-t border-[#DEDEDA] bg-[#F5F4F0]">
         <div className="pub-container max-w-3xl">
-          <h2 className="pub-h2 text-[#222222]">Frequently asked questions</h2>
+          <h2 className="pub-h2 text-[#171717]">Frequently asked questions</h2>
           <div className="mt-5 space-y-2.5">
             {faqs.map((f) => (
               <details key={f.q} className="rounded-[4px] border border-[#DEDEDA] bg-white p-4">
-                <summary className="cursor-pointer text-[15px] font-semibold text-[#222222]">{f.q}</summary>
-                <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">{f.a}</p>
+                <summary className="cursor-pointer text-[15px] font-semibold text-[#171717]">{f.q}</summary>
+                <p className="mt-2 text-[14px] leading-[1.6] text-[#404040]">{f.a}</p>
               </details>
             ))}
           </div>
@@ -800,7 +800,7 @@ export function ServiceDetailPage() {
       {/* Section I & J: Related Services + CTA */}
       <section className="pub-section border-t border-[#DEDEDA] bg-white">
         <div className="pub-container">
-          <h2 className="pub-h2 text-[#222222]">Related security services</h2>
+          <h2 className="pub-h2 text-[#171717]">Related security services</h2>
           <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {related.map((rel) => (
               <Link
@@ -819,7 +819,7 @@ export function ServiceDetailPage() {
                 />
                 <div className="p-5">
                   <h3 className="pub-card-title group-hover:text-[#86242A]">{rel.title}</h3>
-                  <p className="mt-2 text-[14px] text-[#555555]">{rel.overview}</p>
+                  <p className="mt-2 text-[14px] text-[#404040]">{rel.overview}</p>
                 </div>
               </Link>
             ))}
@@ -827,8 +827,8 @@ export function ServiceDetailPage() {
 
           <div className="mt-12 flex flex-col items-start justify-between gap-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 sm:flex-row sm:items-center md:p-8">
             <div>
-              <h2 className="pub-h3 text-[#222222]">Ready to discuss {title.toLowerCase()}?</h2>
-              <p className="mt-1 text-[15px] text-[#555555]">
+              <h2 className="pub-h3 text-[#171717]">Ready to discuss {title.toLowerCase()}?</h2>
+              <p className="mt-1 text-[15px] text-[#404040]">
                 Submit your site location, shift timing and staffing estimate for a formal proposal.
               </p>
             </div>
@@ -939,8 +939,8 @@ export function IndustriesPage() {
                     <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                       {industry.label}
                     </p>
-                    <h2 className="pub-h2 mt-1 text-[#222222]">{industry.heading}</h2>
-                    <p className="mt-4 text-[16px] leading-[1.68] text-[#555555]">
+                    <h2 className="pub-h2 mt-1 text-[#171717]">{industry.heading}</h2>
+                    <p className="mt-4 text-[16px] leading-[1.68] text-[#404040]">
                       {industry.introduction}
                     </p>
                     <div className="mt-6 flex flex-wrap gap-3">
@@ -960,8 +960,8 @@ export function IndustriesPage() {
 
                 <div className="grid gap-6 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 sm:grid-cols-2 lg:grid-cols-4 lg:p-8">
                   <div>
-                    <h3 className="text-[15px] font-semibold text-[#222222]">Common security requirements</h3>
-                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                    <h3 className="text-[15px] font-semibold text-[#171717]">Common security requirements</h3>
+                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#404040]">
                       {industry.commonRequirements.map((r) => (
                         <li key={r} className="flex items-start gap-2">
                           <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -971,8 +971,8 @@ export function IndustriesPage() {
                     </ul>
                   </div>
                   <div>
-                    <h3 className="text-[15px] font-semibold text-[#222222]">Supported service coverage</h3>
-                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                    <h3 className="text-[15px] font-semibold text-[#171717]">Supported service coverage</h3>
+                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#404040]">
                       {industry.serviceCoverage.map((c) => (
                         <li key={c} className="flex items-start gap-2">
                           <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -982,8 +982,8 @@ export function IndustriesPage() {
                     </ul>
                   </div>
                   <div>
-                    <h3 className="text-[15px] font-semibold text-[#222222]">Typical personnel deployed</h3>
-                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                    <h3 className="text-[15px] font-semibold text-[#171717]">Typical personnel deployed</h3>
+                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#404040]">
                       {industry.roles.map((r) => (
                         <li key={r} className="flex items-start gap-2">
                           <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -993,8 +993,8 @@ export function IndustriesPage() {
                     </ul>
                   </div>
                   <div>
-                    <h3 className="text-[15px] font-semibold text-[#222222]">Practical benefits</h3>
-                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                    <h3 className="text-[15px] font-semibold text-[#171717]">Practical benefits</h3>
+                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#404040]">
                       {industry.benefits.map((b) => (
                         <li key={b} className="flex items-start gap-2">
                           <CheckCircle2 className="mt-1 h-3.5 w-3.5 shrink-0 text-[#287A45]" aria-hidden="true" />
@@ -1007,8 +1007,8 @@ export function IndustriesPage() {
 
                 <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
                   <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
-                    <h3 className="text-[16px] font-semibold text-[#222222]">Operational challenges addressed</h3>
-                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                    <h3 className="text-[16px] font-semibold text-[#171717]">Operational challenges addressed</h3>
+                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#404040]">
                       {industry.operationalChallenges.map((c) => (
                         <li key={c} className="flex items-start gap-2">
                           <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -1018,14 +1018,14 @@ export function IndustriesPage() {
                     </ul>
                   </div>
                   <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
-                    <h3 className="text-[16px] font-semibold text-[#222222]">Visitor &amp; access management</h3>
-                    <p className="mt-3 text-[14px] leading-[1.6] text-[#555555]">{industry.visitorAndAccessNotes}</p>
-                    <h3 className="mt-5 text-[16px] font-semibold text-[#222222]">Incident reporting &amp; coordination</h3>
-                    <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">{industry.incidentCoordinationNotes}</p>
+                    <h3 className="text-[16px] font-semibold text-[#171717]">Visitor &amp; access management</h3>
+                    <p className="mt-3 text-[14px] leading-[1.6] text-[#404040]">{industry.visitorAndAccessNotes}</p>
+                    <h3 className="mt-5 text-[16px] font-semibold text-[#171717]">Incident reporting &amp; coordination</h3>
+                    <p className="mt-2 text-[14px] leading-[1.6] text-[#404040]">{industry.incidentCoordinationNotes}</p>
                   </div>
                   <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
-                    <h3 className="text-[16px] font-semibold text-[#222222]">Site deployment &amp; safety notes</h3>
-                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
+                    <h3 className="text-[16px] font-semibold text-[#171717]">Site deployment &amp; safety notes</h3>
+                    <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#404040]">
                       {industry.deploymentRequirements.map((d) => (
                         <li key={d} className="flex items-start gap-2">
                           <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -1033,15 +1033,15 @@ export function IndustriesPage() {
                         </li>
                       ))}
                     </ul>
-                    <p className="mt-4 border-t border-[#DEDEDA] pt-3 text-[13px] leading-[1.55] text-[#555555]">
-                      <strong className="text-[#222222]">Safety note:</strong> {industry.safetyConsiderations}
+                    <p className="mt-4 border-t border-[#DEDEDA] pt-3 text-[13px] leading-[1.55] text-[#404040]">
+                      <strong className="text-[#171717]">Safety note:</strong> {industry.safetyConsiderations}
                     </p>
                   </div>
                 </div>
 
                 {industry.recommendedServices.length > 0 && (
                   <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
-                    <h3 className="text-[17px] font-semibold text-[#222222]">
+                    <h3 className="text-[17px] font-semibold text-[#171717]">
                       Applicable security services for {industry.label.toLowerCase()}
                     </h3>
                     <div className="mt-4 flex flex-wrap gap-3">
@@ -1049,7 +1049,7 @@ export function IndustriesPage() {
                         <Link
                           key={svc.slug}
                           to={`/services/${svc.slug}`}
-                          className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] bg-white px-4 py-2 text-[14px] font-semibold text-[#222222] hover:border-[#86242A] hover:text-[#86242A]"
+                          className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] bg-white px-4 py-2 text-[14px] font-semibold text-[#171717] hover:border-[#86242A] hover:text-[#86242A]"
                         >
                           <span>{svc.title}</span>
                           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1061,12 +1061,12 @@ export function IndustriesPage() {
 
                 {industry.faqs.length > 0 && (
                   <div className="max-w-3xl space-y-3">
-                    <h3 className="pub-h3 text-[#222222]">Frequently asked questions for {industry.label.toLowerCase()}</h3>
+                    <h3 className="pub-h3 text-[#171717]">Frequently asked questions for {industry.label.toLowerCase()}</h3>
                     <div className="space-y-2.5">
                       {industry.faqs.map((f) => (
                         <details key={f.q} className="rounded-[4px] border border-[#DEDEDA] bg-white p-4">
-                          <summary className="cursor-pointer text-[15px] font-semibold text-[#222222]">{f.q}</summary>
-                          <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">{f.a}</p>
+                          <summary className="cursor-pointer text-[15px] font-semibold text-[#171717]">{f.q}</summary>
+                          <p className="mt-2 text-[14px] leading-[1.6] text-[#404040]">{f.a}</p>
                         </details>
                       ))}
                     </div>
@@ -1109,8 +1109,8 @@ export function IndustriesPage() {
                 className="h-[190px] w-full object-cover object-top"
               />
               <div className="flex flex-1 flex-col p-6">
-                <h2 className="pub-card-title text-[#222222]">{ind.label}</h2>
-                <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#555555]">
+                <h2 className="pub-card-title text-[#171717]">{ind.label}</h2>
+                <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#404040]">
                   {ind.introduction.slice(0, 145)}...
                 </p>
                 <span className="mt-4 inline-flex items-center gap-1 text-[14px] font-semibold text-[#86242A]">
@@ -1172,8 +1172,8 @@ export function SimpleContentPage({
       <section className="pub-section bg-white">
         <div className="pub-container space-y-10">
           {pageItem?.data?.body && (
-            <div className="max-w-3xl rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
-              <p className="whitespace-pre-wrap text-[15px] leading-[1.68] text-[#333333]">{pageItem.data.body}</p>
+            <div className="pub-prose rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
+              <p className="whitespace-pre-wrap text-[16px] leading-[1.68] text-[#171717]">{pageItem.data.body}</p>
             </div>
           )}
 
@@ -1181,7 +1181,7 @@ export function SimpleContentPage({
             <div className="grid gap-6 md:grid-cols-2">
               {displayPoints.map((p) => (
                 <div key={p} className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
-                  <p className="text-[15px] leading-[1.62] text-[#222222]">{p}</p>
+                  <p className="text-[16px] leading-[1.65] text-[#171717]">{p}</p>
                 </div>
               ))}
             </div>
@@ -1191,10 +1191,10 @@ export function SimpleContentPage({
             <div className="grid gap-6 md:grid-cols-2">
               {richSections.map((sec) => (
                 <article key={sec.heading} className="flex flex-col rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
-                  <h2 className="pub-h3 text-[#222222]">{sec.heading}</h2>
-                  <p className="mt-3 text-[15px] leading-[1.65] text-[#555555]">{sec.body}</p>
+                  <h2 className="pub-h3 text-[#171717]">{sec.heading}</h2>
+                  <p className="mt-3 text-[16px] leading-[1.65] text-[#404040]">{sec.body}</p>
                   {sec.bullets && sec.bullets.length > 0 && (
-                    <ul className="mt-4 space-y-2 text-[14px] leading-[1.55] text-[#444444]">
+                    <ul className="mt-4 space-y-2 text-[15px] leading-[1.6] text-[#404040]">
                       {sec.bullets.map((b) => (
                         <li key={b} className="flex items-start gap-2">
                           <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -1218,8 +1218,8 @@ export function SimpleContentPage({
 
           <div className="flex flex-col items-start justify-between gap-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 sm:flex-row sm:items-center">
             <div>
-              <h2 className="pub-h3 text-[#222222]">Discuss your security requirements</h2>
-              <p className="mt-1 text-[14px] text-[#555555]">
+              <h2 className="pub-h3 text-[#171717]">Discuss your security requirements</h2>
+              <p className="mt-1 text-[14px] text-[#404040]">
                 Speak with our operations team regarding guard deployment, supervision, documentation, or service areas.
               </p>
             </div>
@@ -1271,13 +1271,13 @@ export function CareersPage() {
       <section className="pub-section border-b border-[#DEDEDA] bg-[#F5F4F0]">
         <div className="pub-container grid items-center gap-10 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-6">
-            <h2 className="pub-h2 text-[#222222]">Build a disciplined career in security operations</h2>
-            <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
+            <h2 className="pub-h2 text-[#171717]">Build a disciplined career in security operations</h2>
+            <p className="mt-4 text-[16px] leading-[1.65] text-[#404040]">
               RajCommando recruits security guards, female security personnel, field supervisors and operations
               coordinators. Every selected candidate completes document verification, site orientation and shift
               safety induction before assignment.
             </p>
-            <ul className="mt-4 space-y-2 text-[14px] text-[#555555]">
+            <ul className="mt-4 space-y-2 text-[14px] text-[#404040]">
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
                 <span>Clear shift rosters, verified attendance tracking and digital payslip access</span>
@@ -1325,16 +1325,16 @@ export function CareersPage() {
             ].map((item) => (
               <div key={item.step} className="rounded-[4px] border border-[#DEDEDA] bg-white p-4">
                 <p className="text-[12px] font-semibold text-[#86242A]">STEP {item.step}</p>
-                <h3 className="mt-1 text-[15px] font-semibold text-[#222222]">{item.title}</h3>
-                <p className="mt-1 text-[13px] leading-[1.5] text-[#555555]">{item.body}</p>
+                <h3 className="mt-1 text-[15px] font-semibold text-[#171717]">{item.title}</h3>
+                <p className="mt-1 text-[13px] leading-[1.5] text-[#404040]">{item.body}</p>
               </div>
             ))}
           </div>
           {loading && <ListSkeleton rows={3} withAction />}
           {!loading && jobsQuery.isError && jobs.length === 0 && (
             <div role="alert" className="rounded-[6px] border border-[#B42318]/25 bg-[#B42318]/5 p-6">
-              <p className="text-[15px] font-semibold text-[#222222]">Unable to load open positions</p>
-              <p className="mt-1 text-[14px] text-[#555555]">{getFriendlyErrorMessage(jobsQuery.error)}</p>
+              <p className="text-[15px] font-semibold text-[#171717]">Unable to load open positions</p>
+              <p className="mt-1 text-[14px] text-[#404040]">{getFriendlyErrorMessage(jobsQuery.error)}</p>
               <PublicButton variant="secondary" className="mt-4" onClick={() => void jobsQuery.refetch()}>
                 Try again
               </PublicButton>
@@ -1342,8 +1342,8 @@ export function CareersPage() {
           )}
           {!loading && !jobsQuery.isError && jobs.length === 0 && (
             <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-8">
-              <h2 className="pub-h3 text-[#222222]">No published openings at this moment</h2>
-              <p className="mt-2 text-[15px] text-[#555555]">
+              <h2 className="pub-h3 text-[#171717]">No published openings at this moment</h2>
+              <p className="mt-2 text-[15px] text-[#404040]">
                 Please check back soon or reach out via our Contact page for upcoming recruitment drives.
               </p>
               <PublicButton to="/contact" variant="secondary" className="mt-5">
@@ -1355,12 +1355,12 @@ export function CareersPage() {
           {jobs.map((job) => (
             <article key={job.id} className="rounded-[6px] border border-[#DEDEDA] bg-white p-6 md:p-8">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="pub-h3 text-[#222222]">{job.title}</h2>
-                <span className="text-[14px] font-medium text-[#666666]">
+                <h2 className="pub-h3 text-[#171717]">{job.title}</h2>
+                <span className="text-[14px] font-medium text-[#595959]">
                   {[job.location, job.employment_type, job.vacancies ? `${job.vacancies} vacancies` : null].filter(Boolean).join(" · ")}
                 </span>
               </div>
-              {job.description && <p className="mt-3 text-[15px] leading-[1.6] text-[#555555]">{job.description}</p>}
+              {job.description && <p className="mt-3 text-[15px] leading-[1.6] text-[#404040]">{job.description}</p>}
 
               <form
                 className="mt-6 grid gap-3 border-t border-[#DEDEDA] pt-5 md:grid-cols-4"
@@ -1403,7 +1403,7 @@ export function CareersPage() {
                   Apply now
                 </PublicButton>
               </form>
-              <p className="mt-3 text-[12px] text-[#666666]">
+              <p className="mt-3 text-[12px] text-[#595959]">
                 By applying, you allow RajCommando to review your submitted contact details for recruitment screening as
                 outlined in our{" "}
                 <Link to="/privacy" className="font-medium text-[#86242A] hover:underline">
@@ -1416,13 +1416,13 @@ export function CareersPage() {
 
           <div className="grid gap-6 border-t border-[#DEDEDA] pt-8 md:grid-cols-2">
             <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
-              <h2 className="pub-h3 text-[#222222]">Professional expectations &amp; roles</h2>
-              <ul className="mt-3 space-y-2.5 text-[14px] leading-[1.6] text-[#555555]">
+              <h2 className="pub-h3 text-[#171717]">Professional expectations &amp; roles</h2>
+              <ul className="mt-3 space-y-2.5 text-[14px] leading-[1.6] text-[#404040]">
                 {CAREERS_EXPECTATIONS.map((exp) => (
                   <li key={exp.title} className="flex items-start gap-2">
                     <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
                     <span>
-                      <strong className="text-[#222222]">{exp.title}:</strong> {exp.body}
+                      <strong className="text-[#171717]">{exp.title}:</strong> {exp.body}
                     </span>
                   </li>
                 ))}
@@ -1437,16 +1437,16 @@ export function CareersPage() {
             </div>
 
             <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
-              <h2 className="pub-h3 text-[#222222]">Candidate privacy &amp; recruitment FAQs</h2>
+              <h2 className="pub-h3 text-[#171717]">Candidate privacy &amp; recruitment FAQs</h2>
               <div className="mt-3 space-y-2.5">
                 {CAREERS_FAQS.map((item) => (
                   <details key={item.q} className="rounded-[4px] border border-[#DEDEDA] bg-white p-3.5">
-                    <summary className="cursor-pointer text-[14px] font-semibold text-[#222222]">{item.q}</summary>
-                    <p className="mt-2 text-[13px] leading-[1.6] text-[#555555]">{item.a}</p>
+                    <summary className="cursor-pointer text-[14px] font-semibold text-[#171717]">{item.q}</summary>
+                    <p className="mt-2 text-[13px] leading-[1.6] text-[#404040]">{item.a}</p>
                   </details>
                 ))}
               </div>
-              <p className="mt-4 text-[12px] text-[#555555]">
+              <p className="mt-4 text-[12px] text-[#404040]">
                 Questions about applicant data handling are covered in our{" "}
                 <Link to="/privacy" className="font-medium text-[#86242A] hover:underline">
                   Privacy Policy
@@ -1500,13 +1500,13 @@ export function ContactPage() {
       <section className="pub-section bg-white">
         <div className="pub-container grid gap-10 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-5">
-            <h2 className="pub-h2 text-[#222222]">How can we help?</h2>
-            <p className="mt-2 text-[15px] leading-[1.6] text-[#555555]">
+            <h2 className="pub-h2 text-[#171717]">How can we help?</h2>
+            <p className="mt-2 text-[15px] leading-[1.6] text-[#404040]">
               Submit your inquiry for security deployment proposals, site assessments, existing client support or
               recruitment coordination. Share your site city, preferred shift coverage and contact number.
             </p>
             {hasNapDetails && (
-              <address className="mt-4 not-italic rounded-[6px] border border-[#DEDEDA] bg-white p-4 space-y-1.5 text-[14px] text-[#555555]">
+              <address className="mt-4 not-italic rounded-[6px] border border-[#DEDEDA] bg-white p-4 space-y-1.5 text-[14px] text-[#404040]">
                 <p className="text-[13px] font-semibold uppercase tracking-wide text-[#86242A]">
                   {branding?.legalName || branding?.name || "RajCommando Security Services"}
                 </p>
@@ -1514,7 +1514,7 @@ export function ContactPage() {
                 {branding?.phone && (
                   <p>
                     Phone:{" "}
-                    <a href={`tel:${branding.phone}`} className="font-medium text-[#222222] hover:text-[#86242A]">
+                    <a href={`tel:${branding.phone}`} className="font-medium text-[#171717] hover:text-[#86242A]">
                       {branding.phone}
                     </a>
                   </p>
@@ -1522,7 +1522,7 @@ export function ContactPage() {
                 {branding?.email && (
                   <p>
                     Email:{" "}
-                    <a href={`mailto:${branding.email}`} className="font-medium text-[#222222] hover:text-[#86242A]">
+                    <a href={`mailto:${branding.email}`} className="font-medium text-[#171717] hover:text-[#86242A]">
                       {branding.email}
                     </a>
                   </p>
@@ -1549,7 +1549,7 @@ export function ContactPage() {
               <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                 Before You Contact Us
               </p>
-              <ul className="mt-2 space-y-1 text-[14px] text-[#555555]">
+              <ul className="mt-2 space-y-1 text-[14px] text-[#404040]">
                 <li>• Property type (office, society, warehouse, factory, hospital or campus)</li>
                 <li>• Site city, locality and number of entry gates or posts</li>
                 <li>• Preferred shift timings (daytime, night or 24x7 rotational coverage)</li>
@@ -1683,7 +1683,7 @@ export function ContactPage() {
               >
                 Send message
               </PublicButton>
-              <p className="text-[12px] leading-[1.55] text-[#666666]">
+              <p className="text-[12px] leading-[1.55] text-[#595959]">
                 Information submitted here is used only to respond to your enquiry or recruitment request in line with
                 our{" "}
                 <Link to="/privacy" className="font-medium text-[#86242A] hover:underline">
@@ -1743,7 +1743,7 @@ function BlogCardImage({ src, alt }: { src: string | null; alt: string }) {
   const [failed, setFailed] = useState(false);
   if (!src || failed) {
     return (
-      <div className="flex aspect-[16/10] w-full items-center justify-center border-b border-[#DEDEDA] bg-[#F5F4F0] text-[13px] font-medium text-[#666666]">
+      <div className="flex aspect-[16/10] w-full items-center justify-center border-b border-[#DEDEDA] bg-[#F5F4F0] text-[13px] font-medium text-[#595959]">
         RajCommando Security Insights
       </div>
     );
@@ -1844,14 +1844,14 @@ export function BlogPage() {
                 <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                   <span>Featured · {featuredArticle.category}</span>
                   {featuredArticle.publishedAt && (
-                    <span className="font-medium normal-case text-[#666666]">
+                    <span className="font-medium normal-case text-[#595959]">
                       · {featuredArticle.publishedAt}
                     </span>
                   )}
-                  <span className="font-medium normal-case text-[#666666]">· {featuredArticle.readTime}</span>
+                  <span className="font-medium normal-case text-[#595959]">· {featuredArticle.readTime}</span>
                 </div>
-                <h2 className="pub-h2 mt-2 text-[#222222] wrap-anywhere">{featuredArticle.title}</h2>
-                <p className="mt-3 text-[15px] leading-[1.65] text-[#555555]">{featuredArticle.excerpt}</p>
+                <h2 className="pub-h2 mt-2 text-[#171717] wrap-anywhere">{featuredArticle.title}</h2>
+                <p className="mt-3 text-[15px] leading-[1.65] text-[#404040]">{featuredArticle.excerpt}</p>
                 <div className="mt-5">
                   <PublicButton to={`/blog/${featuredArticle.slug}`} variant="primary">
                     <span className="min-w-0 wrap-anywhere">Read {featuredArticle.title}</span>
@@ -1872,7 +1872,7 @@ export function BlogPage() {
                   className={`min-h-[40px] rounded-[4px] border px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
                     selectedCategory === cat
                       ? "border-[#86242A] bg-[#86242A] text-white"
-                      : "border-[#DEDEDA] bg-[#F5F4F0] text-[#222222] hover:border-[#86242A]"
+                      : "border-[#DEDEDA] bg-[#F5F4F0] text-[#171717] hover:border-[#86242A]"
                   }`}
                 >
                   {cat}
@@ -1880,7 +1880,7 @@ export function BlogPage() {
               ))}
             </div>
             <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#666666]" aria-hidden="true" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#595959]" aria-hidden="true" />
               <Input
                 type="search"
                 value={searchQuery}
@@ -1893,7 +1893,7 @@ export function BlogPage() {
           </div>
 
           {loadError && posts.length === 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-4 py-3 text-[14px] text-[#555555]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-4 py-3 text-[14px] text-[#404040]">
               <span>Showing curated security guides. Live CMS updates are temporarily unavailable.</span>
               <UpdatingIndicator active={postsQuery.isFetching} label="Refreshing guides..." />
             </div>
@@ -1907,8 +1907,8 @@ export function BlogPage() {
             </div>
           ) : visibleArticles.length === 0 ? (
             <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-8 text-center">
-              <p className="text-[16px] font-semibold text-[#222222]">No matching articles found</p>
-              <p className="mt-1 text-[14px] text-[#555555]">Try clearing your search or selecting another category.</p>
+              <p className="text-[16px] font-semibold text-[#171717]">No matching articles found</p>
+              <p className="mt-1 text-[14px] text-[#404040]">Try clearing your search or selecting another category.</p>
             </div>
           ) : (
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8">
@@ -1921,17 +1921,17 @@ export function BlogPage() {
                   <div className="flex flex-1 flex-col p-6">
                     <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                       <span>{p.category}</span>
-                      <span className="text-[#888888]">·</span>
-                      <span className="font-medium normal-case text-[#666666]">{p.readTime}</span>
+                      <span className="text-[#595959]">·</span>
+                      <span className="font-medium normal-case text-[#595959]">{p.readTime}</span>
                       {p.publishedAt && (
                         <>
-                          <span className="text-[#888888]">·</span>
-                          <span className="font-medium normal-case text-[#666666]">{p.publishedAt}</span>
+                          <span className="text-[#595959]">·</span>
+                          <span className="font-medium normal-case text-[#595959]">{p.publishedAt}</span>
                         </>
                       )}
                     </div>
-                    <h2 className="pub-card-title mt-2 text-[#222222] wrap-anywhere">{p.title}</h2>
-                    {p.excerpt && <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#555555]">{p.excerpt}</p>}
+                    <h2 className="pub-card-title mt-2 text-[#171717] wrap-anywhere">{p.title}</h2>
+                    {p.excerpt && <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#404040]">{p.excerpt}</p>}
                     <Link
                       className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#86242A] hover:underline"
                       to={`/blog/${p.slug}`}
@@ -2044,7 +2044,7 @@ export function BlogPostPage() {
     <>
       <section className="border-b border-[#DEDEDA] bg-[#F5F4F0] py-5 md:py-7">
         <div className="pub-container max-w-5xl">
-          <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-[#666666]">
+          <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-[#595959]">
             <ol className="flex flex-wrap items-center gap-2">
               <li>
                 <Link to="/" className="hover:text-[#86242A] hover:underline">
@@ -2058,25 +2058,25 @@ export function BlogPostPage() {
                 </Link>
               </li>
               <li aria-hidden="true">/</li>
-              <li className="truncate font-medium text-[#222222]" aria-current="page">
+              <li className="truncate font-medium text-[#171717]" aria-current="page">
                 {title}
               </li>
             </ol>
           </nav>
 
           <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">{category}</p>
-          <h1 className="mt-2 max-w-4xl text-[28px] font-semibold leading-[1.18] text-[#222222] sm:text-[34px] md:text-[42px]">
+          <h1 className="mt-2 max-w-4xl text-[28px] font-semibold leading-[1.18] text-[#171717] sm:text-[34px] md:text-[42px]">
             {title}
           </h1>
           {excerpt && (
-            <p className="mt-4 max-w-3xl text-[16px] leading-[1.65] text-[#555555] sm:text-[18px]">
+            <p className="mt-4 max-w-3xl text-[16px] leading-[1.65] text-[#404040] sm:text-[18px]">
               {excerpt}
             </p>
           )}
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#DEDEDA] pt-4 text-[13px] text-[#555555]">
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#DEDEDA] pt-4 text-[13px] text-[#404040]">
             <div className="flex flex-wrap items-center gap-4">
-              {author && <span className="font-semibold text-[#222222]">{author}</span>}
+              {author && <span className="font-semibold text-[#171717]">{author}</span>}
               {publishedDate && (
                 <span className="inline-flex items-center gap-1.5">
                   <Calendar className="h-4 w-4 text-[#86242A]" aria-hidden="true" />
@@ -2091,7 +2091,7 @@ export function BlogPostPage() {
             <button
               type="button"
               onClick={handleShare}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[13px] font-medium text-[#222222] transition-colors hover:border-[#86242A] hover:text-[#86242A]"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[13px] font-medium text-[#171717] transition-colors hover:border-[#86242A] hover:text-[#86242A]"
             >
               <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{copied ? "Link copied" : "Share"}</span>
@@ -2120,7 +2120,7 @@ export function BlogPostPage() {
                       className="h-auto max-h-[620px] w-full object-contain object-center bg-[#F5F4F0]"
                     />
                     {post?.imageDisclosure && (
-                      <figcaption className="border-t border-[#DEDEDA] bg-[#F5F4F0] px-4 py-2 text-[12px] text-[#666666]">
+                      <figcaption className="border-t border-[#DEDEDA] bg-[#F5F4F0] px-4 py-2 text-[12px] text-[#595959]">
                         {post.imageDisclosure}
                       </figcaption>
                     )}
@@ -2133,7 +2133,7 @@ export function BlogPostPage() {
                       type="button"
                       aria-expanded={tocOpenMobile}
                       onClick={() => setTocOpenMobile((v) => !v)}
-                      className="flex min-h-[44px] w-full items-center justify-between px-4 py-3 text-left text-[14px] font-semibold text-[#222222]"
+                      className="flex min-h-[44px] w-full items-center justify-between px-4 py-3 text-left text-[14px] font-semibold text-[#171717]"
                     >
                       <span>In this article</span>
                       <ChevronDown
@@ -2149,7 +2149,7 @@ export function BlogPostPage() {
                               <a
                                 href={`#${h.id}`}
                                 onClick={() => setTocOpenMobile(false)}
-                                className="block py-0.5 text-[#555555] hover:text-[#86242A] hover:underline"
+                                className="block py-0.5 text-[#404040] hover:text-[#86242A] hover:underline"
                               >
                                 {h.text}
                               </a>
@@ -2166,15 +2166,15 @@ export function BlogPostPage() {
                     <ArticleMarkdown content={markdownBody} />
                   </Suspense>
                 ) : (
-                  <p className="text-[15px] text-[#555555]">Article not found.</p>
+                  <p className="text-[15px] text-[#404040]">Article not found.</p>
                 )}
 
                 <div className="mt-10 flex flex-wrap items-center justify-between gap-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
                   <div>
-                    <p className="text-[16px] font-semibold text-[#222222]">
+                    <p className="text-[16px] font-semibold text-[#171717]">
                       Need assistance planning site security?
                     </p>
-                    <p className="mt-1 text-[14px] text-[#555555]">
+                    <p className="mt-1 text-[14px] text-[#404040]">
                       Share your location and shift schedule for a structured assessment.
                     </p>
                   </div>
@@ -2213,7 +2213,7 @@ export function BlogPostPage() {
                           <li key={h.id} className={h.level === 3 ? "pl-3.5" : ""}>
                             <a
                               href={`#${h.id}`}
-                              className="block leading-[1.45] text-[#555555] transition-colors hover:text-[#86242A]"
+                              className="block leading-[1.45] text-[#404040] transition-colors hover:text-[#86242A]"
                             >
                               {h.text}
                             </a>
@@ -2228,10 +2228,10 @@ export function BlogPostPage() {
                   <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                     Security Consultation
                   </p>
-                  <h2 className="mt-1.5 text-[17px] font-semibold text-[#222222]">
+                  <h2 className="mt-1.5 text-[17px] font-semibold text-[#171717]">
                     Request a tailored site proposal
                   </h2>
-                  <p className="mt-2 text-[14px] leading-[1.58] text-[#555555]">
+                  <p className="mt-2 text-[14px] leading-[1.58] text-[#404040]">
                     Tell us about your facility gates, shift hours and supervision needs.
                   </p>
                   <PublicButton to="/request-deployment" variant="primary" className="mt-4 w-full">
@@ -2244,7 +2244,7 @@ export function BlogPostPage() {
 
           {relatedArticles.length > 0 && (
             <div className="mt-10 border-t border-[#DEDEDA] pt-8">
-              <h2 className="pub-h3 text-[#222222]">Related Security Insights</h2>
+              <h2 className="pub-h3 text-[#171717]">Related Security Insights</h2>
               <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 {relatedArticles.map((rel) => (
                   <Link
@@ -2257,7 +2257,7 @@ export function BlogPostPage() {
                       <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                         {rel.category} · {rel.readTime}
                       </p>
-                      <h3 className="mt-1.5 text-[16px] font-semibold leading-[1.35] text-[#222222]">
+                      <h3 className="mt-1.5 text-[16px] font-semibold leading-[1.35] text-[#171717]">
                         {rel.title}
                       </h3>
                     </div>
@@ -2304,32 +2304,32 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
         breadcrumbs={[{ label: "Home", to: "/" }, { label: title }]}
       />
       <section className="pub-section bg-white">
-        <div className="pub-container max-w-4xl space-y-6 text-[15px] leading-[1.68] text-[#555555]">
+        <div className="pub-container pub-prose space-y-6 text-[16px] leading-[1.68] text-[#404040]">
           {pageData?.body ? (
             <div className="space-y-4">
               <p className="whitespace-pre-wrap">{pageData.body}</p>
             </div>
           ) : (
             <>
-              <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 text-[14px]">
-                <p className="font-semibold text-[#222222]">
+              <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 text-[14px] leading-[1.6]">
+                <p className="font-semibold text-[#171717]">
                   Effective Date: {meta.effectiveDate} · Last Updated: {meta.lastUpdated}
                 </p>
-                <p className="mt-1.5 text-[#555555]">{meta.reviewNotice}</p>
+                <p className="mt-1.5 text-[#404040]">{meta.reviewNotice}</p>
               </div>
               <div className="space-y-8">
                 {defaultSections.map((section) => (
                   <section key={`${section.number}-${section.title}`} className="border-b border-[#DEDEDA] pb-6 last:border-b-0">
-                    <h2 className="pub-h3 text-[#222222]">
+                    <h2 className="pub-h3 text-[#171717]">
                       {section.number}. {section.title}
                     </h2>
                     {section.paragraphs.map((p) => (
-                      <p key={p} className="mt-3 text-[15px] leading-[1.68] text-[#555555]">
+                      <p key={p} className="mt-3 text-[16px] leading-[1.68] text-[#404040]">
                         {p}
                       </p>
                     ))}
                     {section.bullets && section.bullets.length > 0 && (
-                      <ul className="mt-3 space-y-2 text-[14px] leading-[1.6] text-[#444444]">
+                      <ul className="mt-3 space-y-2 text-[15px] leading-[1.65] text-[#404040]">
                         {section.bullets.map((b) => (
                           <li key={b} className="flex items-start gap-2">
                             <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
@@ -2342,7 +2342,7 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
                 ))}
               </div>
               <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 text-[14px]">
-                <p className="text-[#222222]">
+                <p className="text-[#171717]">
                   Have privacy questions, data correction requests, or terms enquiries?{" "}
                   <Link to="/contact" className="font-semibold text-[#86242A] hover:underline">
                     Contact RajCommando Security Services
@@ -2407,7 +2407,7 @@ export function FaqPage() {
         <div className="pub-container max-w-4xl space-y-10">
           {categories.map((group, catIdx) => (
             <div key={group.category} className="space-y-3">
-              <h2 className="pub-h2 text-[#222222]">{group.category}</h2>
+              <h2 className="pub-h2 text-[#171717]">{group.category}</h2>
               <div className="divide-y divide-[#DEDEDA] border-y border-[#DEDEDA]">
                 {group.items.map((item, itemIdx) => {
                   const itemKey = `${catIdx}-${itemIdx}`;
@@ -2420,18 +2420,18 @@ export function FaqPage() {
                         aria-expanded={isOpen}
                         aria-controls={panelId}
                         onClick={() => setOpenKey(isOpen ? null : itemKey)}
-                        className="flex min-h-[56px] w-full items-center justify-between gap-4 py-4 text-left text-[16px] font-semibold text-[#222222] hover:text-[#86242A]"
+                        className="flex min-h-[56px] w-full items-center justify-between gap-4 py-4 text-left text-[16px] font-semibold text-[#171717] hover:text-[#86242A]"
                       >
                         <span>{item.q}</span>
                         <ChevronDown
-                          className={`h-5 w-5 shrink-0 text-[#666666] transition-transform ${
+                          className={`h-5 w-5 shrink-0 text-[#595959] transition-transform ${
                             isOpen ? "rotate-180 text-[#86242A]" : ""
                           }`}
                           aria-hidden="true"
                         />
                       </button>
                       <div id={panelId} className={isOpen ? "pb-5" : "hidden"}>
-                        <p className="text-[15px] leading-[1.65] text-[#555555]">{item.a}</p>
+                        <p className="pub-prose text-[16px] leading-[1.65] text-[#404040]">{item.a}</p>
                         {item.linkTo && item.linkLabel && (
                           <Link
                             to={item.linkTo}

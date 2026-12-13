@@ -50,7 +50,12 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       const user = await login(trimmedEmail, password);
-      toast({ title: "Signed in successfully", type: "success" });
+      toast({
+        title: "Welcome to Rajcommando Agency!",
+        description: `Signed in as ${user.full_name}`,
+        type: "success",
+        duration: 6000,
+      });
 
       // Public website login returns to the homepage and waits for the user
       // to choose Dashboard. A validated protected-route return URL is still

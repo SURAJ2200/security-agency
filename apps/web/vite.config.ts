@@ -119,6 +119,7 @@ export default defineConfig({
         "icon-maskable-512.png",
         "branding/rajcommando-symbol.svg",
         "branding/rajcommando-logo-horizontal.svg",
+        "fonts/Inter-OFL-LICENSE.txt",
       ],
       manifest: {
         id: "/",
@@ -178,7 +179,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}", "images/rajcommando/responsive/*-480.webp"],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2,webmanifest}", "images/rajcommando/responsive/*-480.webp"],
         globIgnores: [
           "index.html",
           "**/node_modules/**/*",

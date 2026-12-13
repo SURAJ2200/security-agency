@@ -38,10 +38,10 @@ const serviceLabels: Record<string, string> = {
 };
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-  `whitespace-nowrap px-1.5 py-2 text-[14px] font-medium transition-colors duration-150 xl:px-2 xl:text-[15px] ${
+  `whitespace-nowrap px-1.5 py-2 text-[14px] font-medium leading-[1.4] transition-colors duration-150 xl:px-2 xl:text-[15px] ${
     isActive
       ? "text-[#86242A] underline decoration-2 underline-offset-8"
-      : "text-[#222222] hover:text-[#86242A]"
+      : "text-[#171717] hover:text-[#86242A]"
   }`;
 
 export function PublicShell() {
@@ -166,7 +166,7 @@ export function PublicShell() {
   }
 
   return (
-    <div className="public-site flex min-h-screen flex-col bg-white text-[#555555]">
+    <div className="public-site flex min-h-screen flex-col bg-white text-[#404040]">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-[4px] focus:bg-[#86242A] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
@@ -181,7 +181,7 @@ export function PublicShell() {
         <div className="pub-container flex min-h-[64px] items-center justify-between gap-2 sm:min-h-[76px] sm:gap-3 lg:gap-4">
           <Link
             to="/"
-            className="flex shrink-0 items-center gap-2 text-[#222222] sm:gap-2.5"
+            className="flex shrink-0 items-center gap-2 text-[#171717] sm:gap-2.5"
             aria-label="RajCommando Home"
           >
             <img
@@ -191,7 +191,7 @@ export function PublicShell() {
               height={40}
               className="aspect-[120/132] h-[30px] w-auto shrink-0 sm:h-9 lg:h-10"
             />
-            <span className="whitespace-nowrap font-bold tracking-tight text-[16px] leading-none text-[#222222] sm:text-[18px] lg:text-[20px] xl:text-[21px]">
+            <span className="whitespace-nowrap font-bold tracking-tight text-[16px] leading-none text-[#171717] sm:text-[18px] lg:text-[20px] xl:text-[22px]">
               Raj<span className="text-[#86242A]">Commando</span>
             </span>
           </Link>
@@ -210,10 +210,10 @@ export function PublicShell() {
                 aria-expanded={servicesOpen}
                 aria-controls="services-menu-dropdown"
                 onClick={() => setServicesOpen((v) => !v)}
-                className={`inline-flex items-center gap-1 whitespace-nowrap px-1.5 py-2 text-[14px] font-medium transition-colors duration-150 xl:px-2 xl:text-[15px] ${
+                className={`inline-flex items-center gap-1 whitespace-nowrap px-1.5 py-2 text-[14px] font-medium leading-[1.4] transition-colors duration-150 xl:px-2 xl:text-[15px] ${
                   location.pathname.startsWith("/services")
                     ? "text-[#86242A] underline decoration-2 underline-offset-8"
-                    : "text-[#222222] hover:text-[#86242A]"
+                    : "text-[#171717] hover:text-[#86242A]"
                 }`}
               >
                 <span>Services</span>
@@ -229,7 +229,7 @@ export function PublicShell() {
                   className="absolute left-0 top-full z-50 mt-2 w-[540px] max-w-[calc(100vw-2rem)] rounded-[6px] border border-[#DEDEDA] bg-white p-4 shadow-md"
                 >
                   <div className="mb-3 flex items-center justify-between border-b border-[#DEDEDA] pb-2">
-                    <span className="text-[13px] font-semibold text-[#222222]">Security &amp; Facility Services</span>
+                    <span className="text-[13px] font-semibold text-[#171717]">Security &amp; Facility Services</span>
                     <Link
                       to="/services"
                       onClick={() => setServicesOpen(false)}
@@ -244,7 +244,7 @@ export function PublicShell() {
                         key={svc.slug}
                         to={`/services/${svc.slug}`}
                         onClick={() => setServicesOpen(false)}
-                        className="rounded-[4px] px-2.5 py-2 text-[14px] text-[#222222] transition-colors hover:bg-[#F5F4F0] hover:text-[#86242A]"
+                        className="rounded-[4px] px-2.5 py-2 text-[14px] text-[#171717] transition-colors hover:bg-[#F5F4F0] hover:text-[#86242A]"
                       >
                         {svc.label}
                       </Link>
@@ -275,7 +275,7 @@ export function PublicShell() {
                 <Link
                   to={portalTarget}
                   title="My Dashboard"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[14px] font-semibold text-[#222222] transition-colors hover:border-[#86242A] hover:text-[#86242A]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[14px] font-semibold text-[#171717] transition-colors hover:border-[#86242A] hover:text-[#86242A]"
                 >
                   <LayoutDashboard className="h-4 w-4 text-[#86242A]" aria-hidden="true" />
                   <span>Dashboard</span>
@@ -286,7 +286,7 @@ export function PublicShell() {
                   aria-expanded={accountMenuOpen}
                   aria-haspopup="menu"
                   aria-label="Account menu"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] px-2.5 text-[13px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] px-2.5 text-[13px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
                 >
                   <User className="h-4 w-4" aria-hidden="true" />
                   <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -297,13 +297,13 @@ export function PublicShell() {
                     className="absolute right-0 top-full z-50 mt-2 w-56 rounded-[6px] border border-[#DEDEDA] bg-white p-1.5 shadow-lg"
                   >
                     <div className="border-b border-[#DEDEDA] px-3 py-2">
-                      <p className="truncate text-[13px] font-semibold text-[#222222]">{user.full_name}</p>
+                      <p className="truncate text-[13px] font-semibold text-[#171717]">{user.full_name}</p>
                       <p className="truncate text-[11px] text-[#6B7280]">{user.email}</p>
                     </div>
                     <Link
                       role="menuitem"
                       to={portalTarget}
-                      className="mt-1 flex items-center gap-2 rounded-[4px] px-3 py-2 text-[13px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                      className="mt-1 flex items-center gap-2 rounded-[4px] px-3 py-2 text-[13px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
                     >
                       <LayoutDashboard className="h-4 w-4 text-[#86242A]" aria-hidden="true" />
                       My Dashboard
@@ -311,7 +311,7 @@ export function PublicShell() {
                     <Link
                       role="menuitem"
                       to={profileTarget}
-                      className="flex items-center gap-2 rounded-[4px] px-3 py-2 text-[13px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                      className="flex items-center gap-2 rounded-[4px] px-3 py-2 text-[13px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
                     >
                       <User className="h-4 w-4" aria-hidden="true" />
                       My Profile
@@ -334,7 +334,7 @@ export function PublicShell() {
             ) : (
               <Link
                 to={portalTarget}
-                className="inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap px-2 text-[14px] font-medium text-[#222222] transition-colors hover:text-[#86242A] xl:min-h-[48px] xl:px-3 xl:text-[15px]"
+                className="inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap px-2 text-[14px] font-medium text-[#171717] transition-colors hover:text-[#86242A] xl:min-h-[48px] xl:px-3 xl:text-[15px]"
               >
                 <span>{portalLabel}</span>
               </Link>
@@ -371,7 +371,7 @@ export function PublicShell() {
             )}
             <button
               type="button"
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[4px] border border-[#DEDEDA] text-[#222222]"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[4px] border border-[#DEDEDA] text-[#171717]"
               onClick={() => setMobileOpen((v) => !v)}
               aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
               aria-expanded={mobileOpen}
@@ -392,14 +392,14 @@ export function PublicShell() {
               <Link
                 to="/"
                 onClick={() => setMobileOpen(false)}
-                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
               >
                 Home
               </Link>
               <Link
                 to="/about"
                 onClick={() => setMobileOpen(false)}
-                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
               >
                 About Us
               </Link>
@@ -408,7 +408,7 @@ export function PublicShell() {
                   type="button"
                   aria-expanded={mobileServicesOpen}
                   onClick={() => setMobileServicesOpen((v) => !v)}
-                  className="flex min-h-[44px] w-full items-center justify-between rounded-[4px] px-3 py-2.5 text-left text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                  className="flex min-h-[44px] w-full items-center justify-between rounded-[4px] px-3 py-2.5 text-left text-[16px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
                 >
                   <span>Services</span>
                   <ChevronDown
@@ -430,7 +430,7 @@ export function PublicShell() {
                         key={svc.slug}
                         to={`/services/${svc.slug}`}
                         onClick={() => setMobileOpen(false)}
-                        className="block py-1.5 text-[14px] text-[#555555] hover:text-[#222222]"
+                        className="block py-1.5 text-[14px] text-[#404040] hover:text-[#171717]"
                       >
                         {svc.label}
                       </Link>
@@ -441,28 +441,28 @@ export function PublicShell() {
               <Link
                 to="/industries"
                 onClick={() => setMobileOpen(false)}
-                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
               >
                 Industries
               </Link>
               <Link
                 to="/blog"
                 onClick={() => setMobileOpen(false)}
-                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
               >
                 Insights
               </Link>
               <Link
                 to="/careers"
                 onClick={() => setMobileOpen(false)}
-                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
               >
                 Careers
               </Link>
               <Link
                 to="/contact"
                 onClick={() => setMobileOpen(false)}
-                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
+                className="min-h-[44px] rounded-[4px] px-3 py-2.5 text-[16px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
               >
                 Contact
               </Link>
@@ -517,7 +517,7 @@ export function PublicShell() {
         </PageLoadingBoundary>
       </main>
 
-      <footer className="border-t border-[#DEDEDA] bg-[#F5F4F0] text-[#555555]">
+      <footer className="border-t border-[#DEDEDA] bg-[#F5F4F0] text-[#404040]">
         <div className="pub-container grid grid-cols-2 gap-x-4 gap-y-6 py-8 sm:gap-6 lg:grid-cols-4 lg:py-10">
           <div className="col-span-2 lg:col-span-1">
             <div className="mb-3">
@@ -529,9 +529,9 @@ export function PublicShell() {
                 className="aspect-[220/44] h-10 w-[calc(2.5rem*220/44)]"
               />
             </div>
-            <p className="text-[14px] leading-[1.6] text-[#555555]">{footerDescription}</p>
+            <p className="text-[14px] leading-[1.6] text-[#404040]">{footerDescription}</p>
             {(supportPhone || supportEmail || officeAddress || workingHours || serviceAreas.length > 0) && (
-              <address className="mt-4 not-italic space-y-1 text-[14px] text-[#555555]">
+              <address className="mt-4 not-italic space-y-1 text-[14px] text-[#404040]">
                 {officeAddress && <p>{officeAddress}</p>}
                 {supportPhone && (
                   <p>
@@ -547,9 +547,9 @@ export function PublicShell() {
                     </a>
                   </p>
                 )}
-                {workingHours && <p className="text-[13px] text-[#666666]">{workingHours}</p>}
+                {workingHours && <p className="text-[13px] text-[#595959]">{workingHours}</p>}
                 {serviceAreas.length > 0 && (
-                  <p className="text-[13px] text-[#666666]">
+                  <p className="text-[13px] text-[#595959]">
                     Service Areas: {serviceAreas.join(", ")}
                   </p>
                 )}
@@ -558,7 +558,7 @@ export function PublicShell() {
           </div>
 
           <div className="order-2">
-            <h2 className="mb-3 text-[15px] font-semibold text-[#222222]">Services</h2>
+            <h2 className="mb-3 text-[15px] font-semibold text-[#171717]">Services</h2>
             <ul className="space-y-2 text-[14px]">
               <li><Link to="/services" className="hover:text-[#86242A]">All Security Services</Link></li>
               <li><Link to="/services/corporate-office-security" className="hover:text-[#86242A]">Corporate Security</Link></li>
@@ -571,7 +571,7 @@ export function PublicShell() {
           <div className="col-span-2 order-4 lg:col-span-1 lg:order-3">
             <div className="grid grid-cols-2 gap-x-4 sm:gap-x-6 lg:block">
               <div>
-                <h2 className="mb-3 text-[15px] font-semibold text-[#222222]">Company</h2>
+                <h2 className="mb-3 text-[15px] font-semibold text-[#171717]">Company</h2>
                 <ul className="space-y-2 text-[14px]">
                   <li><Link to="/about" className="hover:text-[#86242A]">About Us</Link></li>
                   <li><Link to="/why-choose-us" className="hover:text-[#86242A]">Why Choose RajCommando</Link></li>
@@ -579,7 +579,7 @@ export function PublicShell() {
                 </ul>
               </div>
               <div className="lg:mt-2">
-                <h2 className="mb-3 text-[15px] font-semibold text-[#222222] lg:hidden">Trust &amp; Careers</h2>
+                <h2 className="mb-3 text-[15px] font-semibold text-[#171717] lg:hidden">Trust &amp; Careers</h2>
                 <ul className="space-y-2 text-[14px]">
                   <li><Link to="/compliance" className="hover:text-[#86242A]">Compliance</Link></li>
                   <li><Link to="/careers" className="hover:text-[#86242A]">Careers</Link></li>
@@ -590,7 +590,7 @@ export function PublicShell() {
           </div>
 
           <div className="order-3 lg:order-4">
-            <h2 className="mb-3 text-[15px] font-semibold text-[#222222]">Portals &amp; Legal</h2>
+            <h2 className="mb-3 text-[15px] font-semibold text-[#171717]">Portals &amp; Legal</h2>
             <ul className="space-y-2 text-[14px]">
               <li><Link to="/request-deployment" className="hover:text-[#86242A]">Request a Quote</Link></li>
               <li><Link to="/login/client" className="hover:text-[#86242A]">Client Portal</Link></li>
@@ -601,7 +601,7 @@ export function PublicShell() {
             </ul>
           </div>
         </div>
-        <div className="border-t border-[#DEDEDA] py-4 text-center text-[13px] text-[#666666]">
+        <div className="border-t border-[#DEDEDA] py-4 text-center text-[13px] text-[#595959]">
           {copyrightText}
         </div>
       </footer>

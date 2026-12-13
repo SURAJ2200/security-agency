@@ -105,7 +105,7 @@ export function RequestDeploymentPage() {
                 className={`rounded-[4px] border px-3 py-1.5 text-[13px] font-semibold ${
                   step === s.n
                     ? "border-[#86242A] bg-[#86242A] text-white"
-                    : "border-[#DEDEDA] bg-[#F5F4F0] text-[#555555]"
+                    : "border-[#DEDEDA] bg-[#F5F4F0] text-[#404040]"
                 }`}
               >
                 {s.label}
@@ -116,7 +116,7 @@ export function RequestDeploymentPage() {
           <div className="space-y-6 rounded-[6px] border border-[#DEDEDA] bg-white p-6 md:p-8">
             {step === 1 && (
               <>
-                <h2 className="pub-h3 text-[#222222]">Select property or industry type</h2>
+                <h2 className="pub-h3 text-[#171717]">Select property or industry type</h2>
                 <div className="grid gap-3 sm:grid-cols-2">
                   {industries.map((ind) => (
                     <button
@@ -126,7 +126,7 @@ export function RequestDeploymentPage() {
                       className={`min-h-[48px] rounded-[4px] border px-4 py-3 text-left text-[15px] font-medium transition-colors ${
                         form.industryType === ind
                           ? "border-[#86242A] bg-[#F5F4F0] text-[#86242A]"
-                          : "border-[#DEDEDA] bg-white text-[#222222] hover:border-[#86242A]"
+                          : "border-[#DEDEDA] bg-white text-[#171717] hover:border-[#86242A]"
                       }`}
                     >
                       {ind}
@@ -141,38 +141,38 @@ export function RequestDeploymentPage() {
 
             {step === 2 && (
               <>
-                <h2 className="pub-h3 text-[#222222]">Organization &amp; location</h2>
+                <h2 className="pub-h3 text-[#171717]">Organization &amp; location</h2>
                 <div className="grid gap-4 md:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-[14px] font-medium text-[#222222]">Organization</label>
+                    <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">Organization</label>
                     <Input className="h-12 rounded-[4px] border-[#DEDEDA]" placeholder="Organization name" value={form.organizationName} onChange={(e) => set("organizationName", e.target.value)} />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-[14px] font-medium text-[#222222]">Contact name *</label>
+                    <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">Contact name *</label>
                     <Input className="h-12 rounded-[4px] border-[#DEDEDA]" placeholder="Full name" value={form.contactName} onChange={(e) => set("contactName", e.target.value)} />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-[14px] font-medium text-[#222222]">Email *</label>
+                    <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">Email *</label>
                     <Input className="h-12 rounded-[4px] border-[#DEDEDA]" placeholder="Email" type="email" value={form.contactEmail} onChange={(e) => set("contactEmail", e.target.value)} />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-[14px] font-medium text-[#222222]">Phone *</label>
+                    <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">Phone *</label>
                     <Input className="h-12 rounded-[4px] border-[#DEDEDA]" placeholder="Phone number" value={form.contactPhone} onChange={(e) => set("contactPhone", e.target.value)} />
                   </div>
                   <div className="md:col-span-2">
-                    <label className="mb-1.5 block text-[14px] font-medium text-[#222222]">Site address *</label>
+                    <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">Site address *</label>
                     <Input className="h-12 rounded-[4px] border-[#DEDEDA]" placeholder="Complete street address" value={form.locationAddress} onChange={(e) => set("locationAddress", e.target.value)} />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-[14px] font-medium text-[#222222]">City *</label>
+                    <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">City *</label>
                     <Input className="h-12 rounded-[4px] border-[#DEDEDA]" placeholder="City" value={form.city} onChange={(e) => set("city", e.target.value)} />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-[14px] font-medium text-[#222222]">State *</label>
+                    <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">State *</label>
                     <Input className="h-12 rounded-[4px] border-[#DEDEDA]" placeholder="State" value={form.state} onChange={(e) => set("state", e.target.value)} />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-[14px] font-medium text-[#222222]">PIN code *</label>
+                    <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">PIN code *</label>
                     <Input className="h-12 rounded-[4px] border-[#DEDEDA]" placeholder="PIN code" value={form.pincode} onChange={(e) => set("pincode", e.target.value)} />
                   </div>
                 </div>
@@ -185,17 +185,17 @@ export function RequestDeploymentPage() {
 
             {step === 3 && (
               <>
-                <h2 className="pub-h3 text-[#222222]">Workforce requirements</h2>
+                <h2 className="pub-h3 text-[#171717]">Workforce requirements</h2>
                 <div className="grid gap-4 md:grid-cols-2">
-                  <label className="text-[14px] font-medium text-[#222222]">
+                  <label className="text-[14px] font-medium text-[#171717]">
                     Security guards
                     <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="number" min={0} value={form.guardsRequired} onChange={(e) => set("guardsRequired", Number(e.target.value))} />
                   </label>
-                  <label className="text-[14px] font-medium text-[#222222]">
+                  <label className="text-[14px] font-medium text-[#171717]">
                     Supervisors
                     <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="number" min={0} value={form.supervisorsRequired} onChange={(e) => set("supervisorsRequired", Number(e.target.value))} />
                   </label>
-                  <label className="text-[14px] font-medium text-[#222222]">
+                  <label className="text-[14px] font-medium text-[#171717]">
                     Gender preference
                     <select className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[15px]" value={form.genderPreference} onChange={(e) => set("genderPreference", e.target.value)}>
                       <option value="any">Any</option>
@@ -204,11 +204,11 @@ export function RequestDeploymentPage() {
                       <option value="mixed">Mixed</option>
                     </select>
                   </label>
-                  <label className="text-[14px] font-medium text-[#222222]">
+                  <label className="text-[14px] font-medium text-[#171717]">
                     Shift duration (hours)
                     <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="number" min={4} max={24} value={form.shiftDurationHours} onChange={(e) => set("shiftDurationHours", Number(e.target.value))} />
                   </label>
-                  <label className="text-[14px] font-medium text-[#222222]">
+                  <label className="text-[14px] font-medium text-[#171717]">
                     Shift type
                     <select className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[15px]" value={form.shiftType} onChange={(e) => set("shiftType", e.target.value)}>
                       <option value="day">Day</option>
@@ -216,20 +216,20 @@ export function RequestDeploymentPage() {
                       <option value="rotational">Rotational</option>
                     </select>
                   </label>
-                  <label className="text-[14px] font-medium text-[#222222]">
+                  <label className="text-[14px] font-medium text-[#171717]">
                     Expected start date
                     <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="date" value={form.startDate} onChange={(e) => set("startDate", e.target.value)} />
                   </label>
-                  <label className="text-[14px] font-medium text-[#222222]">
+                  <label className="text-[14px] font-medium text-[#171717]">
                     Contract duration (months)
                     <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="number" min={1} value={form.contractMonths} onChange={(e) => set("contractMonths", Number(e.target.value))} />
                   </label>
                   <div className="md:col-span-2">
-                    <label className="mb-1.5 block text-[14px] font-medium text-[#222222]">Coverage notes</label>
+                    <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">Coverage notes</label>
                     <Textarea className="rounded-[4px] border-[#DEDEDA]" placeholder="Entry gates, patrol coverage or shift remarks" value={form.coverageNotes} onChange={(e) => set("coverageNotes", e.target.value)} />
                   </div>
                   <div className="md:col-span-2">
-                    <label className="mb-1.5 block text-[14px] font-medium text-[#222222]">Training / qualification requirements</label>
+                    <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">Training / qualification requirements</label>
                     <Textarea className="rounded-[4px] border-[#DEDEDA]" placeholder="Any specific site training or language preferences" value={form.trainingRequirements} onChange={(e) => set("trainingRequirements", e.target.value)} />
                   </div>
                 </div>
@@ -242,13 +242,13 @@ export function RequestDeploymentPage() {
 
             {step === 4 && (
               <>
-                <h2 className="pub-h3 text-[#222222]">Site-specific requirements</h2>
+                <h2 className="pub-h3 text-[#171717]">Site-specific requirements</h2>
                 <div>
-                  <label className="mb-1.5 block text-[14px] font-medium text-[#222222]">Site requirements</label>
+                  <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">Site requirements</label>
                   <Textarea className="rounded-[4px] border-[#DEDEDA]" placeholder="Describe property layout or perimeter points" value={form.siteRequirements} onChange={(e) => set("siteRequirements", e.target.value)} />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-[14px] font-medium text-[#222222]">Access instructions</label>
+                  <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">Access instructions</label>
                   <Textarea className="rounded-[4px] border-[#DEDEDA]" placeholder="Contact person or gate instructions for site survey" value={form.accessInstructions} onChange={(e) => set("accessInstructions", e.target.value)} />
                 </div>
                 <div className="flex flex-wrap gap-3">
@@ -260,27 +260,27 @@ export function RequestDeploymentPage() {
 
             {step === 5 && (
               <>
-                <h2 className="pub-h3 text-[#222222]">Review &amp; submit</h2>
+                <h2 className="pub-h3 text-[#171717]">Review &amp; submit</h2>
                 <dl className="grid gap-4 rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 text-[14px] sm:grid-cols-2">
                   <div>
-                    <dt className="font-semibold text-[#222222]">Industry</dt>
-                    <dd className="text-[#555555]">{form.industryType || "—"}</dd>
+                    <dt className="font-semibold text-[#171717]">Industry</dt>
+                    <dd className="text-[#404040]">{form.industryType || "—"}</dd>
                   </div>
                   <div>
-                    <dt className="font-semibold text-[#222222]">Organization &amp; Contact</dt>
-                    <dd className="text-[#555555]">{form.organizationName || "—"} ({form.contactName}, {form.contactPhone})</dd>
+                    <dt className="font-semibold text-[#171717]">Organization &amp; Contact</dt>
+                    <dd className="text-[#404040]">{form.organizationName || "—"} ({form.contactName}, {form.contactPhone})</dd>
                   </div>
                   <div>
-                    <dt className="font-semibold text-[#222222]">Site Location</dt>
-                    <dd className="text-[#555555]">{[form.locationAddress, form.city, form.state, form.pincode].filter(Boolean).join(", ") || "—"}</dd>
+                    <dt className="font-semibold text-[#171717]">Site Location</dt>
+                    <dd className="text-[#404040]">{[form.locationAddress, form.city, form.state, form.pincode].filter(Boolean).join(", ") || "—"}</dd>
                   </div>
                   <div>
-                    <dt className="font-semibold text-[#222222]">Staffing &amp; Schedule</dt>
-                    <dd className="text-[#555555]">{form.guardsRequired} Guards, {form.supervisorsRequired} Supervisors · {form.shiftType} ({form.shiftDurationHours}h)</dd>
+                    <dt className="font-semibold text-[#171717]">Staffing &amp; Schedule</dt>
+                    <dd className="text-[#404040]">{form.guardsRequired} Guards, {form.supervisorsRequired} Supervisors · {form.shiftType} ({form.shiftDurationHours}h)</dd>
                   </div>
                 </dl>
                 {error && <p role="alert" className="text-[14px] font-medium text-[#B42318]">{error}</p>}
-                <p className="text-[12px] leading-[1.55] text-[#666666]">
+                <p className="text-[12px] leading-[1.55] text-[#595959]">
                   Submitted site and contact details are used solely to review your security deployment request and
                   prepare a proposal in accordance with our{" "}
                   <a href="/privacy" className="font-medium text-[#86242A] hover:underline">
@@ -309,10 +309,10 @@ export function RequestDeploymentPage() {
             {step === 6 && result && (
               <div className="rounded-[4px] border border-[#287A45]/30 bg-[#F5F4F0] p-6">
                 <h2 className="pub-h3 text-[#287A45]">Request submitted</h2>
-                <p className="mt-2 text-[15px] text-[#222222]">
+                <p className="mt-2 text-[15px] text-[#171717]">
                   Your request reference ID is <strong>{result.requestCode}</strong>.
                 </p>
-                <p className="mt-2 text-[14px] text-[#555555]">
+                <p className="mt-2 text-[14px] text-[#404040]">
                   Workflow stages: Submitted → Under Review → Site Survey → Quotation → Contract Approval → Deployment.
                 </p>
               </div>

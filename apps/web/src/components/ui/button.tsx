@@ -6,14 +6,14 @@ import { ButtonLoader } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-md text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-royal/60 disabled:cursor-not-allowed disabled:opacity-50",
+  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-md text-[15px] font-semibold leading-[1.4] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-royal/60 disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
         default: "bg-royal text-white hover:bg-[#6D1D22]",
         gold: "bg-gold text-white hover:brightness-95",
-        outline: "border border-[#E2E5E9] bg-white hover:bg-[#F5F4F0] text-[#222222]",
-        ghost: "hover:bg-[#F5F4F0] text-[#222222]",
+        outline: "border border-[#E2E5E9] bg-white hover:bg-[#F5F4F0] text-[#171717]",
+        ghost: "hover:bg-[#F5F4F0] text-[#171717]",
         dark: "bg-[#1E242B] text-white hover:bg-[#14191E]",
         danger: "bg-[#B42318] text-white hover:bg-[#912018]",
       },

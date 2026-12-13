@@ -26,8 +26,8 @@ function ArticleInlineImage({ src, alt }: { src?: string; alt?: string }) {
   if (!safeSrc || failed) {
     return (
       <figure className="my-6 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6 text-center">
-        <ImageOff className="mx-auto h-6 w-6 text-[#888888]" aria-hidden="true" />
-        <figcaption className="mt-2 text-[13px] text-[#666666]">
+        <ImageOff className="mx-auto h-6 w-6 text-[#595959]" aria-hidden="true" />
+        <figcaption className="mt-2 text-[14px] text-[#595959]">
           {alt || "Image unavailable"}
         </figcaption>
       </figure>
@@ -66,12 +66,12 @@ export function ArticleMarkdown({ content }: { content: string }) {
   };
 
   return (
-    <div className="rajcommando-article min-w-0">
+    <div className="rajcommando-article min-w-0 max-w-[68ch] text-left">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
           h1: ({ children }) => (
-            <h2 className="mt-9 mb-4 text-[26px] font-semibold leading-[1.24] text-[#222222] sm:text-[30px]">
+            <h2 className="mt-9 mb-4 text-[24px] font-semibold leading-[1.25] text-[#171717] sm:text-[32px]">
               {children}
             </h2>
           ),
@@ -80,7 +80,7 @@ export function ArticleMarkdown({ content }: { content: string }) {
             return (
               <h2
                 id={id}
-                className="mt-9 mb-3.5 scroll-mt-24 text-[22px] font-semibold leading-[1.26] text-[#222222] sm:text-[26px] md:text-[28px]"
+                className="mt-9 mb-3.5 scroll-mt-24 text-[24px] font-semibold leading-[1.25] text-[#171717] sm:text-[30px]"
               >
                 {children}
               </h2>
@@ -91,39 +91,39 @@ export function ArticleMarkdown({ content }: { content: string }) {
             return (
               <h3
                 id={id}
-                className="mt-7 mb-2.5 scroll-mt-24 text-[18px] font-semibold leading-[1.32] text-[#222222] sm:text-[21px]"
+                className="mt-7 mb-2.5 scroll-mt-24 text-[20px] font-semibold leading-[1.3] text-[#171717] sm:text-[24px]"
               >
                 {children}
               </h3>
             );
           },
           h4: ({ children }) => (
-            <h4 className="mt-5 mb-2 text-[17px] font-semibold leading-[1.35] text-[#222222]">
+            <h4 className="mt-5 mb-2 text-[17px] font-semibold leading-[1.35] text-[#171717]">
               {children}
             </h4>
           ),
           p: ({ children }) => (
-            <p className="mb-5 text-[15.5px] leading-[1.78] text-[#444444] sm:text-[17px]">
+            <p className="mb-5 text-[16px] leading-[1.68] text-[#404040] sm:text-[17px]">
               {children}
             </p>
           ),
           ul: ({ children }) => (
-            <ul className="mb-5 list-disc space-y-2 pl-6 text-[15.5px] leading-[1.72] text-[#444444] sm:text-[17px]">
+            <ul className="mb-5 list-disc space-y-2.5 pl-6 text-[16px] leading-[1.65] text-[#404040] sm:text-[17px]">
               {children}
             </ul>
           ),
           ol: ({ children }) => (
-            <ol className="mb-5 list-decimal space-y-2 pl-6 text-[15.5px] leading-[1.72] text-[#444444] sm:text-[17px]">
+            <ol className="mb-5 list-decimal space-y-2.5 pl-6 text-[16px] leading-[1.65] text-[#404040] sm:text-[17px]">
               {children}
             </ol>
           ),
           li: ({ children }) => <li className="pl-1">{children}</li>,
           strong: ({ children }) => (
-            <strong className="font-semibold text-[#222222]">{children}</strong>
+            <strong className="font-semibold text-[#171717]">{children}</strong>
           ),
-          em: ({ children }) => <em className="italic text-[#333333]">{children}</em>,
+          em: ({ children }) => <em className="italic text-[#404040]">{children}</em>,
           blockquote: ({ children }) => (
-            <blockquote className="my-6 rounded-r-[4px] border-l-4 border-[#86242A] bg-[#F5F4F0] px-5 py-4 text-[16px] italic leading-[1.7] text-[#333333] [&>p]:mb-0">
+            <blockquote className="my-6 rounded-r-[4px] border-l-4 border-[#86242A] bg-[#F5F4F0] px-5 py-4 text-[16px] italic leading-[1.68] text-[#404040] [&>p]:mb-0">
               {children}
             </blockquote>
           ),
