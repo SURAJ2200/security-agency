@@ -220,7 +220,12 @@ function EmployeeProfileRouter() {
 }
 
 function GlobalRouteProgress() {
-  const fetchingCount = useIsFetching();
+  // Only first-time loads (no cached data yet) drive the top progress bar.
+  // Background refetches (e.g. 2s notification polling) have status "success"
+  // and must not keep the bar running forever after deployment.
+  const fetchingCount = useIsFetching({
+    predicate: (query) => query.state.status === "pending",
+  });
   return <RouteLoadingIndicator active={fetchingCount > 0} delayMs={180} />;
 }
 

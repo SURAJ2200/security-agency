@@ -174,8 +174,6 @@ export function PublicShell() {
         Skip to main content
       </a>
 
-      <AppUpdateBanner />
-
       <header
         className="sticky top-0 z-50 border-b border-[#DEDEDA] bg-white"
         style={{ paddingTop: "var(--app-safe-top)" }}

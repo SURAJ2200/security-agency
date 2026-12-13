@@ -104,11 +104,11 @@ function clearSharedTimer(id: string) {
 
 function removeSharedToast(id: string) {
   clearSharedTimer(id);
-  setSharedToasts((prev) => {
-    const found = prev.find((t) => t.id === id);
-    found?.onClose?.();
-    return prev.filter((t) => t.id !== id);
-  });
+  // Call onClose outside the state updater: React may double-invoke updater
+  // functions (StrictMode), which fired the callback twice.
+  const found = sharedToasts.find((t) => t.id === id);
+  found?.onClose?.();
+  setSharedToasts((prev) => prev.filter((t) => t.id !== id));
 }
 
 function pushSharedToast(options: ToastOptions): string {
@@ -118,22 +118,24 @@ function pushSharedToast(options: ToastOptions): string {
   const finalTitle = title || typeLabels[type];
   const finalDescription = description || "";
 
-  let added = false;
-  setSharedToasts((prev) => {
-    // De-duplicate identical notifications — never stack repeats.
-    if (prev.some((i) => i.title === finalTitle && i.description === finalDescription && i.type === type)) {
-      return prev;
-    }
-    added = true;
-    return [
-      ...prev,
-      { id: newId, title: finalTitle, description: finalDescription, type, duration: effectiveDuration, onClose },
-    ].slice(-4);
-  });
+  // De-duplicate identical notifications — never stack repeats. Checked
+  // against the current store directly (not inside the state updater, which
+  // React may invoke twice) so the auto-dismiss timer below is always set
+  // for the toast that actually renders.
+  if (sharedToasts.some((i) => i.title === finalTitle && i.description === finalDescription && i.type === type)) {
+    return newId;
+  }
 
-  if (added && effectiveDuration > 0) {
+  setSharedToasts((prev) => [
+    ...prev,
+    { id: newId, title: finalTitle, description: finalDescription, type, duration: effectiveDuration, onClose },
+  ].slice(-4));
+
+  if (effectiveDuration > 0) {
     clearSharedTimer(newId);
-    sharedTimers.set(newId, setTimeout(() => removeSharedToast(newId), effectiveDuration));
+    // +200ms exit-animation grace. The Toast component removes itself when
+    // its progress reaches 0%; this timer is the failsafe backstop.
+    sharedTimers.set(newId, setTimeout(() => removeSharedToast(newId), effectiveDuration + 200));
   }
   return newId;
 }

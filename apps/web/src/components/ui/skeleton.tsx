@@ -541,7 +541,19 @@ export function RouteLoadingIndicator({
   delayMs?: number;
 }) {
   const show = useDelayedLoading(active, delayMs);
-  if (!show) return null;
+  // Failsafe: never let the bar run forever if a request hangs after a
+  // deployment (cold function, slow network). Hide after 6s of continuous
+  // activity; the next fetch cycle can show it again.
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!show) {
+      setExpired(false);
+      return;
+    }
+    const cap = window.setTimeout(() => setExpired(true), 6000);
+    return () => window.clearTimeout(cap);
+  }, [show]);
+  if (!show || expired) return null;
 
   return (
     <div
