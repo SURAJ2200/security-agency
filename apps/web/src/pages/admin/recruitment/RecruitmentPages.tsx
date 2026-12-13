@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Plus, UserCheck } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { DataTable } from "@/components/admin/DataTable";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -12,22 +12,36 @@ import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
+import { Textarea } from "@/components/ui/textarea";
+import type { JobListing } from "@sentricore/shared";
+
+const JobDetails = lazy(() => import("@/components/public/JobDetails"));
+type JobDraft = JobListing & { id?: string };
+
 export function JobListingsPage() {
   const { can } = useAuth();
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<JobDraft | null>(null);
+  const refreshJobs = () => {
+    void qc.invalidateQueries({ queryKey: ["recruitment-jobs"] });
+    void qc.invalidateQueries({ queryKey: ["public-live", "/public/jobs"] });
+  };
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["recruitment-jobs"],
     queryFn: () => api<{ jobs: any[] }>("/recruitment/jobs"),
   });
 
-  const createMutation = useMutation({
-    mutationFn: (body: Record<string, unknown>) => api("/recruitment/jobs", { method: "POST", json: body }),
-    onSuccess: () => {
-      toast.success("Job listing created");
-      setOpen(false);
-      void qc.invalidateQueries({ queryKey: ["recruitment-jobs"] });
+  const saveMutation = useMutation({
+    mutationFn: ({ id, title, location, designation, vacancies, salary_range, description, qualifications }: JobDraft) =>
+      api(id ? `/recruitment/jobs/${id}` : "/recruitment/jobs", {
+        method: id ? "PUT" : "POST",
+        json: { title, location, designation, vacancies, salary_range, description, qualifications },
+      }),
+    onSuccess: (_, job) => {
+      toast.success(job.id ? "Job listing updated" : "Job listing created");
+      setDraft(null);
+      refreshJobs();
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -36,72 +50,85 @@ export function JobListingsPage() {
     mutationFn: (id: string) => api(`/recruitment/jobs/${id}/toggle-publish`, { method: "POST" }),
     onSuccess: () => {
       toast.success("Publish status updated");
-      void qc.invalidateQueries({ queryKey: ["recruitment-jobs"] });
+      refreshJobs();
     },
   });
 
   const columns: ColumnDef<any>[] = [
     { accessorKey: "job_code", header: "Job ID", cell: ({ row }) => <span className="font-mono text-xs">{row.original.job_code || row.original.id.slice(0, 8)}</span> },
     { accessorKey: "title", header: "Title" },
-    { accessorKey: "designation", header: "Designation", cell: ({ row }) => row.original.designation || "Security Guard" },
+    { accessorKey: "designation", header: "Designation", cell: ({ row }) => row.original.designation || "?" },
     { accessorKey: "location", header: "Location" },
-    { accessorKey: "vacancies", header: "Vacancies", cell: ({ row }) => row.original.vacancies || 1 },
+    { accessorKey: "vacancies", header: "Vacancies", cell: ({ row }) => row.original.vacancies ?? "?" },
     { accessorKey: "applicant_count", header: "Applicants" },
     { accessorKey: "status", header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     {
       id: "actions",
       header: "Actions",
-      cell: ({ row }) =>
-        can("recruitment", "publish") ? (
-          <Button size="sm" variant="outline" onClick={() => toggleMutation.mutate(row.original.id)}>
-            {row.original.published === 1 ? "Close" : "Publish"}
-          </Button>
-        ) : null,
+      cell: ({ row }) => (
+        <div className="flex gap-2">
+          {can("recruitment", "edit") && (
+            <Button size="sm" variant="outline" disabled={saveMutation.isPending} onClick={() => {
+              setDraft(row.original);
+              document.getElementById("job-listings")?.scrollIntoView({ block: "start" });
+            }}>Edit</Button>
+          )}
+          {can("recruitment", "publish") && (
+            <Button size="sm" variant="outline" onClick={() => toggleMutation.mutate(row.original.id)}>
+              {row.original.published === 1 ? "Close" : "Publish"}
+            </Button>
+          )}
+        </div>
+      ),
     },
   ];
 
   return (
-    <div className="space-y-6">
+    <div id="job-listings" className="space-y-6">
       <PageHeader
         title="Job Listings"
         description="Manage security & operations vacancies and public career postings."
         breadcrumbs={[{ label: "Recruitment" }, { label: "Job Listings" }]}
         actions={
           can("recruitment", "create") ? (
-            <Button onClick={() => setOpen((v) => !v)} className="gap-1.5">
+            <Button disabled={!!draft} onClick={() => setDraft({ title: "", location: "", description: "" })} className="gap-1.5">
               <Plus className="h-4 w-4" /> Post Job
             </Button>
           ) : null
         }
       />
 
-      {open && (
+      {draft && (
         <Card>
-          <CardTitle className="mb-3">Create Job Listing</CardTitle>
+          <CardTitle className="mb-4">{draft.id ? "Edit Job Listing" : "Create Job Listing"}</CardTitle>
           <form
-            className="grid gap-3 md:grid-cols-3"
-            onSubmit={(e) => {
+            className="grid gap-4 md:grid-cols-3"
+            onSubmit={e => {
               e.preventDefault();
-              const fd = new FormData(e.currentTarget);
-              createMutation.mutate({
-                title: fd.get("title"),
-                designation: fd.get("designation"),
-                location: fd.get("location"),
-                vacancies: Number(fd.get("vacancies") || 1),
-                salary_range: fd.get("salary_range") || null,
-                description: fd.get("description"),
-              });
+              if (!saveMutation.isPending) saveMutation.mutate(draft);
             }}
           >
-            <Input name="title" placeholder="Job Title *" required />
-            <Input name="designation" placeholder="Designation *" defaultValue="Security Guard" required />
-            <Input name="location" placeholder="Location *" required />
-            <Input name="vacancies" type="number" min={1} defaultValue={5} placeholder="Vacancies" />
-            <Input name="salary_range" placeholder="Salary Range (e.g. ₹18,000 - ₹24,000)" />
-            <Input name="description" placeholder="Job Description *" required />
+            <Input label="Job title" name="title" required value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} />
+            <Input label="Designation" name="designation" value={draft.designation ?? ""} onChange={e => setDraft({ ...draft, designation: e.target.value })} />
+            <Input label="Location" name="location" required value={draft.location} onChange={e => setDraft({ ...draft, location: e.target.value })} />
+            <Input label="Vacancies" name="vacancies" type="number" min={1} value={draft.vacancies ?? ""}
+              onChange={e => setDraft({ ...draft, vacancies: e.target.value ? Number(e.target.value) : null })} />
+            <Input label="Salary range" name="salary_range" value={draft.salary_range ?? ""} onChange={e => setDraft({ ...draft, salary_range: e.target.value })} />
+            <Textarea label="Job description (Markdown)" name="description" required rows={12} containerClassName="col-span-full"
+              value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} aria-describedby="job-format" />
+            <p id="job-format" className="col-span-full text-sm leading-relaxed">
+              Use a blank line between paragraphs, ## for headings, **bold** for emphasis and - or 1. at the start of each list item.
+              Add Job type:, Experience: and Shift: on separate lines to include these details in the summary.
+            </p>
+            <Textarea label="Qualifications (optional)" name="qualifications" containerClassName="col-span-full"
+              value={draft.qualifications ?? ""} onChange={e => setDraft({ ...draft, qualifications: e.target.value })} />
+            <div className="col-span-full min-w-0 rounded-md border bg-white p-4">
+              <h3 className="mb-3 text-sm font-semibold text-[#595959]">Public listing preview</h3>
+              <Suspense fallback={null}><JobDetails job={draft} /></Suspense>
+            </div>
             <div className="col-span-full flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={createMutation.isPending}>Publish Vacancy</Button>
+              <Button type="button" variant="outline" disabled={saveMutation.isPending} onClick={() => setDraft(null)}>Cancel</Button>
+              <Button type="submit" disabled={saveMutation.isPending}>{draft.id ? "Save changes" : "Publish Vacancy"}</Button>
             </div>
           </form>
         </Card>

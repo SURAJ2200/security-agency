@@ -37,7 +37,7 @@ import {
 } from "@/lib/structured-data";
 import { SERVICE_SLUGS } from "@sentricore/shared";
 import { ArrowLeft, ArrowRight, Calendar, Check, CheckCircle2, ChevronDown, Clock, Search, Share2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { Input } from "@/components/ui/input";
@@ -1259,6 +1259,8 @@ export function SimpleContentPage({
   );
 }
 
+const JobDetails = lazy(() => import("@/components/public/JobDetails"));
+
 export function CareersPage() {
   const jobsQuery = usePublicLiveQuery<{ jobs: any[] }>("/public/jobs");
   const { data: websiteData } = usePublicWebsite();
@@ -1387,17 +1389,14 @@ export function CareersPage() {
           )}
 
           {jobs.map((job) => (
-            <article key={job.id} className="rounded-[6px] border border-[#DEDEDA] bg-white p-6 md:p-8">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="pub-h3 text-[#171717]">{job.title}</h2>
-                <span className="text-[14px] font-medium text-[#595959]">
-                  {[job.location, job.employment_type, job.vacancies ? `${job.vacancies} vacancies` : null].filter(Boolean).join(" · ")}
-                </span>
-              </div>
-              {job.description && <p className="mt-3 text-[15px] leading-[1.6] text-[#404040]">{job.description}</p>}
+            <article key={job.id} className="min-w-0 rounded-[6px] border border-[#DEDEDA] bg-white p-5 sm:p-6 md:p-8">
+              <Suspense fallback={<h2 className="pub-h3">{job.title}</h2>}>
+                <JobDetails job={job} />
+              </Suspense>
 
               <form
-                className="mt-6 grid gap-3 border-t border-[#DEDEDA] pt-5 md:grid-cols-4"
+                aria-labelledby={`application-${job.id}`}
+                className="mt-7 grid min-w-0 items-end gap-4 border-t border-[#DEDEDA] pt-6 sm:grid-cols-2 lg:grid-cols-4"
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (applyingJobId) return;
@@ -1425,6 +1424,7 @@ export function CareersPage() {
                   }
                 }}
               >
+                <h3 id={`application-${job.id}`} className="col-span-full text-lg font-semibold text-[#171717]">Application form</h3>
                 <Input name="applicantName" label="Full name" placeholder="Your full name" required className="h-11 rounded-[4px] border-[#DEDEDA]" />
                 <Input name="email" type="email" label="Email address" placeholder="name@example.com" required className="h-11 rounded-[4px] border-[#DEDEDA]" />
                 <Input name="phone" label="Mobile number" placeholder="+91 98XXXXXXXX" required className="h-11 rounded-[4px] border-[#DEDEDA]" />

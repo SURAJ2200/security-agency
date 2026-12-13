@@ -54,8 +54,8 @@ function ArticleInlineImage({ src, alt }: { src?: string; alt?: string }) {
   );
 }
 
-export function ArticleMarkdown({ content }: { content: string }) {
-  const normalized = normalizeMarkdownContent(content);
+export function ArticleMarkdown({ content, job = false }: { content: string; job?: boolean }) {
+  const normalized = job ? content : normalizeMarkdownContent(content);
   const headingCounts = new Map<string, number>();
 
   const nextHeadingId = (children: ReactNode) => {
@@ -68,6 +68,7 @@ export function ArticleMarkdown({ content }: { content: string }) {
   return (
     <div className="rajcommando-article min-w-0 max-w-[68ch] text-left">
       <ReactMarkdown
+        skipHtml={job}
         remarkPlugins={[remarkGfm]}
         components={{
           h1: ({ children }) => (
@@ -112,8 +113,8 @@ export function ArticleMarkdown({ content }: { content: string }) {
               {children}
             </ul>
           ),
-          ol: ({ children }) => (
-            <ol className="mb-5 list-decimal space-y-2.5 pl-6 text-[16px] leading-[1.65] text-[#404040] sm:text-[17px]">
+          ol: ({ children, start }) => (
+            <ol start={job ? start : undefined} className="mb-5 list-decimal space-y-2.5 pl-6 text-[16px] leading-[1.65] text-[#404040] sm:text-[17px]">
               {children}
             </ol>
           ),
@@ -188,6 +189,13 @@ export function ArticleMarkdown({ content }: { content: string }) {
               </code>
             );
           },
+          ...(job && {
+            // Listings share a page, so avoid duplicate blog heading IDs.
+            h1: JobHeading,
+            h2: JobHeading,
+            h3: JobHeading,
+            img: ({ alt }: { alt?: string }) => <span>{alt}</span>,
+          }),
           pre: ({ children }) => <pre className="my-5">{children}</pre>,
         }}
       >
@@ -195,4 +203,8 @@ export function ArticleMarkdown({ content }: { content: string }) {
       </ReactMarkdown>
     </div>
   );
+}
+
+function JobHeading({ children }: { children?: ReactNode }) {
+  return <h3 className="mb-2 mt-5 text-lg font-semibold text-[#171717]">{children}</h3>;
 }
