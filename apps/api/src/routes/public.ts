@@ -11,6 +11,8 @@ import {
   COMPLIANCE_SECTIONS,
   DEFAULT_OG_IMAGE_PATH,
   FAQ_CATEGORIES,
+  getSoonestAnnouncementBoundary,
+  isAnnouncementLiveAt,
   INDUSTRY_SEO_CATALOG,
   INDUSTRY_SLUGS,
   INSIGHT_SEO_CATALOG,
@@ -121,7 +123,10 @@ publicRoutes.get("/website", async (c) => {
   }
   sql += ` ORDER BY COALESCE(display_order, 0) ASC, updated_at DESC`;
 
-  const rows = (await db.prepare(sql).all(...params)) as Array<Record<string, any>>;
+  const [rows, managedRows] = await Promise.all([
+    db.prepare(sql).all(...params) as Promise<Array<Record<string, any>>>,
+    db.prepare(`SELECT DISTINCT section_type FROM cms_items`).all() as Promise<Array<{ section_type: string }>>,
+  ]);
   const items = rows.map((r) => ({
     id: r.id,
     sectionType: r.section_type,
@@ -135,6 +140,8 @@ publicRoutes.get("/website", async (c) => {
     data: parseJsonSafe(r.body_json),
   }));
 
+  c.header("Cache-Control", "no-store, max-age=0");
+
   if (section) {
     return c.json({ items });
   }
@@ -144,7 +151,10 @@ publicRoutes.get("/website", async (c) => {
     if (!grouped[item.sectionType]) grouped[item.sectionType] = [];
     grouped[item.sectionType].push(item);
   }
-  return c.json({ sections: grouped });
+  return c.json({
+    sections: grouped,
+    managedSections: managedRows.map((m) => m.section_type),
+  });
 });
 
 publicRoutes.get("/services", async (c) => {
@@ -247,6 +257,7 @@ publicRoutes.get("/pages/:slug", async (c) => {
     )
     .get(slug)) as Record<string, any> | undefined;
   if (!row) return c.json({ error: "Page not found" }, 404);
+  c.header("Cache-Control", "no-store, max-age=0");
   return c.json({
     page: {
       id: row.id,
@@ -758,6 +769,7 @@ publicRoutes.get("/page-html", async (c) => {
     let imageUrl = staticMeta.imagePath;
     let imageAlt = staticMeta.imageAlt;
     let cmsCompanyBody: string | null = null;
+    let cmsCompanySections: ContentSectionBlock[] | null = null;
     const ssrSections: HtmlSeoSection[] = [];
     const ssrFaqs: Array<{ q: string; a: string }> = [];
     const ssrLinks: Array<{ label: string; to: string }> = [];
@@ -802,9 +814,12 @@ publicRoutes.get("/page-html", async (c) => {
             title = `${row.title} | ${BRAND.name}`;
           }
           if (row?.summary) description = row.summary;
-          const parsedBody = parseJsonSafe(row?.body_json).body;
-          if (typeof parsedBody === "string" && parsedBody.trim()) {
-            cmsCompanyBody = parsedBody.trim();
+          const parsedJson = parseJsonSafe(row?.body_json);
+          if (typeof parsedJson.body === "string" && parsedJson.body.trim()) {
+            cmsCompanyBody = parsedJson.body.trim();
+          }
+          if (Array.isArray(parsedJson.sections) && parsedJson.sections.length > 0) {
+            cmsCompanySections = parsedJson.sections as ContentSectionBlock[];
           }
         }
       }
@@ -887,16 +902,16 @@ publicRoutes.get("/page-html", async (c) => {
       );
     } else if (pathname === "/why-choose-us") {
       if (cmsCompanyBody) ssrSections.push({ heading: "Overview", paragraphs: [cmsCompanyBody] });
-      ssrSections.push(...toHtmlSections(WHY_CHOOSE_US_SECTIONS));
+      ssrSections.push(...toHtmlSections(cmsCompanySections || WHY_CHOOSE_US_SECTIONS));
     } else if (pathname === "/technology") {
       if (cmsCompanyBody) ssrSections.push({ heading: "Overview", paragraphs: [cmsCompanyBody] });
-      ssrSections.push(...toHtmlSections(TECHNOLOGY_SECTIONS));
+      ssrSections.push(...toHtmlSections(cmsCompanySections || TECHNOLOGY_SECTIONS));
     } else if (pathname === "/training-recruitment") {
       if (cmsCompanyBody) ssrSections.push({ heading: "Overview", paragraphs: [cmsCompanyBody] });
-      ssrSections.push(...toHtmlSections(TRAINING_RECRUITMENT_SECTIONS));
+      ssrSections.push(...toHtmlSections(cmsCompanySections || TRAINING_RECRUITMENT_SECTIONS));
     } else if (pathname === "/compliance") {
       if (cmsCompanyBody) ssrSections.push({ heading: "Overview", paragraphs: [cmsCompanyBody] });
-      ssrSections.push(...toHtmlSections(COMPLIANCE_SECTIONS));
+      ssrSections.push(...toHtmlSections(cmsCompanySections || COMPLIANCE_SECTIONS));
     } else if (pathname === "/careers") {
       ssrSections.push({
         heading: "Professional Expectations & Roles",
@@ -956,43 +971,57 @@ publicRoutes.get("/page-html", async (c) => {
         links: postLinks,
       });
     } else if (pathname === "/faq") {
-      const seenQs = new Set<string>();
       try {
-        const cmsFaqRows = (await db
-          .prepare(`SELECT title, summary, body_json FROM cms_items WHERE section_type = 'faq' AND status = 'published'`)
-          .all()) as Array<{ title?: string; summary?: string; body_json?: string }>;
-        const publishedFaqs: Array<{ q: string; a: string }> = [];
-        for (const r of cmsFaqRows) {
-          const q = (r.title || "").trim();
-          const parsedBody = parseJsonSafe(r.body_json).body;
-          const a = (r.summary || (typeof parsedBody === "string" ? parsedBody : "") || "").trim();
-          if (q && a) {
-            seenQs.add(q.toLowerCase());
-            publishedFaqs.push({ q, a });
+        const [{ c: totalFaqCount }, cmsFaqRows] = await Promise.all([
+          db
+            .prepare(`SELECT COUNT(*) as c FROM cms_items WHERE section_type = 'faq'`)
+            .get() as Promise<{ c: number }>,
+          db
+            .prepare(
+              `SELECT title, summary, body_json FROM cms_items WHERE section_type = 'faq' AND status = 'published' ORDER BY COALESCE(display_order, 0) ASC, updated_at DESC`,
+            )
+            .all() as Promise<Array<{ title?: string; summary?: string; body_json?: string }>>,
+        ]);
+        const hasCmsFaqs = Number(totalFaqCount || 0) > 0;
+        if (hasCmsFaqs) {
+          const grouped = new Map<string, Array<{ q: string; a: string; linkTo?: string; linkLabel?: string }>>();
+          for (const r of cmsFaqRows) {
+            const q = (r.title || "").trim();
+            const bj = parseJsonSafe(r.body_json);
+            const a = (r.summary || (typeof bj.body === "string" ? bj.body : "") || "").trim();
+            if (!q || !a) continue;
+            const cat = (typeof bj.category === "string" && bj.category.trim()) || "General Security Services";
+            const bucket = grouped.get(cat) ?? [];
+            bucket.push({
+              q,
+              a,
+              linkTo: typeof bj.linkTo === "string" ? bj.linkTo : undefined,
+              linkLabel: typeof bj.linkLabel === "string" ? bj.linkLabel : undefined,
+            });
+            grouped.set(cat, bucket);
             ssrFaqs.push({ q, a });
           }
-        }
-        if (publishedFaqs.length > 0) {
-          ssrSections.push({
-            heading: "Published Agency Updates",
-            bullets: publishedFaqs.map((f) => `${f.q} — ${f.a}`),
-          });
+          for (const [cat, items] of grouped.entries()) {
+            ssrSections.push({
+              heading: cat,
+              bullets: items.map((f) => `${f.q} — ${f.a}`),
+              links: items.filter((it) => it.linkTo && it.linkLabel).map((it) => ({ label: it.linkLabel!, to: it.linkTo! })),
+            });
+          }
+        } else {
+          for (const cat of FAQ_CATEGORIES) {
+            ssrSections.push({
+              heading: cat.category,
+              links: cat.items.filter((it) => it.linkTo && it.linkLabel).map((it) => ({ label: it.linkLabel!, to: it.linkTo! })),
+            });
+            for (const it of cat.items) {
+              ssrFaqs.push({ q: it.q, a: it.a });
+            }
+          }
         }
       } catch {
-        // Ignore transient FAQ query error
-      }
-      for (const cat of FAQ_CATEGORIES) {
-        const items = cat.items.filter((it) => !seenQs.has(it.q.trim().toLowerCase()));
-        if (items.length > 0) {
-          ssrSections.push({
-            heading: cat.category,
-            links: items
-              .filter((it) => it.linkTo && it.linkLabel)
-              .map((it) => ({ label: it.linkLabel!, to: it.linkTo! })),
-          });
-          for (const it of items) {
-            ssrFaqs.push({ q: it.q, a: it.a });
-          }
+        for (const cat of FAQ_CATEGORIES) {
+          for (const it of cat.items) ssrFaqs.push({ q: it.q, a: it.a });
         }
       }
     } else if (pathname === "/privacy") {
@@ -1385,7 +1414,48 @@ publicRoutes.get("/page-html", async (c) => {
   return respondHtml(404, notFoundHtml, true);
 });
 
+publicRoutes.get("/announcements", async (c) => {
+  const location = (c.req.query("location") || "public_website").trim();
+  const rows = (await db
+    .prepare(
+      `SELECT id, title, message, announcement_type, audience_role, target_location,
+              priority, cta_label, cta_url, image_url, starts_at, ends_at, expires_at,
+              status, is_enabled, published_at, created_at
+       FROM announcements
+       WHERE status = 'published'
+         AND COALESCE(is_enabled, 1) = 1
+         AND audience_role IN ('all', 'public', 'client', 'employee')
+         AND COALESCE(target_location, 'all') IN ('all', ?)
+       ORDER BY CASE priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 ELSE 3 END, COALESCE(starts_at, published_at, created_at) DESC
+       LIMIT 30`,
+    )
+    .all(location)) as Array<Record<string, any>>;
+
+  const nowMs = Date.now();
+  const announcements = rows
+    .filter((row) => isAnnouncementLiveAt(row, nowMs))
+    .slice(0, 5)
+    .map((row) => ({
+      id: row.id,
+      title: row.title,
+      message: row.message,
+      announcementType: row.announcement_type || "notice",
+      priority: row.priority || "normal",
+      ctaLabel: row.cta_label || null,
+      ctaUrl: row.cta_url || null,
+      imageUrl: row.image_url || null,
+      startsAt: row.starts_at || null,
+      endsAt: row.ends_at || row.expires_at || null,
+      publishedAt: row.published_at || row.created_at,
+    }));
+
+  const nextBoundaryAt = getSoonestAnnouncementBoundary(rows, nowMs);
+  c.header("Cache-Control", "no-store, max-age=0");
+  return c.json({ announcements, nextBoundaryAt, serverTime: new Date(nowMs).toISOString() });
+});
+
 publicRoutes.get("/settings/branding", async (c) => {
   const branding = await loadPublicBrandingData();
+  c.header("Cache-Control", "no-store, max-age=0");
   return c.json({ branding });
 });

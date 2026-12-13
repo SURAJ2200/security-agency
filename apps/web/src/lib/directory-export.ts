@@ -1,10 +1,22 @@
 import { api, getToken } from "@/lib/api";
+import { downloadTablePdf } from "@/lib/tablePdf";
+
+function formatHeaderLabel(field: string): string {
+  return field
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
 
 export async function exportDirectory(
   endpoint: string,
   key: string,
   fields: string[],
   filename: string,
+  options?: {
+    format?: "csv" | "pdf";
+    title?: string;
+    filtersSummary?: string;
+  },
 ) {
   const sessionToken = getToken();
   if (!sessionToken) throw new Error("Authentication required");
@@ -33,6 +45,18 @@ export async function exportDirectory(
     }
   }
 
+  assertSession();
+  if (options?.format === "pdf") {
+    downloadTablePdf({
+      title: options.title || `${formatHeaderLabel(key)} Directory Report`,
+      filtersSummary: options.filtersSummary || `Total matching records: ${rows.length}`,
+      headers: fields.map(formatHeaderLabel),
+      rows: rows.map((row) => fields.map((field) => row[field] ?? "")),
+      filename,
+    });
+    return;
+  }
+
   const quote = (value: unknown) => {
     let text = String(value ?? "");
     if (/^[\s]*[=+@-]/.test(text)) text = "'" + text;
@@ -44,7 +68,6 @@ export async function exportDirectory(
     ...rows.map(row => fields.map(field => quote(row[field])).join(",")),
   ].join("\n");
 
-  assertSession();
   const url = URL.createObjectURL(
     new Blob([csv], { type: "text/csv;charset=utf-8;" })
   );

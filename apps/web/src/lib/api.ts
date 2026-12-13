@@ -135,6 +135,9 @@ export async function api<T = unknown>(
         "RATE_LIMIT",
       );
     }
+    if (res.status === 403 && !path.startsWith("/auth/") && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("sc:auth-refresh"));
+    }
     if (res.status === 401 && !path.startsWith("/auth/login") && !path.startsWith("/auth/session")) {
       if (getToken() !== token) {
         throw new ApiError("Session changed", 401);

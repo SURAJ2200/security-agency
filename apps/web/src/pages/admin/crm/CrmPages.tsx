@@ -135,6 +135,11 @@ export function LeadsPage() {
               {row.original.service_request_code ? `Client Portal · ${row.original.service_request_code}` : "Client Portal"}
             </span>
           )}
+          {row.original.source === "Website – Request a Quote" && !row.original.service_request_code && (
+            <span className="mt-1 inline-block rounded bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#6D1D22]">
+              Website – Request a Quote
+            </span>
+          )}
         </div>
       ),
     },

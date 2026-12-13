@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CheckCheck, HelpCircle, LifeBuoy, Megaphone, MessageSquare } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useClientPortal } from "@/components/layout/ClientLayout";
@@ -310,11 +310,23 @@ export function ClientNotificationsPage() {
   const { data, isLoading } = useQuery({
     queryKey: ["client", "notifications", selectedClientId],
     queryFn: () =>
-      api<{ notifications: any[]; announcements: any[]; unreadCount: number }>(
+      api<{ notifications: any[]; announcements: any[]; unreadCount: number; nextBoundaryAt?: string | null }>(
         `/client/notifications${buildParams(selectedClientId)}`,
       ),
     enabled: Boolean(selectedClientId),
+    refetchInterval: 45_000,
+    refetchOnWindowFocus: true,
   });
+
+  useEffect(() => {
+    if (!data?.nextBoundaryAt) return;
+    const ms = Date.parse(data.nextBoundaryAt) - Date.now();
+    if (!Number.isFinite(ms) || ms > 3_600_000) return;
+    const timer = window.setTimeout(() => {
+      void qc.invalidateQueries({ queryKey: ["client", "notifications"] });
+    }, Math.max(500, ms + 250));
+    return () => window.clearTimeout(timer);
+  }, [data?.nextBoundaryAt, qc]);
 
   const markRead = useMutation({
     mutationFn: (nid: string) =>

@@ -1,6 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { PublicButton, PublicPageHeader } from "@/components/public/PublicUI";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
@@ -23,9 +24,13 @@ const industries = [
 
 export function RequestDeploymentPage() {
   const { user } = useAuth();
-  const [searchParams] = useSearchParams();
-  const [step, setStep] = useState(1);
+  const qc = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const refCodeParam = searchParams.get("ref") || "";
+  const tokenParam = searchParams.get("token") || "";
+  const [step, setStep] = useState(refCodeParam && tokenParam ? 6 : 1);
   const [submitting, setSubmitting] = useState(false);
+  const [restoringRef, setRestoringRef] = useState(Boolean(refCodeParam && tokenParam));
   const [form, setForm] = useState({
     industryType: searchParams.get("industry") || "",
     organizationName: "",
@@ -49,8 +54,56 @@ export function RequestDeploymentPage() {
     siteRequirements: "",
     accessInstructions: "",
   });
-  const [result, setResult] = useState<{ requestCode: string; id: string } | null>(null);
+  const [result, setResult] = useState<{
+    requestCode: string;
+    leadCode?: string;
+    id: string;
+    trackingToken?: string;
+    status?: string;
+    organizationName?: string;
+  } | null>(null);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!refCodeParam || !tokenParam) {
+      setRestoringRef(false);
+      return;
+    }
+    let cancelled = false;
+    setRestoringRef(true);
+    api<{
+      request: {
+        id: string;
+        requestCode: string;
+        leadCode?: string | null;
+        status: string;
+        organizationName?: string;
+      };
+    }>(`/deployment-requests/track?code=${encodeURIComponent(refCodeParam)}&token=${encodeURIComponent(tokenParam)}`)
+      .then((res) => {
+        if (cancelled) return;
+        setResult({
+          id: res.request.id,
+          requestCode: res.request.requestCode,
+          leadCode: res.request.leadCode || undefined,
+          status: res.request.status,
+          organizationName: res.request.organizationName,
+          trackingToken: tokenParam,
+        });
+        setStep(6);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStep(1);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRestoringRef(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refCodeParam, tokenParam]);
 
   useEffect(() => {
     if (!user) return;
@@ -68,12 +121,32 @@ export function RequestDeploymentPage() {
     setError("");
     setSubmitting(true);
     try {
-      const data = await api<{ requestCode: string; id: string }>("/deployment-requests", {
+      const data = await api<{
+        requestCode: string;
+        leadCode?: string;
+        id: string;
+        trackingToken?: string;
+        status?: string;
+      }>("/deployment-requests", {
         method: "POST",
         json: form,
       });
-      toast.success("Deployment request submitted", `Reference ${data.requestCode}. Our operations team will review it and follow up.`);
-      setResult(data);
+      toast.success(
+        "Quote request submitted",
+        `Reference ${data.requestCode}. Our operations and sales team will review your requirements and follow up.`,
+      );
+      setResult({ ...data, organizationName: form.organizationName });
+      if (data.trackingToken) {
+        const next = new URLSearchParams(searchParams);
+        next.set("ref", data.requestCode);
+        next.set("token", data.trackingToken);
+        setSearchParams(next, { replace: true });
+      }
+      void qc.invalidateQueries({ queryKey: ["client", "deployment-requests"] });
+      void qc.invalidateQueries({ queryKey: ["client", "dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["crm-leads"] });
+      void qc.invalidateQueries({ queryKey: ["crm-deployment-requests"] });
+      void qc.invalidateQueries({ queryKey: ["admin-new-enquiries-count"] });
       setStep(6);
     } catch (e: any) {
       toast.error("Failed to submit request", e.message || "Please review the form and try again.");
@@ -306,15 +379,50 @@ export function RequestDeploymentPage() {
               </>
             )}
 
+            {step === 6 && restoringRef && !result && (
+              <div className="rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
+                <p className="text-[14px] text-[#404040]">Verifying your submitted quote request...</p>
+              </div>
+            )}
+
             {step === 6 && result && (
-              <div className="rounded-[4px] border border-[#287A45]/30 bg-[#F5F4F0] p-6">
-                <h2 className="pub-h3 text-[#287A45]">Request submitted</h2>
-                <p className="mt-2 text-[15px] text-[#171717]">
-                  Your request reference ID is <strong>{result.requestCode}</strong>.
+              <div className="space-y-4 rounded-[4px] border border-[#287A45]/30 bg-[#F5F4F0] p-6">
+                <h2 className="pub-h3 text-[#287A45]">Quote request submitted</h2>
+                <p className="text-[15px] text-[#171717]">
+                  Your request reference ID is <strong>{result.requestCode}</strong>
+                  {result.leadCode ? (
+                    <> (CRM reference <strong>{result.leadCode}</strong>)</>
+                  ) : null}
+                  .
                 </p>
-                <p className="mt-2 text-[14px] text-[#404040]">
+                <p className="text-[14px] text-[#404040]">
+                  Current status: <span className="font-semibold capitalize text-[#171717]">{(result.status || "submitted").replaceAll("_", " ")}</span>.{" "}
                   Workflow stages: Submitted → Under Review → Site Survey → Quotation → Contract Approval → Deployment.
                 </p>
+                <p className="text-[13px] text-[#595959]">
+                  Bookmark this page URL to check live request status later, or sign in to your Client Portal to view all requests in one place.
+                </p>
+                <div className="flex flex-wrap gap-3 pt-1">
+                  {user && (
+                    <Link
+                      to="/app/client/deployment-requests"
+                      className="inline-flex h-11 items-center rounded-[4px] bg-[#86242A] px-5 text-[14px] font-semibold text-white hover:bg-[#6D1D22]"
+                    >
+                      View in Client Portal
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResult(null);
+                      setSearchParams({}, { replace: true });
+                      setStep(1);
+                    }}
+                    className="inline-flex h-11 items-center rounded-[4px] border border-[#DEDEDA] bg-white px-5 text-[14px] font-semibold text-[#171717] hover:bg-[#F5F4F0]"
+                  >
+                    Submit another quote request
+                  </button>
+                </div>
               </div>
             )}
           </div>

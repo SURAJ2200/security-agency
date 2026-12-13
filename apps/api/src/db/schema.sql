@@ -1817,6 +1817,17 @@ ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS supporting_attachments 
 ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS lead_id TEXT;
 ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS customer_status TEXT NOT NULL DEFAULT 'submitted';
 ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS is_promoted INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE deployment_requests ADD COLUMN IF NOT EXISTS tracking_token_hash TEXT;
+
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS announcement_type TEXT NOT NULL DEFAULT 'notice';
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS target_location TEXT NOT NULL DEFAULT 'all';
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS cta_label TEXT;
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS cta_url TEXT;
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS image_url TEXT;
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS starts_at TEXT;
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS ends_at TEXT;
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS is_enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS updated_at TEXT;
 CREATE INDEX IF NOT EXISTS idx_deployment_requests_created_by ON deployment_requests(created_by);
 CREATE INDEX IF NOT EXISTS idx_deployment_requests_lead_id ON deployment_requests(lead_id);
 

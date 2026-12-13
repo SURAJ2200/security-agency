@@ -6,10 +6,12 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { downloadTablePdf } from "@/lib/tablePdf";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Download,
   Eye,
+  FileText,
   Mail,
   MessageSquare,
   Phone,
@@ -249,16 +251,50 @@ export function ContactEnquiriesPage() {
     URL.revokeObjectURL(url);
   };
 
+  const exportPdf = () => {
+    try {
+      const headers = ["Ref", "Name", "Email", "Phone", "Organization", "Source", "Status", "Assigned", "Created At", "Message"];
+      const rows = filtered.map((e) => [
+        e.lead_code || e.id,
+        e.name,
+        e.email,
+        e.phone,
+        e.organization || "",
+        e.source,
+        e.status,
+        e.assigned_name || "",
+        e.created_at,
+        e.message || "",
+      ]);
+      const saved = downloadTablePdf({
+        title: "Contact & Quote Enquiries Report",
+        filtersSummary: `Source: ${sourceFilter} | Status: ${statusFilter}${dateFilter ? ` | Date: ${dateFilter}` : ""}${search ? ` | Search: "${search}"` : ""}`,
+        headers,
+        rows,
+        filename: `rajcommando-enquiries-${new Date().toISOString().slice(0, 10)}.pdf`,
+      });
+      toast.success("PDF downloaded", saved);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to generate PDF");
+    }
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="Contact Enquiries"
         description="Review website Contact Us and quotation enquiries, assign staff and log follow-up notes."
         actions={
-          <Button type="button" variant="outline" size="sm" onClick={exportCsv} disabled={filtered.length === 0}>
-            <Download className="mr-1.5 h-4 w-4" />
-            Export CSV
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={exportCsv} disabled={filtered.length === 0}>
+              <Download className="mr-1.5 h-4 w-4" />
+              Download CSV
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={exportPdf}>
+              <FileText className="mr-1.5 h-4 w-4" />
+              Download PDF
+            </Button>
+          </div>
         }
       />
 

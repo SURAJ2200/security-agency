@@ -118,79 +118,134 @@ export const TECHNOLOGY_SECTIONS: ContentSectionBlock[] = [
 
 export const TRAINING_RECRUITMENT_SECTIONS: ContentSectionBlock[] = [
   {
-    heading: "Candidate Eligibility and Screening",
-    body: "Prospective security guards, female security personnel, and field supervisors are evaluated against role requirements, physical readiness for shift duties, communication clarity, and willingness to follow post discipline.",
+    heading: "Who Can Apply & Basic Eligibility",
+    body: "RajCommando recruits security guards, head guards, female security personnel, front-desk staff, and field supervisors who meet role-specific fitness, alertness, and communication standards.",
+    bullets: [
+      "Ability to stay alert during assigned day, night, or rotational shifts",
+      "Clear spoken communication and polite conduct with visitors, residents, and staff",
+      "Willingness to follow written post instructions, uniform standards, and site safety rules",
+      "Physical readiness suited to standing gate duty, patrol rounds, or lobby coordination",
+    ],
   },
   {
-    heading: "Application Process",
-    body: "Candidates can view active openings and submit applications online through our Careers page or connect with our recruitment desk via the Contact page. Applications are reviewed by HR and recruitment coordinators prior to interviews.",
+    heading: "Step-by-Step Recruitment & Selection Process",
+    body: "All applications follow a structured review workflow so candidates understand each stage from initial application to final onboarding. RajCommando does not promise automatic placement; selection depends on verified documents and interview evaluation.",
+    bullets: [
+      "1. Application Submission: Apply online through our Careers page or contact our recruitment desk.",
+      "2. Initial Screening: HR and recruitment coordinators review role preference, location, and basic eligibility.",
+      "3. Structured Interview: Assessment of communication, alertness, integrity, and prior site experience.",
+      "4. Document Check & Onboarding: Selected applicants submit verification documents before training and deployment.",
+    ],
     linkTo: "/careers",
-    linkLabel: "View Careers & Application Process",
+    linkLabel: "View Careers & Apply Online",
   },
   {
-    heading: "Document and Background Verification",
-    body: "Selected candidates submit identity, address, and prior work documentation for verification during onboarding. Where required by client agreements or applicable regulations, background verification records are tracked before final site placement.",
+    heading: "Document & Background Verification",
+    body: "Before any candidate is cleared for client-site assignment, RajCommando HR collects and verifies onboarding records inside access-restricted administrative workflows.",
+    bullets: [
+      "Government-issued identity and current/permanent address documentation",
+      "Passport photographs and bank/statutory onboarding records where applicable",
+      "Employment history verification for experienced guards and supervisors",
+      "Client-requested background or police verification tracking prior to sensitive site placement",
+    ],
   },
   {
-    heading: "Professional Conduct and Demeanor",
-    body: "Orientation reinforces punctuality, uniform neatness, respectful behavior toward residents, employees, patients, and visitors, and adherence to post instructions without overstepping authority.",
+    heading: "Pre-Deployment Classroom Orientation",
+    body: "Newly selected personnel complete classroom briefing sessions before stepping onto a client post. Orientation covers practical day-to-day duties rather than vague theory.",
+    bullets: [
+      "Uniform turnout, punctuality, parade discipline, and shift-handover etiquette",
+      "Visitor greeting, badge verification, intercom confirmation, and polite crowd guidance",
+      "Vehicle gate checks and material inward/outward challan log maintenance",
+      "Honoring post boundaries—observing, assisting, and escalating lawfully without overstepping",
+    ],
   },
   {
-    heading: "Communication Skills and Customer Interaction",
-    body: "Personnel practice polite greeting, clear direction-giving, calm questioning during visitor verification, and composed de-escalation in high-footfall commercial, hospital, and residential environments.",
+    heading: "Emergency Awareness & Incident Reporting",
+    body: "Personnel are briefed on staying calm under pressure, preserving safety boundaries, and escalating incidents promptly so site leads can act quickly.",
+    bullets: [
+      "Recognizing fire alarms, assembly points, emergency exits, and unobstructed ambulance lanes",
+      "De-escalating routine visitor disagreements calmly and respectfully",
+      "Recording factual, timestamped incident notes (who, what, where, when) without exaggeration",
+      "Immediate supervisor and client contact notification during medical, fire, or security alerts",
+    ],
   },
   {
-    heading: "Access Control and Gate Documentation",
-    body: "Training covers maintaining accurate visitor, vehicle, contractor, and material inward/outward registers, verifying passes or app approvals, and following shift-handover checklists.",
-  },
-  {
-    heading: "Incident Reporting and Emergency Awareness",
-    body: "Guards learn how to observe factual details, preserve safety boundaries, notify field supervisors and designated client contacts immediately, and keep emergency vehicle routes unobstructed.",
-  },
-  {
-    heading: "Workplace Safety and Site Induction",
-    body: "Before starting at a specific client property, personnel receive site induction covering entry gates, restricted zones, PPE rules (at industrial sites), fire-exit locations, and assembly points.",
-  },
-  {
-    heading: "Supervision and Ongoing Refresher Briefings",
-    body: "Daily parade briefings and field supervisor inspections reinforce post awareness, uniform standards, and continuous improvement on the job.",
+    heading: "Site-Specific Induction & Daily Refresher Supervision",
+    body: "Even experienced guards require a walkthrough of each new property before their first shift. Supervision continues after deployment to maintain consistent quality.",
+    bullets: [
+      "Pre-shift site walkthrough covering entry gates, blind spots, and restricted zones",
+      "Briefing on industry-specific rules such as factory PPE, school dispersal, or hospital visiting hours",
+      "Daily shift parades and unannounced supervisor inspections covering logbooks and uniform readiness",
+      "Structured refresher briefings whenever site rules or access procedures change",
+    ],
   },
 ];
 
 export const COMPLIANCE_SECTIONS: ContentSectionBlock[] = [
   {
-    heading: "Regulatory Framework (PSARA 2005 and State Rules)",
-    body: "Private security operations in India are governed by the Private Security Agencies (Regulation) Act, 2005 (PSARA) and applicable state-level Private Security Agencies Rules. Where state licensing and compliance tracking apply, details of verified agency licences are published only after direct verification. Customers requiring state-specific licence copies for vendor onboarding may request them during commercial review.",
+    heading: "Regulatory Framework (PSARA 2005 & State Rules)",
+    body: "Private security operations in India fall under the Private Security Agencies (Regulation) Act, 2005 (PSARA) and respective state Private Security Agencies Rules. RajCommando distinguishes verified agency licence records from general statutory rules and never displays unverified registration claims.",
+    bullets: [
+      "State-level PSARA licence records are managed internally inside the Compliance module",
+      "Verified licence numbers and validity documents are published publicly only after administrative confirmation",
+      "Prospective clients may request relevant state licence copies during vendor onboarding and commercial review",
+    ],
   },
   {
-    heading: "Personnel Documentation and Verification Tracking",
-    body: "RajCommando tracks employee onboarding records, identity/address verification status, and document expiry dates inside restricted administrative workflows so compliance teams can review readiness before deployment.",
+    heading: "Workforce Onboarding & Document Expiry Tracking",
+    body: "Keeping personnel verification current is part of daily operations rather than a one-time checkbox. Internal HR and Compliance workflows monitor employee document validity across active sites.",
+    bullets: [
+      "Centralized tracking of employee identity, address proof, and onboarding checklists",
+      "Automated internal alerts for expiring identity, verification, or site clearance documents",
+      "Role-restricted storage so sensitive employee documents are accessible only to authorized HR and Compliance staff",
+    ],
   },
   {
-    heading: "Employment and Statutory Responsibilities",
-    body: "Where applicable under Indian labour laws, statutory payroll and employment compliance components are administered within internal HR and finance workflows. Specific statutory structures applicable to a client contract are confirmed transparently during commercial quotation and agreement execution.",
+    heading: "Employment & Statutory Workforce Responsibilities",
+    body: "Security staffing in India involves statutory labour, minimum-wage, and social-security rules whose exact applicability depends on workforce headcount, state rules, and contract structure. Commercial proposals and agreements clarify applicable statutory components upfront.",
+    bullets: [
+      "Internal payroll and statutory component configuration tracks applicable deductions and filings",
+      "Written commercial quotations specify agreed wage, shift, and statutory billing structures transparently",
+      "No blanket legal compliance guarantees are claimed outside verified contract documentation",
+    ],
   },
   {
-    heading: "Workplace Safety and Post Standards",
-    body: "Assigned personnel are briefed on site-specific safety protocols, restricted areas, PPE rules, and emergency escalation paths. Software tracking and briefings support operational discipline but do not replace physical site safety engineering or statutory audits.",
+    heading: "Workplace Safety & Lawful Security Boundaries",
+    body: "Private security personnel act as an alert presence supporting access control and hazard reporting—not as law-enforcement officers. Post instructions clearly define safe, lawful conduct on client property.",
+    bullets: [
+      "Compliance with client industrial PPE rules, visitor safety inductions, and restricted-zone signage",
+      "Strict instruction on courteous screening without intimidation or unauthorized detention",
+      "Clear escalation pathways to site management, ambulance/fire services, or local police during emergencies",
+    ],
   },
   {
-    heading: "Professional Conduct and Escalation Boundaries",
-    body: "Personnel are instructed to perform access verification, observation, and reporting within lawful private security boundaries, escalating emergencies promptly to designated client contacts and public emergency services where required.",
+    heading: "Confidentiality, Visitor Logs & CCTV Privacy",
+    body: "Guards stationed at corporate receptions, residential gates, hospitals, and CCTV rooms handle sensitive daily visitor information that requires disciplined handling.",
+    bullets: [
+      "Visitor registers, access logs, and surveillance feeds are treated strictly confidentially",
+      "Control-room operators are instructed never to photograph or share site footage privately",
+      "Client site operational data in portal accounts is scoped strictly to the authorized client organization",
+    ],
   },
   {
-    heading: "Customer Confidentiality and Surveillance Privacy",
-    body: "Personnel assigned to corporate lobbies, hospitals, and CCTV monitoring rooms are instructed to treat visitor records, patient/employee privacy, and surveillance feeds strictly confidentially.",
-  },
-  {
-    heading: "Data Protection and Digital Personal Data Protection Act, 2023",
-    body: "Personal data collected through website enquiries, job applications, and portal accounts is restricted by role-based access controls and processed in line with our Privacy Policy, considering applicable provisions of India's Digital Personal Data Protection Act, 2023 as rules take effect.",
+    heading: "Data Protection & DPDP Act, 2023 Readiness",
+    body: "Website enquiry forms, job applications, and portal user accounts process personal information strictly for stated operational and recruitment purposes, aligned with our Privacy Policy and mindful of India's Digital Personal Data Protection Act, 2023 as provisions take effect.",
+    bullets: [
+      "Encrypted password storage, authenticated API sessions, and strict role-based portal access",
+      "Analytics scripts remain disabled unless visitors grant explicit consent via the cookie banner",
+      "Clear request paths for users wishing to review, correct, or remove submitted personal information",
+    ],
     linkTo: "/privacy",
-    linkLabel: "Review our Privacy Policy",
+    linkLabel: "Read our Privacy Policy",
   },
   {
-    heading: "Responsible Incident Documentation",
-    body: "Incidents logged across client sites follow structured audit trails recording timestamps, factual descriptions, and acknowledgment/resolution updates rather than unverified claims.",
+    heading: "Audit Trails, Inspections & Verification Pending Items",
+    body: "Operational accountability relies on accurate records rather than unverified claims. Any statutory licence numbers, external audit certificates, or compliance marks are added to the public Certifications section only after owner and legal verification.",
+    bullets: [
+      "Timestamped attendance check-ins, incident status logs, and 12-point supervisor site inspections",
+      "Admin audit logs recording permission edits, record approvals, and CMS publications",
+      "Missing third-party licence or ISO disclosures remain unpublished drafts until formally verified",
+    ],
   },
 ];
 

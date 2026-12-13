@@ -12,7 +12,7 @@ import {
   UserCheck,
   Volume2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSimpleEmployee } from "@/components/layout/SimpleEmployeeLayout";
 import { Button } from "@/components/ui/button";
@@ -220,8 +220,20 @@ export function SimpleEmployeeMessagesPage() {
 
   const { data, isLoading } = useQuery({
     queryKey: ["employee", "messages"],
-    queryFn: () => api<{ notifications: any[]; announcements: any[] }>("/employee/messages"),
+    queryFn: () => api<{ notifications: any[]; announcements: any[]; nextBoundaryAt?: string | null }>("/employee/messages"),
+    refetchInterval: 45_000,
+    refetchOnWindowFocus: true,
   });
+
+  useEffect(() => {
+    if (!data?.nextBoundaryAt) return;
+    const ms = Date.parse(data.nextBoundaryAt) - Date.now();
+    if (!Number.isFinite(ms) || ms > 3_600_000) return;
+    const timer = window.setTimeout(() => {
+      void qc.invalidateQueries({ queryKey: ["employee", "messages"] });
+    }, Math.max(500, ms + 250));
+    return () => window.clearTimeout(timer);
+  }, [data?.nextBoundaryAt, qc]);
 
   const readMut = useMutation({
     mutationFn: (id: string) => api(`/employee/messages/${id}/read`, { method: "POST" }),

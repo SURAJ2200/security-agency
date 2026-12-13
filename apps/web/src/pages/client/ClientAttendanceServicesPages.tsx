@@ -1,6 +1,6 @@
 import { CLIENT_SERVICE_REQUEST_STAGES } from "@sentricore/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, ClipboardList, Download, Eye, Paperclip, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardList, Download, Eye, FileText, Paperclip, RefreshCw, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { PageHeader } from "@/components/admin/PageHeader";
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { downloadTablePdf } from "@/lib/tablePdf";
 
 function buildParams(selectedClientId?: string | null, selectedSiteId?: string | null, extra?: Record<string, string>) {
   const sp = new URLSearchParams();
@@ -97,6 +98,31 @@ export function ClientAttendancePage() {
     URL.revokeObjectURL(url);
   }
 
+  function exportPdf() {
+    try {
+      const rows = data?.records || [];
+      const saved = downloadTablePdf({
+        title: "Client Site Attendance Report",
+        filtersSummary: `Date range: ${from} to ${to} | Records: ${rows.length}`,
+        headers: ["Date & Time", "Employee Code", "Employee Name", "Site", "Type", "Validation", "Late (min)", "Overtime (min)"],
+        rows: rows.map((r) => [
+          r.recorded_at,
+          r.employee_code,
+          r.full_name,
+          r.site_name,
+          r.type,
+          r.validation_status,
+          r.late_minutes ?? 0,
+          r.overtime_minutes ?? 0,
+        ]),
+        filename: `rajcommando-attendance-${from}-to-${to}.pdf`,
+      });
+      toast.success("Attendance PDF downloaded", saved);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to download PDF");
+    }
+  }
+
   if (isLoading) return <ListSkeleton rows={5} />;
   const records = data?.records || [];
   const disputes = data?.disputes || [];
@@ -111,7 +137,11 @@ export function ClientAttendancePage() {
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={exportCsv}>
               <Download className="h-4 w-4" />
-              Export CSV
+              Download CSV
+            </Button>
+            <Button size="sm" variant="outline" onClick={exportPdf}>
+              <FileText className="h-4 w-4" />
+              Download PDF
             </Button>
             {canClient("client.attendance.dispute") && (
               <Button size="sm" onClick={() => setShowDispute((v) => !v)}>

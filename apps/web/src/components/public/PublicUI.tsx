@@ -23,7 +23,8 @@ export type PublicCmsItem = {
 export function usePublicWebsite() {
   return useQuery({
     queryKey: ["public-website"],
-    queryFn: () => api<{ sections: Record<string, PublicCmsItem[]> }>("/public/website"),
+    queryFn: () =>
+      api<{ sections: Record<string, PublicCmsItem[]>; managedSections?: string[] }>("/public/website"),
     ...publicLiveOptions,
     retry: 1,
   });

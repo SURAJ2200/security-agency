@@ -9,11 +9,13 @@ import {
   type SortingState,
   type VisibilityState,
 } from "@tanstack/react-table";
-import { ArrowUpDown, Columns3, Download, Search } from "lucide-react";
+import { ArrowUpDown, Columns3, Download, FileText, Search } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TableSkeleton, UpdatingIndicator } from "@/components/ui/skeleton";
+import { toast } from "@/components/ui/toast";
+import { downloadTablePdf } from "@/lib/tablePdf";
 
 export function DataTable<T extends object>({
   data,
@@ -25,6 +27,8 @@ export function DataTable<T extends object>({
   searchPlaceholder = "Search records...",
   emptyMessage = "No records found.",
   exportFilename,
+  reportTitle,
+  reportFilters,
   toolbarExtra,
 }: {
   data: T[];
@@ -36,12 +40,15 @@ export function DataTable<T extends object>({
   searchPlaceholder?: string;
   emptyMessage?: string;
   exportFilename?: string;
+  reportTitle?: string;
+  reportFilters?: string;
   toolbarExtra?: React.ReactNode;
 }) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [showCols, setShowCols] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const table = useReactTable({
     data,
@@ -57,6 +64,18 @@ export function DataTable<T extends object>({
     initialState: { pagination: { pageSize: 10 } },
   });
 
+  const formatCellExport = (val: unknown) => {
+    if (val === null || val === undefined) return "";
+    if (typeof val === "object") {
+      try {
+        return JSON.stringify(val);
+      } catch {
+        return String(val);
+      }
+    }
+    return String(val);
+  };
+
   const handleExportCsv = () => {
     const visibleCols = table.getVisibleLeafColumns().filter((c) => c.id !== "actions");
     const headers = visibleCols.map((c) =>
@@ -65,8 +84,7 @@ export function DataTable<T extends object>({
     const rows = table.getFilteredRowModel().rows.map((row) =>
       visibleCols
         .map((col) => {
-          const val = row.getValue(col.id);
-          const str = val === null || val === undefined ? "" : String(val);
+          const str = formatCellExport(row.getValue(col.id));
           return `"${str.replaceAll('"', '""')}"`;
         })
         .join(","),
@@ -79,6 +97,47 @@ export function DataTable<T extends object>({
     a.download = exportFilename || "export.csv";
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportPdf = () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const visibleCols = table.getVisibleLeafColumns().filter((c) => c.id !== "actions");
+      const headers = visibleCols.map((c) =>
+        typeof c.columnDef.header === "string" ? c.columnDef.header : c.id,
+      );
+      const filteredRows = table.getFilteredRowModel().rows;
+      const rows = filteredRows.map((row) =>
+        visibleCols.map((col) => formatCellExport(row.getValue(col.id))),
+      );
+      const inferredTitle =
+        reportTitle ||
+        (exportFilename || "Operational Report")
+          .replace(/^(sentricore|rajcommando)-/i, "")
+          .replace(/\.csv$/i, "")
+          .replace(/[-_]+/g, " ")
+          .replace(/\b\w/g, (m) => m.toUpperCase());
+      const filtersText = [
+        reportFilters,
+        globalFilter.trim() ? `Search: "${globalFilter.trim()}"` : null,
+        `Matching rows: ${filteredRows.length}`,
+      ]
+        .filter(Boolean)
+        .join(" | ");
+      const saved = downloadTablePdf({
+        title: inferredTitle,
+        filtersSummary: filtersText,
+        headers,
+        rows,
+        filename: exportFilename || "rajcommando-report.pdf",
+      });
+      toast.success("PDF downloaded", saved);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to generate PDF");
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   return (
@@ -119,9 +178,21 @@ export function DataTable<T extends object>({
             )}
           </div>
           {exportFilename && (
-            <Button variant="outline" size="sm" onClick={handleExportCsv} className="gap-1.5">
-              <Download className="h-4 w-4" /> CSV
-            </Button>
+            <>
+              <Button variant="outline" size="sm" onClick={handleExportCsv} className="gap-1.5">
+                <Download className="h-4 w-4" /> Download CSV
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                isLoading={exportingPdf}
+                loadingText="PDF..."
+                onClick={handleExportPdf}
+                className="gap-1.5"
+              >
+                <FileText className="h-4 w-4" /> Download PDF
+              </Button>
+            </>
           )}
         </div>
       </div>

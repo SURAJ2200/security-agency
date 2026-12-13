@@ -227,30 +227,31 @@ clientCommercialRoutes.get("/deployment-requests", requireClientPerm("client.req
 
   const linkedDrIds = new Set(srRows.map((r) => r.deployment_request_id).filter(Boolean));
 
-  // 2. Direct internal deployment requests for active clients (created by staff without a prior SR)
-  let drRows: Array<Record<string, any>> = [];
-  if (ctx.clientId) {
-    drRows = (await db
-      .prepare(
-        `SELECT dr.*,
-                l.status as lead_status, l.assigned_to as lead_assigned_to,
-                (SELECT ss.status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_status,
-                (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
-                (SELECT q.status FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved' ORDER BY q.version_number DESC, q.created_at DESC LIMIT 1) as quote_status,
-                (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = dr.id ORDER BY ct.created_at DESC LIMIT 1) as contract_status,
-                (SELECT COUNT(*) FROM deployments d WHERE (
-                  SELECT linked_contract.deployment_request_id
-                  FROM contracts linked_contract
-                  WHERE linked_contract.id = d.contract_id
-                ) = dr.id AND d.status = 'active') as active_deployments_count,
-                (SELECT COUNT(*) FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved') as quotation_count
-         FROM deployment_requests dr
-         LEFT JOIN leads l ON l.id = dr.lead_id
-         WHERE dr.client_id = ?
-         ORDER BY dr.updated_at DESC, dr.created_at DESC`,
-      )
-      .all(ctx.clientId)) as Array<Record<string, any>>;
-  }
+  // 2. Direct & public-website deployment requests scoped cleanly to the authenticated client/prospect
+  const drWhere = ctx.clientId
+    ? "(dr.client_id = ? OR dr.created_by = ? OR l.customer_user_id = ?)"
+    : "(dr.created_by = ? OR l.customer_user_id = ?)";
+  const drWhereParams = ctx.clientId ? [ctx.clientId, actor.id, actor.id] : [actor.id, actor.id];
+  const drRows = (await db
+    .prepare(
+      `SELECT dr.*,
+              l.status as lead_status, l.assigned_to as lead_assigned_to,
+              (SELECT ss.status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_status,
+              (SELECT ss.review_status FROM site_surveys ss WHERE ss.deployment_request_id = dr.id ORDER BY ss.created_at DESC LIMIT 1) as survey_review_status,
+              (SELECT q.status FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved' ORDER BY q.version_number DESC, q.created_at DESC LIMIT 1) as quote_status,
+              (SELECT ct.status FROM contracts ct WHERE ct.deployment_request_id = dr.id ORDER BY ct.created_at DESC LIMIT 1) as contract_status,
+              (SELECT COUNT(*) FROM deployments d WHERE (
+                SELECT linked_contract.deployment_request_id
+                FROM contracts linked_contract
+                WHERE linked_contract.id = d.contract_id
+              ) = dr.id AND d.status = 'active') as active_deployments_count,
+              (SELECT COUNT(*) FROM quotations q WHERE q.deployment_request_id = dr.id AND q.status != 'draft' AND q.approval_status = 'approved') as quotation_count
+       FROM deployment_requests dr
+       LEFT JOIN leads l ON l.id = dr.lead_id
+       WHERE ${drWhere}
+       ORDER BY dr.updated_at DESC, dr.created_at DESC`,
+    )
+    .all(...drWhereParams)) as Array<Record<string, any>>;
 
   const mappedSr = srRows.map((r) => ({
     id: r.id,
@@ -564,9 +565,9 @@ clientCommercialRoutes.get("/deployment-requests/:id", requireClientPerm("client
 
   const drIdToLoad = sr?.resolved_deployment_request_id || sr?.deployment_request_id || (!sr ? reqId : null);
   const drScopeClause = ctx.clientId
-    ? "(dr.client_id = ? OR dr.created_by = ?)"
-    : "(dr.created_by = ? OR dr.id IN (SELECT deployment_request_id FROM service_requests WHERE user_id = ? OR created_by = ?))";
-  const drParams = ctx.clientId ? [drIdToLoad, ctx.clientId, actor.id] : [drIdToLoad, actor.id, actor.id, actor.id];
+    ? "(dr.client_id = ? OR dr.created_by = ? OR dr.id IN (SELECT deployment_request_id FROM leads WHERE customer_user_id = ? AND deployment_request_id IS NOT NULL))"
+    : "(dr.created_by = ? OR dr.id IN (SELECT deployment_request_id FROM leads WHERE customer_user_id = ? AND deployment_request_id IS NOT NULL) OR dr.id IN (SELECT deployment_request_id FROM service_requests WHERE user_id = ? OR created_by = ?))";
+  const drParams = ctx.clientId ? [drIdToLoad, ctx.clientId, actor.id, actor.id] : [drIdToLoad, actor.id, actor.id, actor.id, actor.id];
   const dr = drIdToLoad
     ? ((await db
         .prepare(

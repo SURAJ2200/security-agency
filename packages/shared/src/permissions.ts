@@ -426,12 +426,35 @@ export const DEFAULT_ROLE_PERMISSIONS: Partial<Record<Role, ModulePermissionMap>
   },
 };
 
+export const ADMIN_MODULE_PARENTS: Partial<Record<AdminModule, AdminModule>> = {
+  organization: "command_center",
+};
+
+export function normalizeAdminPermissions(permissions: ModulePermissionMap | undefined): ModulePermissionMap {
+  if (!permissions) return {};
+  const result: ModulePermissionMap = {};
+  const dashboardEnabled = Boolean(permissions.command_center?.includes("view"));
+  for (const [mod, acts] of Object.entries(permissions) as Array<[AdminModule, PermissionAction[]]>) {
+    if (!Array.isArray(acts) || acts.length === 0) continue;
+    const parent = ADMIN_MODULE_PARENTS[mod];
+    if (parent === "command_center" && !dashboardEnabled) continue;
+    if (mod === "command_center" && !dashboardEnabled) continue;
+    result[mod] = [...acts];
+  }
+  return result;
+}
+
 export function hasModulePermission(
   permissions: ModulePermissionMap | undefined,
   module: AdminModule,
   action: PermissionAction = "view",
 ): boolean {
   if (!permissions) return false;
+  const parent = ADMIN_MODULE_PARENTS[module];
+  if (parent) {
+    const parentList = permissions[parent];
+    if (!parentList?.includes("view")) return false;
+  }
   const list = permissions[module];
   if (!list) return false;
   return list.includes(action);

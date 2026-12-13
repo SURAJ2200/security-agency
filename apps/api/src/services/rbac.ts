@@ -4,6 +4,7 @@ import {
   DEFAULT_ROLE_PERMISSIONS,
   EMPLOYEE_PORTAL_MODULES,
   PORTAL_BY_ROLE,
+  normalizeAdminPermissions,
   scopeRank,
   type AdminModule,
   type DashboardWidgetKey,
@@ -340,6 +341,16 @@ export async function computeEffectiveAccess(
   const portalAccess =
     ((user.portal_access || primaryRoleRow?.portal_access || PORTAL_BY_ROLE[user.role as Role] || "employee") as PortalAccessType);
 
+  const effectiveAdminPermissions = isSuperAdmin
+    ? adminPermissions
+    : normalizeAdminPermissions(adminPermissions);
+
+  const effectiveWidgets = isSuperAdmin
+    ? Array.from(widgetSet)
+    : effectiveAdminPermissions.command_center?.includes("view")
+      ? Array.from(widgetSet)
+      : [];
+
   return {
     userId: user.id,
     isSuperAdmin,
@@ -348,9 +359,9 @@ export async function computeEffectiveAccess(
     branchId: user.branch_id,
     departmentId: user.department_id ?? null,
     employeeId: user.employee_id,
-    adminPermissions,
+    adminPermissions: effectiveAdminPermissions,
     employeeModules,
-    dashboardWidgets: Array.from(widgetSet),
+    dashboardWidgets: effectiveWidgets,
   };
 }
 

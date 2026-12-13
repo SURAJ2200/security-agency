@@ -1,6 +1,6 @@
 import { AttendanceLocation } from "@/components/admin/AttendanceLocation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clock, Download, Flag, Plus, RefreshCw, X } from "lucide-react";
+import { CheckCircle2, Clock, Download, FileText, Flag, Plus, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 import { useSupervisorPortal } from "@/components/layout/SupervisorLayout";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { translateSupStatus } from "@/lib/supervisor-i18n";
+import { downloadTablePdf, parseCsvRows } from "@/lib/tablePdf";
 import { downloadCsvContent } from "./SupervisorFoundationPages";
 
 // ─── MODULE 05: ATTENDANCE VERIFICATION, CORRECTIONS & MANUAL FALLBACK ──────
@@ -188,14 +189,26 @@ export function SupervisorAttendancePage() {
   });
 
   const exportMut = useMutation({
-    mutationFn: (reportType: "daily_attendance" | "monthly_attendance") =>
+    mutationFn: ({ reportType, format }: { reportType: "daily_attendance" | "monthly_attendance"; format: "csv" | "pdf" }) =>
       api<{ csv: string }>("/supervisor/exports", {
         method: "POST",
         json: { reportType, siteId: selectedSiteId, date, month, format: "csv" },
-      }),
-    onSuccess: (res, reportType) => {
-      downloadCsvContent(`${reportType}-${date}.csv`, res.csv);
-      toast.success("Site-scoped CSV downloaded");
+      }).then((res) => ({ ...res, reportType, format })),
+    onSuccess: ({ csv, reportType, format }) => {
+      if (format === "pdf") {
+        const { headers, rows } = parseCsvRows(csv);
+        const saved = downloadTablePdf({
+          title: `Supervisor ${reportType.replaceAll("_", " ").replace(/\b\w/g, (m) => m.toUpperCase())}`,
+          filtersSummary: `Date: ${date} | Month: ${month}${selectedSiteId ? ` | Site ID: ${selectedSiteId}` : ""}`,
+          headers: headers.length > 0 ? headers : ["Attendance Records"],
+          rows,
+          filename: `rajcommando-${reportType}-${date}.pdf`,
+        });
+        toast.success("Site-scoped PDF downloaded", saved);
+      } else {
+        downloadCsvContent(`${reportType}-${date}.csv`, csv);
+        toast.success("Site-scoped CSV downloaded");
+      }
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -217,9 +230,24 @@ export function SupervisorAttendancePage() {
         <div className="flex flex-wrap items-center gap-2">
           <Input type="date" className="w-40" value={date} onChange={(e) => setDate(e.target.value)} />
           {canSup("supervisor.reports.export") && (
-            <Button size="sm" variant="outline" onClick={() => exportMut.mutate(tab === "monthly" ? "monthly_attendance" : "daily_attendance")}>
-              <Download className="h-3.5 w-3.5" /> Export CSV
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                isLoading={exportMut.isPending && exportMut.variables?.format === "csv"}
+                onClick={() => exportMut.mutate({ reportType: tab === "monthly" ? "monthly_attendance" : "daily_attendance", format: "csv" })}
+              >
+                <Download className="h-3.5 w-3.5" /> Download CSV
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                isLoading={exportMut.isPending && exportMut.variables?.format === "pdf"}
+                onClick={() => exportMut.mutate({ reportType: tab === "monthly" ? "monthly_attendance" : "daily_attendance", format: "pdf" })}
+              >
+                <FileText className="h-3.5 w-3.5" /> Download PDF
+              </Button>
+            </>
           )}
         </div>
       </div>

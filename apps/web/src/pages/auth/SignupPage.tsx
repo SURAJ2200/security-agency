@@ -10,15 +10,16 @@ import {
 } from "lucide-react";
 import { signupSchema } from "@sentricore/shared";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, getToken } from "@/lib/api";
 import { useAuth, type AuthUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { AuthShell } from "./AuthShell";
+import { resolvePortalDestination } from "./LoginPage";
 
 type AccountType = "employee" | "supervisor" | "client";
 
@@ -74,7 +75,7 @@ type SignupResponse = {
 };
 
 export function SignupPage() {
-  const { setSession } = useAuth();
+  const { setSession, user, loading } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -88,6 +89,27 @@ export function SignupPage() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [verificationNotice, setVerificationNotice] = useState("");
+
+  if (loading && getToken()) {
+    return (
+      <AuthShell
+        badge="Create Account"
+        headline="Checking active session"
+        subtitle="Verifying your RajCommando account status..."
+      >
+        <Card className="p-8 shadow-sm">
+          <div className="space-y-4">
+            <div className="h-6 w-40 animate-pulse rounded bg-slate-100" />
+            <div className="h-11 w-full animate-pulse rounded bg-slate-100" />
+          </div>
+        </Card>
+      </AuthShell>
+    );
+  }
+
+  if (!loading && user) {
+    return <Navigate to={resolvePortalDestination(user)} replace />;
+  }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();

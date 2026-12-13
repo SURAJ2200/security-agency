@@ -1,3 +1,4 @@
+import { getSoonestAnnouncementBoundary, isAnnouncementLiveAt } from "@sentricore/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, id, nowIso } from "../db/index.js";
@@ -929,16 +930,26 @@ employeeSelfServiceRoutes.get("/messages", async (c) => {
     .prepare(`SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`)
     .all(user.id);
 
-  const announcements = await db
+  const allPublished = (await db
     .prepare(
-      `SELECT id, title, message, priority, published_at, created_at
+      `SELECT id, title, message, announcement_type, audience_role, target_location,
+              priority, cta_label, cta_url, image_url, starts_at, ends_at, expires_at,
+              status, is_enabled, published_at, created_at
        FROM announcements
-       WHERE status = 'published' AND audience_role IN ('all', 'security_guard', 'workforce_employee')
-       ORDER BY COALESCE(published_at, created_at) DESC LIMIT 20`,
+       WHERE status = 'published'
+         AND COALESCE(is_enabled, 1) = 1
+         AND audience_role IN ('all', 'security_guard', 'workforce_employee')
+         AND COALESCE(target_location, 'all') IN ('all', 'employee_portal')
+       ORDER BY COALESCE(starts_at, published_at, created_at) DESC LIMIT 40`,
     )
-    .all();
+    .all()) as Array<Record<string, any>>;
 
-  return c.json({ notifications, announcements });
+  const nowMs = Date.now();
+  const announcements = allPublished.filter((a) => isAnnouncementLiveAt(a, nowMs)).slice(0, 20);
+  const nextBoundaryAt = getSoonestAnnouncementBoundary(allPublished, nowMs);
+
+  c.header("Cache-Control", "no-store, max-age=0");
+  return c.json({ notifications, announcements, nextBoundaryAt });
 });
 
 employeeSelfServiceRoutes.post("/messages/:id/read", async (c) => {

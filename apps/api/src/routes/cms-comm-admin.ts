@@ -1,9 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
+import { computeAnnouncementLifecycleStatus } from "@sentricore/shared";
 import { Hono } from "hono";
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAdmin, requireAuth, requirePermission } from "../middleware/auth.js";
 import { auditExtended } from "../services/audit.js";
@@ -432,34 +434,186 @@ cmsAdminRoutes.post("/media/upload", requirePermission("cms", "create"), async (
 });
 
 // --- Communications ---
+const announcementSchema = z.object({
+  title: z.string().trim().min(2, "Announcement title is required (min 2 characters).").max(200),
+  message: z.string().trim().min(3, "Announcement message is required.").max(4000),
+  announcementType: z.enum(["notice", "alert", "maintenance", "update"]).default("notice"),
+  audienceRole: z.string().trim().min(1).max(60).default("all"),
+  targetLocation: z.enum(["all", "public_website", "client_portal", "employee_portal"]).default("all"),
+  priority: z.enum(["normal", "high", "urgent"]).default("normal"),
+  ctaLabel: z.string().trim().max(80).optional().nullable(),
+  ctaUrl: z.string().trim().max(500).optional().nullable(),
+  imageUrl: z.string().trim().max(500).optional().nullable(),
+  startsAt: z.string().trim().optional().nullable(),
+  endsAt: z.string().trim().optional().nullable(),
+  status: z.enum(["draft", "published", "disabled"]).default("draft"),
+  isEnabled: z.boolean().optional(),
+});
+
+function validateAnnouncementSchedule(
+  status: string,
+  startsAt: string | null | undefined,
+  endsAt: string | null | undefined,
+): string | null {
+  const startRaw = startsAt?.trim() || "";
+  const endRaw = endsAt?.trim() || "";
+  if (status === "published") {
+    if (!startRaw || !endRaw) {
+      return "Published announcements require a valid start date/time and end date/time.";
+    }
+  }
+  if (startRaw && Number.isNaN(Date.parse(startRaw))) {
+    return "Start date/time is invalid.";
+  }
+  if (endRaw && Number.isNaN(Date.parse(endRaw))) {
+    return "End date/time is invalid.";
+  }
+  if (startRaw && endRaw && Date.parse(endRaw) <= Date.parse(startRaw)) {
+    return "End date and time must be later than start date and time.";
+  }
+  return null;
+}
+
 commAdminRoutes.get("/announcements", requirePermission("communications", "view"), async (c) => {
   const user = c.get("user");
+  const rows = (await db
+    .prepare(`SELECT * FROM announcements WHERE organization_id = ? ORDER BY created_at DESC`)
+    .all(user.organization_id)) as Array<Record<string, any>>;
+  c.header("Cache-Control", "no-store, max-age=0");
   return c.json({
-    announcements: await db
-      .prepare(`SELECT * FROM announcements WHERE organization_id = ? ORDER BY created_at DESC`)
-      .all(user.organization_id),
+    announcements: rows.map((row) => ({
+      ...row,
+      lifecycleStatus: computeAnnouncementLifecycleStatus(row),
+    })),
   });
 });
 
 commAdminRoutes.post("/announcements", requirePermission("communications", "create"), async (c) => {
   const user = c.get("user");
-  const body = (await c.req.json().catch(() => ({}))) as {
-    title: string;
-    message: string;
-    audienceRole?: string;
-    priority?: string;
-  };
-  if (!body.title || !body.message) return c.json({ error: "title and message required" }, 400);
+  const parsed = announcementSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message || "Invalid announcement details" }, 400);
+  }
+  const d = parsed.data;
+  const scheduleErr = validateAnnouncementSchedule(d.status, d.startsAt, d.endsAt);
+  if (scheduleErr) return c.json({ error: scheduleErr }, 400);
+
   const aId = id("ann_");
-  await db.prepare(
-    `INSERT INTO announcements (id, organization_id, title, message, audience_role, priority, status)
-     VALUES (?, ?, ?, ?, ?, ?, 'draft')`,
-  ).run(aId, user.organization_id, body.title, body.message, body.audienceRole || "all", body.priority || "normal");
-  return c.json({ id: aId }, 201);
+  const ts = nowIso();
+  const isEnabled = d.isEnabled === false || d.status === "disabled" ? 0 : 1;
+  const dbStatus = d.status === "disabled" ? "published" : d.status;
+  const publishedAt = dbStatus === "published" ? ts : null;
+
+  await db
+    .prepare(
+      `INSERT INTO announcements (
+         id, organization_id, title, message, announcement_type, audience_role, target_location,
+         priority, cta_label, cta_url, image_url, starts_at, ends_at, expires_at,
+         status, is_enabled, published_at, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      aId,
+      user.organization_id,
+      d.title,
+      d.message,
+      d.announcementType,
+      d.audienceRole,
+      d.targetLocation,
+      d.priority,
+      d.ctaLabel?.trim() || null,
+      d.ctaUrl?.trim() || null,
+      d.imageUrl?.trim() || null,
+      d.startsAt?.trim() || null,
+      d.endsAt?.trim() || null,
+      d.endsAt?.trim() || null,
+      dbStatus,
+      isEnabled,
+      publishedAt,
+      ts,
+      ts,
+    );
+
+  return c.json({ id: aId, status: dbStatus }, 201);
+});
+
+commAdminRoutes.put("/announcements/:id", requirePermission("communications", "edit"), async (c) => {
+  const user = c.get("user");
+  const annId = c.req.param("id");
+  const existing = (await db
+    .prepare(`SELECT * FROM announcements WHERE id = ? AND organization_id = ?`)
+    .get(annId, user.organization_id)) as Record<string, any> | undefined;
+  if (!existing) return c.json({ error: "Announcement not found" }, 404);
+
+  const parsed = announcementSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message || "Invalid announcement details" }, 400);
+  }
+  const d = parsed.data;
+  const scheduleErr = validateAnnouncementSchedule(d.status, d.startsAt, d.endsAt);
+  if (scheduleErr) return c.json({ error: scheduleErr }, 400);
+
+  const ts = nowIso();
+  const isEnabled = d.isEnabled === false || d.status === "disabled" ? 0 : 1;
+  const dbStatus = d.status === "disabled" ? "published" : d.status;
+  const publishedAt = dbStatus === "published" ? existing.published_at || ts : existing.published_at;
+
+  await db
+    .prepare(
+      `UPDATE announcements SET
+         title = ?, message = ?, announcement_type = ?, audience_role = ?, target_location = ?,
+         priority = ?, cta_label = ?, cta_url = ?, image_url = ?, starts_at = ?, ends_at = ?,
+         expires_at = ?, status = ?, is_enabled = ?, published_at = ?, updated_at = ?
+       WHERE id = ?`,
+    )
+    .run(
+      d.title,
+      d.message,
+      d.announcementType,
+      d.audienceRole,
+      d.targetLocation,
+      d.priority,
+      d.ctaLabel?.trim() || null,
+      d.ctaUrl?.trim() || null,
+      d.imageUrl?.trim() || null,
+      d.startsAt?.trim() || null,
+      d.endsAt?.trim() || null,
+      d.endsAt?.trim() || null,
+      dbStatus,
+      isEnabled,
+      publishedAt,
+      ts,
+      annId,
+    );
+
+  return c.json({ ok: true, id: annId });
 });
 
 commAdminRoutes.post("/announcements/:id/publish", requirePermission("communications", "publish"), async (c) => {
-  await db.prepare(`UPDATE announcements SET status = 'published', published_at = ? WHERE id = ?`).run(nowIso(), c.req.param("id"));
+  const annId = c.req.param("id");
+  const row = (await db.prepare(`SELECT * FROM announcements WHERE id = ?`).get(annId)) as Record<string, any> | undefined;
+  if (!row) return c.json({ error: "Announcement not found" }, 404);
+  const scheduleErr = validateAnnouncementSchedule("published", row.starts_at, row.ends_at || row.expires_at);
+  if (scheduleErr) return c.json({ error: scheduleErr }, 400);
+
+  const ts = nowIso();
+  await db
+    .prepare(`UPDATE announcements SET status = 'published', is_enabled = 1, published_at = COALESCE(published_at, ?), updated_at = ? WHERE id = ?`)
+    .run(ts, ts, annId);
+  return c.json({ ok: true });
+});
+
+commAdminRoutes.post("/announcements/:id/disable", requirePermission("communications", "edit"), async (c) => {
+  await db
+    .prepare(`UPDATE announcements SET is_enabled = 0, updated_at = ? WHERE id = ?`)
+    .run(nowIso(), c.req.param("id"));
+  return c.json({ ok: true });
+});
+
+commAdminRoutes.post("/announcements/:id/enable", requirePermission("communications", "edit"), async (c) => {
+  await db
+    .prepare(`UPDATE announcements SET is_enabled = 1, updated_at = ? WHERE id = ?`)
+    .run(nowIso(), c.req.param("id"));
   return c.json({ ok: true });
 });
 

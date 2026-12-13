@@ -1,6 +1,7 @@
+import { ADMIN_NAV_GROUPS, type AdminModule } from "@sentricore/shared";
 import { useIsFetching } from "@tanstack/react-query";
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 import { RouteRobotsGuard } from "@/components/seo/SeoHead";
 import { PageSkeleton, RouteLoadingIndicator } from "@/components/ui/skeleton";
@@ -217,6 +218,25 @@ function EmployeeIndexRouter() {
 function EmployeeProfileRouter() {
   const { user } = useAuth();
   return isSimpleGuardRole(user?.role) ? <SimpleEmployeeProfilePage /> : <EmployeeProfilePage />;
+}
+
+function RequireAdminModule({ module }: { module: AdminModule }) {
+  const { can } = useAuth();
+  return can(module, "view") ? <Outlet /> : <AdminUnauthorizedPage />;
+}
+
+function AdminDefaultRedirect() {
+  const { can } = useAuth();
+  if (can("command_center", "view")) {
+    return <Navigate to="/app/admin/dashboard" replace />;
+  }
+  for (const group of ADMIN_NAV_GROUPS) {
+    const firstAllowed = group.pages.find((p) => can(p.module, p.action || "view"));
+    if (firstAllowed) {
+      return <Navigate to={firstAllowed.to} replace />;
+    }
+  }
+  return <Navigate to="/app/admin/unauthorized" replace />;
 }
 
 function GlobalRouteProgress() {
@@ -437,183 +457,224 @@ export default function App() {
         }
       >
         <Route path="/app/admin" element={<AdminLayout />}>
-          <Route index element={<Navigate to="/app/admin/dashboard" replace />} />
-          <Route path="dashboard" element={<CommandOverviewPage />} />
-          <Route path="dashboard/live" element={<LiveOperationsPage />} />
-          <Route path="dashboard/tasks" element={<MyTasksPage />} />
-          <Route path="dashboard/approvals" element={<ApprovalCenterPage />} />
-          <Route path="dashboard/activity" element={<ActivityFeedPage />} />
+          <Route index element={<AdminDefaultRedirect />} />
+          <Route element={<RequireAdminModule module="command_center" />}>
+            <Route path="dashboard" element={<CommandOverviewPage />} />
+            <Route path="dashboard/live" element={<LiveOperationsPage />} />
+            <Route path="dashboard/tasks" element={<MyTasksPage />} />
+            <Route path="dashboard/approvals" element={<ApprovalCenterPage />} />
+            <Route path="dashboard/activity" element={<ActivityFeedPage />} />
+          </Route>
           <Route path="profile" element={<AdminProfilePage />} />
           <Route path="unauthorized" element={<AdminUnauthorizedPage />} />
 
-          {/* Organization */}
-          <Route path="organization" element={<CompanyProfilePage />} />
-          <Route path="organization/branches" element={<BranchesPage />} />
-          <Route path="organization/branches/:id" element={<BranchDetailPage />} />
-          <Route path="organization/departments" element={<DepartmentsPage />} />
-          <Route path="organization/designations" element={<DesignationsPage />} />
+          {/* Organization (child of Dashboard / Command Center) */}
+          <Route element={<RequireAdminModule module="organization" />}>
+            <Route path="organization" element={<CompanyProfilePage />} />
+            <Route path="organization/branches" element={<BranchesPage />} />
+            <Route path="organization/branches/:id" element={<BranchDetailPage />} />
+            <Route path="organization/departments" element={<DepartmentsPage />} />
+            <Route path="organization/designations" element={<DesignationsPage />} />
+          </Route>
 
           {/* System Administration */}
-          <Route path="settings" element={<SystemSettingsPage />} />
-          <Route path="settings/users" element={<AdminUsersPage />} />
-          <Route path="settings/roles" element={<AccessManagementPage />} />
-          <Route path="settings/access-control" element={<AccessManagementPage />} />
-          <Route path="settings/integrations" element={<IntegrationsPage />} />
-          <Route path="settings/audit-logs" element={<AuditLogsPage />} />
-          <Route path="settings/security" element={<SecurityPage />} />
-          <Route path="settings/backup" element={<BackupRecoveryPage />} />
+          <Route element={<RequireAdminModule module="administration" />}>
+            <Route path="settings" element={<SystemSettingsPage />} />
+            <Route path="settings/users" element={<AdminUsersPage />} />
+            <Route path="settings/roles" element={<AccessManagementPage />} />
+            <Route path="settings/access-control" element={<AccessManagementPage />} />
+            <Route path="settings/integrations" element={<IntegrationsPage />} />
+            <Route path="settings/audit-logs" element={<AuditLogsPage />} />
+            <Route path="settings/security" element={<SecurityPage />} />
+            <Route path="settings/backup" element={<BackupRecoveryPage />} />
+          </Route>
 
           {/* Sales & CRM */}
-          <Route path="crm" element={<LeadsPage />} />
-          <Route path="crm/enquiries" element={<ContactEnquiriesPage />} />
-          <Route path="crm/deployment-requests" element={<DeploymentRequestsPage />} />
-          <Route path="crm/surveys" element={<SiteSurveysPage />} />
-          <Route path="crm/quotations" element={<QuotationsPage />} />
-          <Route path="crm/pipeline" element={<SalesPipelinePage />} />
-          <Route path="crm/follow-ups" element={<FollowUpsPage />} />
+          <Route element={<RequireAdminModule module="crm" />}>
+            <Route path="crm" element={<LeadsPage />} />
+            <Route path="crm/enquiries" element={<ContactEnquiriesPage />} />
+            <Route path="crm/deployment-requests" element={<DeploymentRequestsPage />} />
+            <Route path="crm/surveys" element={<SiteSurveysPage />} />
+            <Route path="crm/quotations" element={<QuotationsPage />} />
+            <Route path="crm/pipeline" element={<SalesPipelinePage />} />
+            <Route path="crm/follow-ups" element={<FollowUpsPage />} />
+          </Route>
 
           {/* Client Management */}
-          <Route path="clients" element={<AllClientsPage />} />
-          <Route path="clients/:id" element={<ClientDetailPage />} />
-          <Route path="clients/contacts" element={<ClientContactsPage />} />
-          <Route path="clients/sites" element={<ClientSitesPage />} />
-          <Route path="clients/accounts" element={<ClientAccountsPage />} />
-          <Route path="clients/service-requests" element={<ServiceRequestsPage />} />
-          <Route path="clients/contracts" element={<ContractsPage />} />
-          <Route path="clients/renewals" element={<RenewalsPage />} />
+          <Route element={<RequireAdminModule module="clients" />}>
+            <Route path="clients" element={<AllClientsPage />} />
+            <Route path="clients/:id" element={<ClientDetailPage />} />
+            <Route path="clients/contacts" element={<ClientContactsPage />} />
+            <Route path="clients/sites" element={<ClientSitesPage />} />
+            <Route path="clients/accounts" element={<ClientAccountsPage />} />
+            <Route path="clients/service-requests" element={<ServiceRequestsPage />} />
+            <Route path="clients/contracts" element={<ContractsPage />} />
+            <Route path="clients/renewals" element={<RenewalsPage />} />
+          </Route>
 
           {/* Employee Management */}
-          <Route path="employees" element={<AllEmployeesPage />} />
-          <Route path="employees/new" element={<AddEmployeeWizardPage />} />
-          <Route path="employees/:id" element={<EmployeeDetailPage />} />
-          <Route path="employees/documents" element={<EmployeeDocumentsPage />} />
-          <Route path="employees/verification" element={<VerificationPage />} />
-          <Route path="employees/training" element={<TrainingPage />} />
-          <Route path="employees/id-cards" element={<DigitalIdCardsPage />} />
-          <Route path="employees/deployments" element={<DeploymentHistoryPage />} />
-          <Route path="employees/exit" element={<EmployeeExitPage />} />
+          <Route element={<RequireAdminModule module="employees" />}>
+            <Route path="employees" element={<AllEmployeesPage />} />
+            <Route path="employees/new" element={<AddEmployeeWizardPage />} />
+            <Route path="employees/:id" element={<EmployeeDetailPage />} />
+            <Route path="employees/documents" element={<EmployeeDocumentsPage />} />
+            <Route path="employees/verification" element={<VerificationPage />} />
+            <Route path="employees/training" element={<TrainingPage />} />
+            <Route path="employees/id-cards" element={<DigitalIdCardsPage />} />
+            <Route path="employees/deployments" element={<DeploymentHistoryPage />} />
+            <Route path="employees/exit" element={<EmployeeExitPage />} />
+          </Route>
 
           {/* Recruitment */}
-          <Route path="recruitment" element={<JobListingsPage />} />
-          <Route path="recruitment/applications" element={<ApplicationsPage />} />
-          <Route path="recruitment/pipeline" element={<CandidatePipelinePage />} />
-          <Route path="recruitment/interviews" element={<InterviewsPage />} />
-          <Route path="recruitment/onboarding" element={<OnboardingPage />} />
+          <Route element={<RequireAdminModule module="recruitment" />}>
+            <Route path="recruitment" element={<JobListingsPage />} />
+            <Route path="recruitment/applications" element={<ApplicationsPage />} />
+            <Route path="recruitment/pipeline" element={<CandidatePipelinePage />} />
+            <Route path="recruitment/interviews" element={<InterviewsPage />} />
+            <Route path="recruitment/onboarding" element={<OnboardingPage />} />
+          </Route>
 
           {/* Deployments & Rosters */}
-          <Route path="deployments" element={<AllDeploymentsPage />} />
-          <Route path="deployments/new" element={<CreateDeploymentPage />} />
-          <Route path="deployments/assignments" element={<SiteAssignmentsPage />} />
-          <Route path="deployments/availability" element={<WorkforceAvailabilityPage />} />
-          <Route path="deployments/changes" element={<DeploymentChangesPage />} />
+          <Route element={<RequireAdminModule module="deployments" />}>
+            <Route path="deployments" element={<AllDeploymentsPage />} />
+            <Route path="deployments/new" element={<CreateDeploymentPage />} />
+            <Route path="deployments/assignments" element={<SiteAssignmentsPage />} />
+            <Route path="deployments/availability" element={<WorkforceAvailabilityPage />} />
+            <Route path="deployments/changes" element={<DeploymentChangesPage />} />
+          </Route>
 
           {/* Duty & Payroll (6 independent pages; legacy routes preserved below) */}
           <Route path="workforce-operations" element={<Navigate to="/app/admin/duty/roster" replace />} />
-          <Route path="duty/roster" element={<ShiftRosterPage />} />
-          <Route path="duty/attendance" element={<AttendanceMonitorPage />} />
-          <Route path="duty/timesheets" element={<TimesheetsPage />} />
-          <Route path="duty/finalization" element={<FinalizationPage />} />
-          <Route path="duty/payroll" element={<PayrollManagementPage />} />
-          <Route path="duty/payments" element={<SalaryPaymentsPage />} />
+          <Route element={<RequireAdminModule module="rosters" />}>
+            <Route path="duty/roster" element={<ShiftRosterPage />} />
+            <Route path="rosters/templates" element={<ShiftTemplatesPage />} />
+            <Route path="rosters" element={<DutyRosterPage />} />
+            <Route path="rosters/assignments" element={<ShiftAssignmentsPage />} />
+            <Route path="rosters/uncovered" element={<UncoveredShiftsPage />} />
+            <Route path="rosters/changes" element={<ShiftChangesPage />} />
+          </Route>
+          <Route element={<RequireAdminModule module="attendance" />}>
+            <Route path="duty/attendance" element={<AttendanceMonitorPage />} />
+            <Route path="duty/timesheets" element={<TimesheetsPage />} />
+            <Route path="duty/finalization" element={<FinalizationPage />} />
+            <Route path="attendance" element={<LiveAttendancePage />} />
+            <Route path="attendance/daily" element={<DailyAttendancePage />} />
+            <Route path="attendance/monthly" element={<MonthlyAttendancePage />} />
+            <Route path="attendance/corrections" element={<AttendanceCorrectionsPage />} />
+            <Route path="attendance/overtime" element={<OvertimePage />} />
+            <Route path="attendance/finalization" element={<AttendanceFinalizationPage />} />
+          </Route>
+          <Route element={<RequireAdminModule module="payroll" />}>
+            <Route path="duty/payroll" element={<PayrollManagementPage />} />
+            <Route path="duty/payments" element={<SalaryPaymentsPage />} />
+          </Route>
 
-          <Route path="rosters/templates" element={<ShiftTemplatesPage />} />
-          <Route path="rosters" element={<DutyRosterPage />} />
-          <Route path="rosters/assignments" element={<ShiftAssignmentsPage />} />
-          <Route path="rosters/uncovered" element={<UncoveredShiftsPage />} />
-          <Route path="rosters/changes" element={<ShiftChangesPage />} />
+          <Route element={<RequireAdminModule module="replacements" />}>
+            <Route path="replacements" element={<ReplacementRequestsPage />} />
+            <Route path="replacements/available" element={<AvailableReplacementWorkforcePage />} />
+            <Route path="replacements/approvals" element={<ReplacementApprovalPage />} />
+            <Route path="replacements/history" element={<ReplacementHistoryPage />} />
+          </Route>
 
-          {/* Attendance, Replacements & HR */}
-          <Route path="attendance" element={<LiveAttendancePage />} />
-          <Route path="attendance/daily" element={<DailyAttendancePage />} />
-          <Route path="attendance/monthly" element={<MonthlyAttendancePage />} />
-          <Route path="attendance/corrections" element={<AttendanceCorrectionsPage />} />
-          <Route path="attendance/overtime" element={<OvertimePage />} />
-          <Route path="attendance/finalization" element={<AttendanceFinalizationPage />} />
-
-          <Route path="replacements" element={<ReplacementRequestsPage />} />
-          <Route path="replacements/available" element={<AvailableReplacementWorkforcePage />} />
-          <Route path="replacements/approvals" element={<ReplacementApprovalPage />} />
-          <Route path="replacements/history" element={<ReplacementHistoryPage />} />
-
-          <Route path="hr" element={<LeaveRequestsPage />} />
-          <Route path="hr/balances" element={<LeaveBalancesPage />} />
-          <Route path="hr/policies" element={<LeavePoliciesPage />} />
-          <Route path="hr/holidays" element={<HolidayCalendarPage />} />
-          <Route path="hr/grievances" element={<GrievancesPage />} />
+          <Route element={<RequireAdminModule module="hr" />}>
+            <Route path="hr" element={<LeaveRequestsPage />} />
+            <Route path="hr/balances" element={<LeaveBalancesPage />} />
+            <Route path="hr/policies" element={<LeavePoliciesPage />} />
+            <Route path="hr/holidays" element={<HolidayCalendarPage />} />
+            <Route path="hr/grievances" element={<GrievancesPage />} />
+          </Route>
 
           {/* Field Operations & Incidents */}
-          <Route path="operations" element={<SupervisorsPage />} />
-          <Route path="operations/checkpoints" element={<PatrolCheckpointsPage />} />
-          <Route path="operations/patrols" element={<PatrolLogsPage />} />
-          <Route path="operations/inspections" element={<SiteInspectionsPage />} />
-          <Route path="operations/corrective-actions" element={<CorrectiveActionsPage />} />
+          <Route element={<RequireAdminModule module="operations" />}>
+            <Route path="operations" element={<SupervisorsPage />} />
+            <Route path="operations/checkpoints" element={<PatrolCheckpointsPage />} />
+            <Route path="operations/patrols" element={<PatrolLogsPage />} />
+            <Route path="operations/inspections" element={<SiteInspectionsPage />} />
+            <Route path="operations/corrective-actions" element={<CorrectiveActionsPage />} />
+          </Route>
 
-          <Route path="incidents" element={<AllIncidentsPage />} />
-          <Route path="incidents/emergencies" element={<EmergencyAlertsPage />} />
-          <Route path="incidents/complaints" element={<ClientComplaintsPage />} />
-          <Route path="incidents/tickets" element={<SupportTicketsPage />} />
-          <Route path="incidents/escalation-rules" element={<EscalationRulesPage />} />
+          <Route element={<RequireAdminModule module="incidents" />}>
+            <Route path="incidents" element={<AllIncidentsPage />} />
+            <Route path="incidents/emergencies" element={<EmergencyAlertsPage />} />
+            <Route path="incidents/complaints" element={<ClientComplaintsPage />} />
+            <Route path="incidents/tickets" element={<SupportTicketsPage />} />
+            <Route path="incidents/escalation-rules" element={<EscalationRulesPage />} />
+          </Route>
 
           {/* Payroll & Finance */}
-          <Route path="payroll" element={<PayrollRunsPage />} />
-          <Route path="payroll/structures" element={<SalaryStructuresPage />} />
-          <Route path="payroll/adjustments" element={<SalaryAdjustmentsPage />} />
-          <Route path="payroll/statutory" element={<StatutoryComponentsPage />} />
-          <Route path="payroll/approval" element={<PayrollApprovalPage />} />
-          <Route path="payroll/payslips" element={<PayslipsPage />} />
-          <Route path="payroll/payments" element={<SalaryPaymentRecordsPage />} />
+          <Route element={<RequireAdminModule module="payroll" />}>
+            <Route path="payroll" element={<PayrollRunsPage />} />
+            <Route path="payroll/structures" element={<SalaryStructuresPage />} />
+            <Route path="payroll/adjustments" element={<SalaryAdjustmentsPage />} />
+            <Route path="payroll/statutory" element={<StatutoryComponentsPage />} />
+            <Route path="payroll/approval" element={<PayrollApprovalPage />} />
+            <Route path="payroll/payslips" element={<PayslipsPage />} />
+            <Route path="payroll/payments" element={<SalaryPaymentRecordsPage />} />
+          </Route>
 
-          <Route path="finance/overview" element={<FinanceOverviewPage />} />
-          <Route path="finance" element={<InvoicesPage />} />
-          <Route path="finance/payments" element={<PaymentsPage />} />
-          <Route path="finance/outstanding" element={<OutstandingBalancesPage />} />
-          <Route path="finance/credit-notes" element={<CreditNotesPage />} />
-          <Route path="finance/reports" element={<FinancialReportsPage />} />
+          <Route element={<RequireAdminModule module="finance" />}>
+            <Route path="finance/overview" element={<FinanceOverviewPage />} />
+            <Route path="finance" element={<InvoicesPage />} />
+            <Route path="finance/payments" element={<PaymentsPage />} />
+            <Route path="finance/outstanding" element={<OutstandingBalancesPage />} />
+            <Route path="finance/credit-notes" element={<CreditNotesPage />} />
+            <Route path="finance/reports" element={<FinancialReportsPage />} />
+          </Route>
 
           {/* Inventory & Compliance */}
-          <Route path="inventory" element={<InventoryItemsPage />} />
-          <Route path="inventory/movements" element={<StockMovementsPage />} />
-          <Route path="inventory/issuance" element={<EquipmentIssuancePage />} />
-          <Route path="inventory/returns" element={<ReturnsPage />} />
-          <Route path="inventory/alerts" element={<StockAlertsPage />} />
+          <Route element={<RequireAdminModule module="inventory" />}>
+            <Route path="inventory" element={<InventoryItemsPage />} />
+            <Route path="inventory/movements" element={<StockMovementsPage />} />
+            <Route path="inventory/issuance" element={<EquipmentIssuancePage />} />
+            <Route path="inventory/returns" element={<ReturnsPage />} />
+            <Route path="inventory/alerts" element={<StockAlertsPage />} />
+          </Route>
 
-          <Route path="compliance" element={<AgencyLicensesPage />} />
-          <Route path="compliance/psara" element={<PsaraRecordsPage />} />
-          <Route path="compliance/employees" element={<EmployeeCompliancePage />} />
-          <Route path="compliance/insurance" element={<InsurancePage />} />
-          <Route path="compliance/expiring" element={<ExpiringDocumentsPage />} />
+          <Route element={<RequireAdminModule module="compliance" />}>
+            <Route path="compliance" element={<AgencyLicensesPage />} />
+            <Route path="compliance/psara" element={<PsaraRecordsPage />} />
+            <Route path="compliance/employees" element={<EmployeeCompliancePage />} />
+            <Route path="compliance/insurance" element={<InsurancePage />} />
+            <Route path="compliance/expiring" element={<ExpiringDocumentsPage />} />
+          </Route>
 
           {/* Website CMS & Communications */}
-          <Route path="cms" element={<CmsSectionPage sectionType="homepage" title="Homepage CMS" description="Manage hero headline, CTAs and featured homepage blocks." />} />
-          <Route path="cms/pages" element={<CmsSectionPage sectionType="company_page" title="Company Pages" description="Manage About, Why Choose Us, Technology, Privacy and Terms." />} />
-          <Route path="cms/leadership" element={<CmsSectionPage sectionType="leadership" title="Leadership & Team" description="Manage approved leadership and team member profiles." />} />
-          <Route path="cms/services" element={<CmsSectionPage sectionType="service" title="Services CMS" description="Manage published security service offerings." />} />
-          <Route path="cms/industries" element={<CmsSectionPage sectionType="industry" title="Industries CMS" description="Manage industry landing-page content." />} />
-          <Route path="cms/statistics" element={<CmsSectionPage sectionType="statistic" title="Statistics CMS" description="Manage verified company statistics (label demo metrics clearly)." />} />
-          <Route path="cms/testimonials" element={<CmsSectionPage sectionType="testimonial" title="Testimonials CMS" description="Manage authorized client testimonials." />} />
-          <Route path="cms/case-studies" element={<CmsSectionPage sectionType="case_study" title="Case Studies CMS" description="Manage authorized client case studies." />} />
-          <Route path="cms/certifications" element={<CmsSectionPage sectionType="certification" title="Certifications CMS" description="Manage agency certifications and supporting references." />} />
-          <Route path="cms/blog" element={<CmsSectionPage sectionType="blog" title="Blog CMS" description="Manage blog articles, categories and publish dates." />} />
-          <Route path="cms/faqs" element={<CmsSectionPage sectionType="faq" title="FAQs CMS" description="Manage frequently asked questions." />} />
-          <Route path="cms/media" element={<CmsSectionPage sectionType="media" title="Media Library" description="Manage public media assets separately from confidential documents." />} />
-          <Route path="cms/navigation" element={<CmsSectionPage sectionType="navigation" title="Navigation & Footer" description="Manage header links, footer link groups and CTAs." />} />
-          <Route path="cms/settings" element={<CmsSectionPage sectionType="website_setting" title="Website Settings" description="Manage company contact details, logo, address and footer settings." />} />
-          <Route path="cms/seo" element={<CmsSectionPage sectionType="seo" title="SEO Settings" description="Manage meta titles, descriptions, canonical URLs and sitemap." />} />
-          <Route path="cms/history" element={<CmsSectionPage sectionType="history" title="Content History" description="Audit trail of CMS edits, publications, archives and media uploads." />} />
+          <Route element={<RequireAdminModule module="cms" />}>
+            <Route path="cms" element={<CmsSectionPage sectionType="homepage" title="Homepage CMS" description="Manage hero headline, CTAs and featured homepage blocks." />} />
+            <Route path="cms/pages" element={<CmsSectionPage sectionType="company_page" title="Company Pages" description="Manage About, Why Choose Us, Technology, Privacy and Terms." />} />
+            <Route path="cms/leadership" element={<CmsSectionPage sectionType="leadership" title="Leadership & Team" description="Manage approved leadership and team member profiles." />} />
+            <Route path="cms/services" element={<CmsSectionPage sectionType="service" title="Services CMS" description="Manage published security service offerings." />} />
+            <Route path="cms/industries" element={<CmsSectionPage sectionType="industry" title="Industries CMS" description="Manage industry landing-page content." />} />
+            <Route path="cms/statistics" element={<CmsSectionPage sectionType="statistic" title="Statistics CMS" description="Manage verified company statistics (label demo metrics clearly)." />} />
+            <Route path="cms/testimonials" element={<CmsSectionPage sectionType="testimonial" title="Testimonials CMS" description="Manage authorized client testimonials." />} />
+            <Route path="cms/case-studies" element={<CmsSectionPage sectionType="case_study" title="Case Studies CMS" description="Manage authorized client case studies." />} />
+            <Route path="cms/certifications" element={<CmsSectionPage sectionType="certification" title="Certifications CMS" description="Manage agency certifications and supporting references." />} />
+            <Route path="cms/blog" element={<CmsSectionPage sectionType="blog" title="Blog CMS" description="Manage blog articles, categories and publish dates." />} />
+            <Route path="cms/faqs" element={<CmsSectionPage sectionType="faq" title="FAQs CMS" description="Manage frequently asked questions." />} />
+            <Route path="cms/media" element={<CmsSectionPage sectionType="media" title="Media Library" description="Manage public media assets separately from confidential documents." />} />
+            <Route path="cms/navigation" element={<CmsSectionPage sectionType="navigation" title="Navigation & Footer" description="Manage header links, footer link groups and CTAs." />} />
+            <Route path="cms/settings" element={<CmsSectionPage sectionType="website_setting" title="Website Settings" description="Manage company contact details, logo, address and footer settings." />} />
+            <Route path="cms/seo" element={<CmsSectionPage sectionType="seo" title="SEO Settings" description="Manage meta titles, descriptions, canonical URLs and sitemap." />} />
+            <Route path="cms/history" element={<CmsSectionPage sectionType="history" title="Content History" description="Audit trail of CMS edits, publications, archives and media uploads." />} />
+          </Route>
 
-          <Route path="communications" element={<NotificationsPage />} />
-          <Route path="communications/announcements" element={<AnnouncementsPage />} />
-          <Route path="communications/templates" element={<MessageTemplatesPage />} />
-          <Route path="communications/delivery-logs" element={<DeliveryLogsPage />} />
+          <Route element={<RequireAdminModule module="communications" />}>
+            <Route path="communications" element={<NotificationsPage />} />
+            <Route path="communications/announcements" element={<AnnouncementsPage />} />
+            <Route path="communications/templates" element={<MessageTemplatesPage />} />
+            <Route path="communications/delivery-logs" element={<DeliveryLogsPage />} />
+          </Route>
 
           {/* Reports & Analytics */}
-          <Route path="reports" element={<ReportViewPage reportType="attendance" title="Attendance Reports" description="Daily, monthly and manual attendance summary." />} />
-          <Route path="reports/deployments" element={<ReportViewPage reportType="deployments" title="Deployment Reports" description="Site coverage and staffing utilization." />} />
-          <Route path="reports/employees" element={<ReportViewPage reportType="employees" title="Employee Reports" description="Workforce strength, verification and training." />} />
-          <Route path="reports/clients" element={<ReportViewPage reportType="clients" title="Client Reports" description="Client growth, sites and contracts." />} />
-          <Route path="reports/financial" element={<ReportViewPage reportType="financial" title="Financial Reports" description="Invoiced revenue and payment status." />} />
-          <Route path="reports/branches" element={<ReportViewPage reportType="branches" title="Branch Performance" description="Branch-wise active workforce comparison." />} />
-          <Route path="reports/exports" element={<ExportHistoryPage />} />
+          <Route element={<RequireAdminModule module="reports" />}>
+            <Route path="reports" element={<ReportViewPage reportType="attendance" title="Attendance Reports" description="Daily, monthly and manual attendance summary." />} />
+            <Route path="reports/deployments" element={<ReportViewPage reportType="deployments" title="Deployment Reports" description="Site coverage and staffing utilization." />} />
+            <Route path="reports/employees" element={<ReportViewPage reportType="employees" title="Employee Reports" description="Workforce strength, verification and training." />} />
+            <Route path="reports/clients" element={<ReportViewPage reportType="clients" title="Client Reports" description="Client growth, sites and contracts." />} />
+            <Route path="reports/financial" element={<ReportViewPage reportType="financial" title="Financial Reports" description="Invoiced revenue and payment status." />} />
+            <Route path="reports/branches" element={<ReportViewPage reportType="branches" title="Branch Performance" description="Branch-wise active workforce comparison." />} />
+            <Route path="reports/exports" element={<ExportHistoryPage />} />
+          </Route>
 
           <Route path="*" element={<AdminNotFoundPage />} />
         </Route>

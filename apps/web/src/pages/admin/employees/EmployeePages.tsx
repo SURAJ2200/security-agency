@@ -110,15 +110,44 @@ export function AllEmployeesPage() {
             setExporting(true);
             try {
               await exportDirectory(
-                `/employees/admin?status=${statusFilter}&search=${encodeURIComponent(search)}`, "employees", ["employee_code", "full_name", "designation", "branch_name", "assigned_site", "status", "verification_status", "training_status"], "employees.csv"
+                `/employees/admin?status=${statusFilter}&search=${encodeURIComponent(search)}`, "employees", ["employee_code", "full_name", "designation", "branch_name", "assigned_site", "status", "verification_status", "training_status"], "rajcommando-employees.csv"
               );
+              toast.success("Employees CSV downloaded");
             } catch (error) {
               toast.error(error instanceof Error ? error.message : "Export failed");
             } finally {
               setExporting(false);
             }
           }}>
-          {exporting ? "Exporting..." : "Export all matching records"}
+          {exporting ? "Exporting..." : "Download CSV (All)"}
+        </Button>
+        <Button variant="outline" disabled={exporting}
+          onClick={async () => {
+            if (exporting) return;
+            setExporting(true);
+            try {
+              await exportDirectory(
+                `/employees/admin?status=${statusFilter}&search=${encodeURIComponent(search)}`,
+                "employees",
+                ["employee_code", "full_name", "designation", "branch_name", "assigned_site", "status", "verification_status", "training_status"],
+                "rajcommando-employees.pdf",
+                {
+                  format: "pdf",
+                  title: "Employees Directory Report",
+                  filtersSummary: [
+                    `Status: ${statusFilter}`,
+                    search ? `Search: "${search}"` : null,
+                  ].filter(Boolean).join(" | "),
+                },
+              );
+              toast.success("Employees PDF downloaded");
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "PDF export failed");
+            } finally {
+              setExporting(false);
+            }
+          }}>
+          {exporting ? "Exporting..." : "Download PDF (All)"}
         </Button>
       </div>
       <p className="text-xs text-slategray">

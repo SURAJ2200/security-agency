@@ -1,6 +1,6 @@
 import { EMPLOYEE_PORTAL_MODULES, type EmployeeModuleKey } from "@sentricore/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Download, Plus, Printer, ShieldAlert, XCircle } from "lucide-react";
+import { CheckCircle2, Download, FileText, Plus, Printer, ShieldAlert, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { DashboardSkeleton, ListSkeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { downloadTablePdf } from "@/lib/tablePdf";
 
 const CARD_META: Record<string, { label: string; route?: string }> = {
   kpi_my_leads: { label: "Assigned Leads", route: "/app/employee/m/leads" },
@@ -308,6 +309,25 @@ export function DynamicEmployeeModulePage() {
     URL.revokeObjectURL(url);
   }
 
+  function exportPdf() {
+    try {
+      const headers = rows.length > 0 ? Object.keys(rows[0]).filter((k) => k !== "id") : ["Records"];
+      const formattedHeaders = headers.map((h) =>
+        h.replace(/[_-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()),
+      );
+      const saved = downloadTablePdf({
+        title: `${modInfo?.label || moduleKey || "Module"} Report`,
+        filtersSummary: `Scope: ${data?.scope || "own"} | Rows: ${rows.length}`,
+        headers: formattedHeaders,
+        rows: rows.map((r) => headers.map((h) => r[h] ?? "")),
+        filename: `rajcommando-${moduleKey || "records"}.pdf`,
+      });
+      toast.success("PDF downloaded", saved);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to generate PDF");
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -322,10 +342,16 @@ export function DynamicEmployeeModulePage() {
               </Button>
             )}
             {(actions.includes("export") || actions.includes("download")) && (
-              <Button size="sm" variant="outline" onClick={exportCsv}>
-                <Download className="h-4 w-4" />
-                Export CSV
-              </Button>
+              <>
+                <Button size="sm" variant="outline" onClick={exportCsv}>
+                  <Download className="h-4 w-4" />
+                  Download CSV
+                </Button>
+                <Button size="sm" variant="outline" onClick={exportPdf}>
+                  <FileText className="h-4 w-4" />
+                  Download PDF
+                </Button>
+              </>
             )}
             {actions.includes("print") && (
               <Button size="sm" variant="outline" onClick={() => window.print()}>

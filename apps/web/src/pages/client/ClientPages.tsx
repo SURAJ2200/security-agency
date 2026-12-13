@@ -7,6 +7,8 @@ import { api } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { DashboardSkeleton } from "@/components/ui/skeleton";
+import { toast } from "@/components/ui/toast";
+import { downloadTablePdf } from "@/lib/tablePdf";
 
 export function ClientDashboard() {
   const [data, setData] = useState<any>(null);
@@ -93,11 +95,36 @@ export function ClientAttendance() {
     a.download = "attendance.csv";
     a.click();
   };
+  const exportPdf = () => {
+    try {
+      const saved = downloadTablePdf({
+        title: "Client Attendance Records",
+        filtersSummary: `Records: ${rows.length}`,
+        headers: ["Employee", "Code", "Site", "Type", "Recorded At", "Status", "Late (min)"],
+        rows: rows.map((r) => [
+          r.full_name,
+          r.employee_code,
+          r.site_name,
+          r.type,
+          r.recorded_at,
+          r.validation_status,
+          r.late_minutes ?? 0,
+        ]),
+        filename: "rajcommando-client-attendance.pdf",
+      });
+      toast.success("PDF downloaded", saved);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to generate PDF");
+    }
+  };
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">Attendance</h1>
-        <Button variant="outline" onClick={exportCsv}>Export CSV</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={exportCsv}>Download CSV</Button>
+          <Button variant="outline" onClick={exportPdf}>Download PDF</Button>
+        </div>
       </div>
       <div className="space-y-2">
         {rows.map((r) => (

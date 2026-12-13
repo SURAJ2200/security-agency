@@ -1,24 +1,39 @@
-import { PORTAL_BY_ROLE, resolvePostLoginDestination } from "@sentricore/shared";
+import {
+  ADMIN_NAV_GROUPS,
+  PORTAL_BY_ROLE,
+  hasModulePermission,
+  resolvePostLoginDestination,
+} from "@sentricore/shared";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
+import { getToken } from "@/lib/api";
 import { useAuth, type AuthUser } from "@/lib/auth";
 import { AuthShell } from "./AuthShell";
 
 export function resolvePortalDestination(user: AuthUser): string {
   const portal = user.portalAccess || PORTAL_BY_ROLE[user.role] || "employee";
-  if (portal === "admin") return "/app/admin/dashboard";
+  if (portal === "admin") {
+    if (user.role === "super_admin" || hasModulePermission(user.permissions, "command_center", "view")) {
+      return "/app/admin/dashboard";
+    }
+    for (const grp of ADMIN_NAV_GROUPS) {
+      const allowed = grp.pages.find((p) => hasModulePermission(user.permissions, p.module, p.action || "view"));
+      if (allowed) return allowed.to;
+    }
+    return "/app/admin";
+  }
   if (portal === "client") return "/app/client";
   if (portal === "supervisor") return "/app/supervisor/dashboard";
   return "/app/employee";
 }
 
 export function LoginPage() {
-  const { login } = useAuth();
+  const { login, user, loading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = (location.state as { from?: string } | null)?.from;
@@ -32,6 +47,33 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const { toast } = useToast();
+
+  if (loading && getToken()) {
+    return (
+      <AuthShell
+        badge="Account Sign In"
+        headline="Restoring your session"
+        subtitle="Checking your active RajCommando portal credentials..."
+      >
+        <Card className="p-8 shadow-sm">
+          <div className="space-y-4">
+            <div className="h-6 w-40 animate-pulse rounded bg-slate-100" />
+            <div className="h-11 w-full animate-pulse rounded bg-slate-100" />
+            <div className="h-11 w-full animate-pulse rounded bg-slate-100" />
+          </div>
+        </Card>
+      </AuthShell>
+    );
+  }
+
+  if (!loading && user) {
+    return (
+      <Navigate
+        to={resolvePostLoginDestination(user, redirectTo, resolvePortalDestination(user))}
+        replace
+      />
+    );
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

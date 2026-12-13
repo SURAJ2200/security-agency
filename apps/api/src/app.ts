@@ -4,6 +4,7 @@ import { logger } from "hono/logger";
 import { initSchema, pool, verifyDatabasePrepared } from "./db/index.js";
 import { seedIfEmpty } from "./db/seed.js";
 import { seedFoundationData } from "./db/seed-foundation.js";
+import { ensureCmsContentSyncedOnce } from "./db/sync-cms-content.js";
 import {
   rateLimit,
   postgresRateCounter, redisRateCounter
@@ -57,6 +58,7 @@ async function ensureAppInitialized(): Promise<void> {
       await seedIfEmpty();
       await seedFoundationData();
       await ensureDefaultRbacRoles();
+      await ensureCmsContentSyncedOnce();
     })().catch((err) => {
       initPromise = null;
       throw err;

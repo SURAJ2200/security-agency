@@ -1,3 +1,4 @@
+import { getSoonestAnnouncementBoundary, isAnnouncementLiveAt } from "@sentricore/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, id, nowIso } from "../../db/index.js";
@@ -158,20 +159,28 @@ clientSupportNotificationRoutes.get("/notifications", requireClientPerm("client.
     )
     .all(user.id);
 
-  const announcements = await db
+  const allPublished = (await db
     .prepare(
-      `SELECT id, title, message, audience_role, priority, published_at, created_at
+      `SELECT id, title, message, announcement_type, audience_role, target_location,
+              priority, cta_label, cta_url, image_url, starts_at, ends_at, expires_at,
+              status, is_enabled, published_at, created_at
        FROM announcements
        WHERE status = 'published'
+         AND COALESCE(is_enabled, 1) = 1
          AND audience_role IN ('all', 'client', 'client_org_admin', 'client_site_manager')
-       ORDER BY COALESCE(published_at, created_at) DESC
-       LIMIT 30`,
+         AND COALESCE(target_location, 'all') IN ('all', 'client_portal')
+       ORDER BY COALESCE(starts_at, published_at, created_at) DESC
+       LIMIT 40`,
     )
-    .all();
+    .all()) as Array<Record<string, any>>;
 
+  const nowMs = Date.now();
+  const announcements = allPublished.filter((a) => isAnnouncementLiveAt(a, nowMs)).slice(0, 30);
+  const nextBoundaryAt = getSoonestAnnouncementBoundary(allPublished, nowMs);
   const unreadCount = (notifications as any[]).filter((n) => !n.read_at).length;
 
-  return c.json({ notifications, announcements, unreadCount });
+  c.header("Cache-Control", "no-store, max-age=0");
+  return c.json({ notifications, announcements, unreadCount, nextBoundaryAt });
 });
 
 clientSupportNotificationRoutes.post("/notifications/:id/read", requireClientPerm("client.notifications.manage"), async (c) => {

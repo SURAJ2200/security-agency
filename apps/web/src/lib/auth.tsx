@@ -16,6 +16,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -57,9 +58,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const lastRefreshAtRef = useRef(0);
 
   const refresh = useCallback(async () => {
     const sessionToken = getToken();
+    lastRefreshAtRef.current = Date.now();
     if (!sessionToken) {
       void queryClient.cancelQueries();
       queryClient.clear();
@@ -102,17 +105,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Token changes are detected via the storage event; a tab that signs out
   // after we loaded also gets caught by a visibility refresh.
   useEffect(() => {
+    const refreshIfStale = () => {
+      if (!getToken()) return;
+      if (Date.now() - lastRefreshAtRef.current < 4_000) return;
+      void refresh();
+    };
     const onStorage = (e: StorageEvent) => {
       if (e.key === "sentricore_token") void refresh();
     };
     const onVisibility = () => {
-      if (document.visibilityState === "visible") void refresh();
+      if (document.visibilityState === "visible") refreshIfStale();
+    };
+    const onFocus = () => refreshIfStale();
+    const onForceRefresh = () => {
+      if (Date.now() - lastRefreshAtRef.current < 1_000) return;
+      void refresh();
     };
     window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("sc:auth-refresh", onForceRefresh);
     document.addEventListener("visibilitychange", onVisibility);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible" && getToken()) {
+        void refresh();
+      }
+    }, 20_000);
     return () => {
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("sc:auth-refresh", onForceRefresh);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(intervalId);
     };
   }, [refresh]);
 

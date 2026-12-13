@@ -1,4 +1,17 @@
-import type { DataAccessScope, RbacAction } from "@sentricore/shared";
+import {
+  ADMIN_MODULES,
+  ADMIN_MODULE_LABELS,
+  ADMIN_MODULE_PARENTS,
+  ADMIN_NAV_GROUPS,
+  DEFAULT_ROLE_PERMISSIONS,
+  hasModulePermission,
+  type AdminModule,
+  type DataAccessScope,
+  type ModulePermissionMap,
+  type PermissionAction,
+  type RbacAction,
+  type Role,
+} from "@sentricore/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, LayoutDashboard, Plus, Shield, UserCheck, Users } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -10,9 +23,11 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 export function AccessManagementPage() {
   const qc = useQueryClient();
+  const { refresh } = useAuth();
   const [tab, setTab] = useState<"roles" | "dashboards" | "users">("roles");
   const [selectedRoleCode, setSelectedRoleCode] = useState("hr_manager");
   const [showNewRole, setShowNewRole] = useState(false);
@@ -29,6 +44,7 @@ export function AccessManagementPage() {
     portalAccess: string;
     dataScope: DataAccessScope;
     isActive: boolean;
+    adminPermissions: ModulePermissionMap;
     employeeModules: Record<string, { enabled: boolean; actions: RbacAction[]; scope: DataAccessScope }>;
     dashboardWidgets: string[];
   } | null>(null);
@@ -70,11 +86,16 @@ export function AccessManagementPage() {
 
   useEffect(() => {
     if (activeRole) {
+      const rawPerms =
+        activeRole.permissions && Object.keys(activeRole.permissions).length > 0
+          ? activeRole.permissions
+          : (DEFAULT_ROLE_PERMISSIONS[activeRole.code as Role] ?? {});
       setRoleDraft({
         name: activeRole.name,
         portalAccess: activeRole.portal_access || "employee",
         dataScope: (activeRole.data_scope || "own") as DataAccessScope,
         isActive: activeRole.is_active === 1,
+        adminPermissions: JSON.parse(JSON.stringify(rawPerms)) as ModulePermissionMap,
         employeeModules: activeRole.employeeModules || {},
         dashboardWidgets: activeRole.dashboardWidgets || [],
       });
@@ -85,13 +106,17 @@ export function AccessManagementPage() {
     mutationFn: () =>
       api(`/admin/rbac/roles/${activeRole.code}`, {
         method: "PATCH",
-        body: JSON.stringify(roleDraft),
+        json: roleDraft,
       }),
-    onSuccess: () => {
-      toast.success(`Role '${activeRole.name}' permissions & dashboard updated`);
-      qc.invalidateQueries({ queryKey: ["admin", "rbac", "roles"] });
+    onSuccess: async () => {
+      toast.success("Role permissions updated successfully.");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["admin", "rbac", "roles"] }),
+        qc.invalidateQueries({ queryKey: ["roles"] }),
+        refresh(),
+      ]);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(e.message || "Failed to update role permissions."),
   });
 
   const createRoleMut = useMutation({
@@ -169,17 +194,88 @@ export function AccessManagementPage() {
   const widgets: any[] = meta?.widgets || [];
 
   const enabledSidebarPreview = modules.filter((m) => roleDraft?.employeeModules?.[m.key]?.enabled);
+  const adminNavPreview = ADMIN_NAV_GROUPS.filter((g) =>
+    g.pages.some((p) => hasModulePermission(roleDraft?.adminPermissions, p.module, p.action || "view")),
+  );
+  const adminDashboardEnabled = hasModulePermission(roleDraft?.adminPermissions, "command_center", "view");
+
+  function toggleAdminModule(mod: AdminModule) {
+    if (!roleDraft) return;
+    const cur = roleDraft.adminPermissions[mod] ?? [];
+    const enabled = cur.includes("view");
+    const nextAdmin = { ...roleDraft.adminPermissions };
+    const nextEmp = { ...roleDraft.employeeModules };
+
+    if (enabled) {
+      nextAdmin[mod] = cur.filter((a) => a !== "view");
+      if (mod === "command_center") {
+        // Keep organization child permissions intact in draft so re-enabling Dashboard restores them
+        const prevDash = nextEmp.dashboard;
+        nextEmp.dashboard = {
+          enabled: false,
+          actions: prevDash?.actions ?? ["view"],
+          scope: prevDash?.scope ?? roleDraft.dataScope,
+        };
+      }
+    } else {
+      nextAdmin[mod] = Array.from(new Set<PermissionAction>(["view", ...cur]));
+      if (mod === "command_center") {
+        const prevDash = nextEmp.dashboard;
+        nextEmp.dashboard = {
+          enabled: true,
+          actions: prevDash?.actions?.length ? prevDash.actions : ["view"],
+          scope: prevDash?.scope ?? roleDraft.dataScope,
+        };
+      }
+    }
+    setRoleDraft({ ...roleDraft, adminPermissions: nextAdmin, employeeModules: nextEmp });
+  }
+
+  function toggleAdminAction(mod: AdminModule, action: PermissionAction) {
+    if (!roleDraft) return;
+    if (action === "view") {
+      toggleAdminModule(mod);
+      return;
+    }
+    const cur = roleDraft.adminPermissions[mod] ?? [];
+    const has = cur.includes(action);
+    const nextActs = has ? cur.filter((a) => a !== action) : Array.from(new Set<PermissionAction>([...cur, action]));
+    setRoleDraft({
+      ...roleDraft,
+      adminPermissions: {
+        ...roleDraft.adminPermissions,
+        [mod]: nextActs,
+      },
+    });
+  }
 
   function toggleModule(modKey: string) {
     if (!roleDraft) return;
     const prev = roleDraft.employeeModules[modKey];
     const next = { ...roleDraft.employeeModules };
-    if (prev?.enabled) {
-      delete next[modKey];
+    const nextAdmin = { ...roleDraft.adminPermissions };
+    const turningOff = Boolean(prev?.enabled);
+
+    if (turningOff) {
+      next[modKey] = {
+        enabled: false,
+        actions: prev?.actions ?? ["view"],
+        scope: prev?.scope ?? roleDraft.dataScope,
+      };
+      if (modKey === "dashboard" && nextAdmin.command_center) {
+        nextAdmin.command_center = nextAdmin.command_center.filter((a) => a !== "view");
+      }
     } else {
-      next[modKey] = { enabled: true, actions: ["view"], scope: roleDraft.dataScope };
+      next[modKey] = {
+        enabled: true,
+        actions: prev?.actions?.length ? prev.actions : ["view"],
+        scope: prev?.scope ?? roleDraft.dataScope,
+      };
+      if (modKey === "dashboard") {
+        nextAdmin.command_center = Array.from(new Set<PermissionAction>(["view", ...(nextAdmin.command_center ?? [])]));
+      }
     }
-    setRoleDraft({ ...roleDraft, employeeModules: next });
+    setRoleDraft({ ...roleDraft, employeeModules: next, adminPermissions: nextAdmin });
   }
 
   function toggleModuleAction(modKey: string, action: RbacAction) {
@@ -408,14 +504,98 @@ export function AccessManagementPage() {
                     Active Role
                   </label>
                 </div>
-                <Button size="sm" disabled={saveRoleMut.isPending} onClick={() => saveRoleMut.mutate()}>
+                <Button
+                  size="sm"
+                  isLoading={saveRoleMut.isPending}
+                  loadingText="Saving..."
+                  onClick={() => saveRoleMut.mutate()}
+                >
                   <Check className="h-4 w-4" />
-                  Save Configuration
+                  Save Changes
                 </Button>
               </div>
 
               {tab === "roles" && (
-                <div className="premium-scroll-x overflow-x-auto rounded-lg">
+                <div className="space-y-6">
+                  <div>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold text-navy">Admin Portal &amp; Command Permissions</h3>
+                        <p className="text-xs text-slate">
+                          Disabling <strong>Dashboard &amp; Command Center</strong> automatically hides and blocks child <strong>Organization</strong> routes while preserving saved child permissions until re-enabled.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="premium-scroll-x overflow-x-auto rounded-lg border border-navy/10">
+                      <table className="w-full min-w-[680px] text-left text-xs">
+                        <thead className="border-b border-navy/10 bg-cloud uppercase text-slate">
+                          <tr>
+                            <th className="px-3 py-2">Admin Module</th>
+                            {(["view", "create", "edit", "approve", "export"] as PermissionAction[]).map((a) => (
+                              <th key={a} className="px-2 py-2 text-center">
+                                {a}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-navy/10">
+                          {ADMIN_MODULES.map((mod) => {
+                            const parentMod = ADMIN_MODULE_PARENTS[mod];
+                            const parentBlocked = parentMod
+                              ? !hasModulePermission(roleDraft.adminPermissions, parentMod, "view")
+                              : false;
+                            const rawList = roleDraft.adminPermissions[mod] ?? [];
+                            const viewChecked = !parentBlocked && rawList.includes("view");
+                            const isSuperLocked = activeRole.code === "super_admin";
+                            return (
+                              <tr key={mod} className={viewChecked ? "bg-royal/5" : parentBlocked ? "bg-slate-50/70 opacity-70" : ""}>
+                                <td className="px-3 py-2 font-medium text-navy">
+                                  <div className={parentMod ? "pl-5" : ""}>
+                                    <label className="flex cursor-pointer items-center gap-2">
+                                      <input
+                                        type="checkbox"
+                                        disabled={isSuperLocked || parentBlocked}
+                                        checked={viewChecked}
+                                        onChange={() => toggleAdminModule(mod)}
+                                      />
+                                      <span>
+                                        {parentMod ? `↳ ${ADMIN_MODULE_LABELS[mod]}` : mod === "command_center" ? "Dashboard & Command Center" : ADMIN_MODULE_LABELS[mod]}
+                                      </span>
+                                    </label>
+                                    {mod === "command_center" && (
+                                      <p className="mt-0.5 pl-6 text-[11px] font-normal text-slate">
+                                        Parent module for Command Center, Organization &amp; Dashboard widgets
+                                      </p>
+                                    )}
+                                    {parentBlocked && (
+                                      <p className="mt-0.5 pl-6 text-[11px] font-normal text-amber-700">
+                                        Disabled because Dashboard is off (saved configuration preserved)
+                                      </p>
+                                    )}
+                                  </div>
+                                </td>
+                                {(["view", "create", "edit", "approve", "export"] as PermissionAction[]).map((act) => (
+                                  <td key={act} className="px-2 py-2 text-center">
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`${ADMIN_MODULE_LABELS[mod]} ${act}`}
+                                      disabled={isSuperLocked || parentBlocked || (act !== "view" && !viewChecked)}
+                                      checked={!parentBlocked && rawList.includes(act)}
+                                      onChange={() => toggleAdminAction(mod, act)}
+                                    />
+                                  </td>
+                                ))}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="mb-2 text-sm font-semibold text-navy">Employee Self-Service Modules</h3>
+                    <div className="premium-scroll-x overflow-x-auto rounded-lg border border-navy/10">
                   <table className="w-full min-w-[720px] text-left text-xs">
                     <thead className="border-b border-navy/10 bg-cloud uppercase text-slate">
                       <tr>
@@ -470,6 +650,8 @@ export function AccessManagementPage() {
                     </tbody>
                   </table>
                 </div>
+                  </div>
+                </div>
               )}
 
               {tab === "dashboards" && (
@@ -507,14 +689,37 @@ export function AccessManagementPage() {
             </Card>
           </div>
 
-          {/* Live Employee Sidebar Preview */}
-          <Card className="h-fit min-w-0 space-y-3 bg-navy text-cloud lg:sticky lg:top-24">
+          {/* Live Sidebar Preview */}
+          <Card className="h-fit min-w-0 space-y-4 bg-navy text-cloud lg:sticky lg:top-24">
             <div className="border-b border-white/10 pb-3">
-              <p className="text-xs uppercase tracking-wider text-cloud/60">Employee Sidebar Preview</p>
+              <p className="text-xs uppercase tracking-wider text-cloud/60">Sidebar Preview</p>
               <p className="mt-1 text-base font-bold text-white">{roleDraft.name}</p>
-              <p className="text-xs text-cloud/70">{enabledSidebarPreview.length} of {modules.length} modules enabled</p>
+              <p className="text-xs text-cloud/70">
+                {adminNavPreview.length} admin groups · Dashboard {adminDashboardEnabled ? "On" : "Off"}
+              </p>
             </div>
-            <div className="premium-scroll-y max-h-[340px] space-y-1 overflow-y-auto pr-1 lg:max-h-[calc(100dvh-280px)]">
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-cloud/50">Admin Navigation</p>
+              {adminNavPreview.map((g, idx) => (
+                <div
+                  key={g.id}
+                  className={`flex items-center justify-between rounded-md px-3 py-1.5 text-xs ${
+                    idx === 0 ? "bg-royal font-semibold text-white" : "text-cloud/85 hover:bg-white/10"
+                  }`}
+                >
+                  <span>{g.label}</span>
+                  <span className="text-[10px] opacity-70">{g.pages.length}</span>
+                </div>
+              ))}
+              {adminNavPreview.length === 0 && (
+                <p className="py-2 text-xs text-cloud/60">No Admin groups visible.</p>
+              )}
+            </div>
+            <div className="border-t border-white/10 pt-3">
+              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-cloud/50">
+                Employee Portal ({enabledSidebarPreview.length}/{modules.length})
+              </p>
+              <div className="premium-scroll-y max-h-[240px] space-y-1 overflow-y-auto pr-1">
               {enabledSidebarPreview.map((m, idx) => (
                 <div
                   key={m.key}
@@ -529,6 +734,7 @@ export function AccessManagementPage() {
               {enabledSidebarPreview.length === 0 && (
                 <p className="py-4 text-center text-xs text-cloud/60">No modules enabled for this role.</p>
               )}
+            </div>
             </div>
           </Card>
         </div>

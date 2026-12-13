@@ -155,15 +155,41 @@ export function AllClientsPage() {
             setExporting(true);
             try {
               await exportDirectory(
-                `/clients/admin?search=${encodeURIComponent(search)}`, "clients", ["client_code", "name", "industry", "active_sites", "deployed_workforce", "active_contracts", "outstanding_balance", "status"], "clients.csv"
+                `/clients/admin?search=${encodeURIComponent(search)}`, "clients", ["client_code", "name", "industry", "active_sites", "deployed_workforce", "active_contracts", "outstanding_balance", "status"], "rajcommando-clients.csv"
               );
+              toast.success("Clients CSV downloaded");
             } catch (error) {
               toast.error(error instanceof Error ? error.message : "Export failed");
             } finally {
               setExporting(false);
             }
           }}>
-          {exporting ? "Exporting..." : "Export all matching records"}
+          {exporting ? "Exporting..." : "Download CSV (All)"}
+        </Button>
+        <Button variant="outline" disabled={exporting}
+          onClick={async () => {
+            if (exporting) return;
+            setExporting(true);
+            try {
+              await exportDirectory(
+                `/clients/admin?search=${encodeURIComponent(search)}`,
+                "clients",
+                ["client_code", "name", "industry", "active_sites", "deployed_workforce", "active_contracts", "outstanding_balance", "status"],
+                "rajcommando-clients.pdf",
+                {
+                  format: "pdf",
+                  title: "Clients Directory Report",
+                  filtersSummary: search ? `Search: "${search}"` : "All Authorized Clients",
+                },
+              );
+              toast.success("Clients PDF downloaded");
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "PDF export failed");
+            } finally {
+              setExporting(false);
+            }
+          }}>
+          {exporting ? "Exporting..." : "Download PDF (All)"}
         </Button>
       </div>
       <p className="text-xs text-slategray">

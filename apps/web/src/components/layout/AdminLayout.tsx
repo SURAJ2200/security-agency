@@ -125,13 +125,14 @@ export function AdminLayout() {
     localStorage.setItem("sc_admin_branch", selectedBranch);
   }, [selectedBranch]);
 
-  // Auto-expand the group containing the active route
+  // Auto-expand the group containing the active route & trigger live permission revalidation
   useEffect(() => {
     for (const grp of ADMIN_NAV_GROUPS) {
       if (grp.pages.some((p) => location.pathname === p.to || location.pathname.startsWith(`${p.to}/`))) {
         setExpandedGroups((prev) => (prev[grp.id] ? prev : { ...prev, [grp.id]: true }));
       }
     }
+    window.dispatchEvent(new CustomEvent("sc:auth-refresh"));
   }, [location.pathname]);
 
   const { data: branchesData } = useQuery({
@@ -212,6 +213,11 @@ export function AdminLayout() {
     [can],
   );
 
+  const defaultAdminRoute = useMemo(
+    () => visibleGroups[0]?.pages[0]?.to || "/app/admin/profile",
+    [visibleGroups],
+  );
+
   const toggleGroup = (id: string) => {
     setExpandedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
   };
@@ -219,7 +225,7 @@ export function AdminLayout() {
   const renderSidebarContent = (isMobile = false) => (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
-        <Link to="/app/admin/dashboard" onClick={() => setMobileOpen(false)} className="flex shrink-0 items-center gap-2.5">
+        <Link to={defaultAdminRoute} onClick={() => setMobileOpen(false)} className="flex shrink-0 items-center gap-2.5">
           <img
             src={BRAND.assets.logoShield}
             alt="RajCommando"

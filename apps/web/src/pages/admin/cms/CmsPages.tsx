@@ -78,6 +78,11 @@ export function CmsSectionPage({
     metaDescription: "",
     featured: false,
   });
+  const [faqMeta, setFaqMeta] = useState({
+    category: "General Security Services",
+    linkTo: "",
+    linkLabel: "",
+  });
 
   const isHistory = sectionType === "history";
 
@@ -129,6 +134,11 @@ export function CmsSectionPage({
       metaDescription: "",
       featured: false,
     });
+    setFaqMeta({
+      category: "General Security Services",
+      linkTo: "",
+      linkLabel: "",
+    });
     setEditingId(null);
     setDirty(false);
     setFormOpen(false);
@@ -150,6 +160,8 @@ export function CmsSectionPage({
       seoTitle,
       metaDescription,
       featured,
+      linkTo,
+      linkLabel,
       ...rest
     } = bj;
     setEditingId(item.id);
@@ -173,6 +185,11 @@ export function CmsSectionPage({
       seoTitle: String(seoTitle || ""),
       metaDescription: String(metaDescription || ""),
       featured: Boolean(featured),
+    });
+    setFaqMeta({
+      category: String(category || "General Security Services"),
+      linkTo: String(linkTo || ""),
+      linkLabel: String(linkLabel || ""),
     });
     setDirty(false);
     setFormOpen(true);
@@ -210,9 +227,19 @@ export function CmsSectionPage({
             }
           : {};
 
+      const faqFields =
+        sectionType === "faq"
+          ? {
+              ...(faqMeta.category.trim() ? { category: faqMeta.category.trim() } : {}),
+              ...(faqMeta.linkTo.trim() ? { linkTo: faqMeta.linkTo.trim() } : {}),
+              ...(faqMeta.linkLabel.trim() ? { linkLabel: faqMeta.linkLabel.trim() } : {}),
+            }
+          : {};
+
       const bodyJson: Record<string, unknown> = {
         ...parsedExtra,
         ...blogFields,
+        ...faqFields,
         ...(form.imageUrl.trim() ? { imageUrl: form.imageUrl.trim() } : {}),
         ...(form.imageAlt.trim() ? { imageAlt: form.imageAlt.trim() } : {}),
         ...(form.primaryCtaLabel.trim() ? { primaryCtaLabel: form.primaryCtaLabel.trim() } : {}),
@@ -250,6 +277,9 @@ export function CmsSectionPage({
       resetForm();
       void qc.invalidateQueries({ queryKey: ["cms-items", sectionType] });
       void qc.invalidateQueries({ queryKey: ["cms-overview"] });
+      void qc.invalidateQueries({ queryKey: ["public-website"] });
+      void qc.invalidateQueries({ queryKey: ["public-branding"] });
+      void qc.invalidateQueries({ queryKey: ["public-live"] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -261,6 +291,9 @@ export function CmsSectionPage({
       toast.success("Status updated");
       void qc.invalidateQueries({ queryKey: ["cms-items", sectionType] });
       void qc.invalidateQueries({ queryKey: ["cms-overview"] });
+      void qc.invalidateQueries({ queryKey: ["public-website"] });
+      void qc.invalidateQueries({ queryKey: ["public-branding"] });
+      void qc.invalidateQueries({ queryKey: ["public-live"] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -270,6 +303,9 @@ export function CmsSectionPage({
     onSuccess: () => {
       toast.success("Entry deleted");
       void qc.invalidateQueries({ queryKey: ["cms-items", sectionType] });
+      void qc.invalidateQueries({ queryKey: ["public-website"] });
+      void qc.invalidateQueries({ queryKey: ["public-branding"] });
+      void qc.invalidateQueries({ queryKey: ["public-live"] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -280,6 +316,8 @@ export function CmsSectionPage({
     onSuccess: () => {
       toast.success("Display order updated");
       void qc.invalidateQueries({ queryKey: ["cms-items", sectionType] });
+      void qc.invalidateQueries({ queryKey: ["public-website"] });
+      void qc.invalidateQueries({ queryKey: ["public-live"] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -687,6 +725,43 @@ export function CmsSectionPage({
               />
             ) : (
               <div className="md:col-span-2">
+                {sectionType === "faq" && (
+                  <div className="mb-3 grid gap-3 rounded-lg border border-navy/10 bg-cloud p-3 md:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-navy">FAQ Category</label>
+                      <Input
+                        placeholder="e.g. General Security Services"
+                        value={faqMeta.category}
+                        onChange={(e) => {
+                          setDirty(true);
+                          setFaqMeta({ ...faqMeta, category: e.target.value });
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-navy">Related Link Path (Optional)</label>
+                      <Input
+                        placeholder="e.g. /services or /contact"
+                        value={faqMeta.linkTo}
+                        onChange={(e) => {
+                          setDirty(true);
+                          setFaqMeta({ ...faqMeta, linkTo: e.target.value });
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-navy">Related Link Label (Optional)</label>
+                      <Input
+                        placeholder="e.g. Explore all services"
+                        value={faqMeta.linkLabel}
+                        onChange={(e) => {
+                          setDirty(true);
+                          setFaqMeta({ ...faqMeta, linkLabel: e.target.value });
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
                 <label className="mb-1 block text-xs font-semibold text-navy">Detailed Body Content</label>
                 <Textarea
                   rows={4}

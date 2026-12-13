@@ -1,4 +1,5 @@
 import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
+import { AnnouncementBanner } from "@/components/public/AnnouncementBanner";
 import { PublicButton, usePublicBranding, usePublicWebsite } from "@/components/public/PublicUI";
 import { BRAND, SERVICE_SLUGS } from "@sentricore/shared";
 import { ChevronDown, LayoutDashboard, LogOut, Menu, User, X } from "lucide-react";
@@ -6,6 +7,7 @@ import { NotificationBell } from "@/components/public/NotificationBell";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useAppMode } from "@/lib/app-mode-context";
+import { getToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
   AppOfflineState,
@@ -63,7 +65,8 @@ export function PublicShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const navigationType = useNavigationType();
-  const { user, logout } = useAuth();
+  const { user, loading: authLoading, logout } = useAuth();
+  const sessionResolving = authLoading && Boolean(getToken());
   const prevPathRef = useRef(location.pathname);
 
   const { data: websiteData } = usePublicWebsite();
@@ -91,7 +94,7 @@ export function PublicShell() {
         }));
 
   const portalTarget = user ? resolvePortalDestination(user) : "/login";
-  const portalLabel = user ? "My Dashboard" : "Portal Login";
+  const portalLabel = user ? "My Portal" : "Portal Login";
   const profileTarget = user?.role
     ? user.role.startsWith("client_")
       ? "/app/client/organization"
@@ -281,15 +284,20 @@ export function PublicShell() {
 
           <div className="hidden shrink-0 items-center gap-1.5 lg:flex xl:gap-2">
             {user && <NotificationBell variant="header" />}
-            {user ? (
+            {sessionResolving ? (
+              <span
+                className="inline-block h-10 w-24 animate-pulse rounded-[4px] bg-[#F5F4F0]"
+                aria-hidden="true"
+              />
+            ) : user ? (
               <div ref={accountRef} className="relative flex items-center gap-2">
                 <Link
                   to={portalTarget}
-                  title="My Dashboard"
+                  title="My Portal"
                   className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[14px] font-semibold text-[#171717] transition-colors hover:border-[#86242A] hover:text-[#86242A]"
                 >
                   <LayoutDashboard className="h-4 w-4 text-[#86242A]" aria-hidden="true" />
-                  <span>Dashboard</span>
+                  <span>My Portal</span>
                 </Link>
                 <button
                   type="button"
@@ -313,16 +321,8 @@ export function PublicShell() {
                     </div>
                     <Link
                       role="menuitem"
-                      to={portalTarget}
-                      className="mt-1 flex items-center gap-2 rounded-[4px] px-3 py-2 text-[13px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
-                    >
-                      <LayoutDashboard className="h-4 w-4 text-[#86242A]" aria-hidden="true" />
-                      My Dashboard
-                    </Link>
-                    <Link
-                      role="menuitem"
                       to={profileTarget}
-                      className="flex items-center gap-2 rounded-[4px] px-3 py-2 text-[13px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
+                      className="mt-1 flex items-center gap-2 rounded-[4px] px-3 py-2 text-[13px] font-medium text-[#171717] hover:bg-[#F5F4F0]"
                     >
                       <User className="h-4 w-4" aria-hidden="true" />
                       My Profile
@@ -360,13 +360,18 @@ export function PublicShell() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
-            {user ? (
+            {sessionResolving ? (
+              <span
+                className="inline-block h-10 w-16 animate-pulse rounded-[4px] bg-[#F5F4F0]"
+                aria-hidden="true"
+              />
+            ) : user ? (
               <>
                 <NotificationBell variant="header" />
                 <Link
                   to={portalTarget}
-                  title="My Dashboard"
-                  aria-label="My Dashboard"
+                  title="My Portal"
+                  aria-label="My Portal"
                   className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[#DEDEDA] bg-white text-[#86242A]"
                 >
                   <LayoutDashboard className="h-5 w-5" aria-hidden="true" />
@@ -482,10 +487,12 @@ export function PublicShell() {
                 <PublicButton to={headerCtaTo} variant="primary" className="w-full">
                   {headerCtaLabel}
                 </PublicButton>
-                {user ? (
+                {sessionResolving ? (
+                  <div className="h-12 w-full animate-pulse rounded-[6px] bg-[#F5F4F0]" aria-hidden="true" />
+                ) : user ? (
                   <>
                     <PublicButton to={portalTarget} variant="secondary" className="w-full">
-                      My Dashboard
+                      My Portal
                     </PublicButton>
                     <PublicButton to={profileTarget} variant="secondary" className="w-full">
                       My Profile
@@ -517,6 +524,7 @@ export function PublicShell() {
           </nav>
         )}
       </header>
+      <AnnouncementBanner location="public_website" />
 
       <AppOfflineState />
       <AppUpdateBanner />
@@ -603,8 +611,16 @@ export function PublicShell() {
             <h2 className="mb-3 text-[15px] font-semibold text-[#171717]">Portals &amp; Legal</h2>
             <ul className="space-y-2 text-[14px]">
               <li><Link to="/request-deployment" className="hover:text-[#86242A]">Request a Quote</Link></li>
-              <li><Link to="/login/client" className="hover:text-[#86242A]">Client Portal</Link></li>
-              <li><Link to="/login/employee" className="hover:text-[#86242A]">Employee Portal</Link></li>
+              {sessionResolving ? (
+                <li className="h-5 w-24 animate-pulse rounded bg-[#EBEAE4]" aria-hidden="true" />
+              ) : user ? (
+                <li><Link to={portalTarget} className="font-medium text-[#86242A] hover:underline">My Portal</Link></li>
+              ) : (
+                <>
+                  <li><Link to="/login/client" className="hover:text-[#86242A]">Client Portal</Link></li>
+                  <li><Link to="/login/employee" className="hover:text-[#86242A]">Employee Portal</Link></li>
+                </>
+              )}
               <li><Link to="/faq" className="hover:text-[#86242A]">FAQ</Link></li>
               <li><Link to="/privacy" className="hover:text-[#86242A]">Privacy Policy</Link></li>
               <li><Link to="/terms" className="hover:text-[#86242A]">Terms &amp; Conditions</Link></li>

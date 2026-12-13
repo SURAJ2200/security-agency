@@ -10,6 +10,7 @@ import {
   COMPLIANCE_SECTIONS,
   type ContentSectionBlock,
   FAQ_CATEGORIES,
+  type LegalSection,
   PRIVACY_POLICY_META,
   PRIVACY_POLICY_SECTIONS,
   TECHNOLOGY_SECTIONS,
@@ -42,7 +43,9 @@ import { Link, useParams } from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { api, getFriendlyErrorMessage } from "@/lib/api";
+import { api, getFriendlyErrorMessage, getToken } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { resolvePortalDestination } from "@/pages/auth/LoginPage";
 import { ResponsiveImage } from "@/components/ui/ResponsiveImage";
 import {
   ArticleSkeleton,
@@ -398,8 +401,9 @@ export function ServicesIndexPage() {
       buildBreadcrumbListSchema([{ name: "Home", path: "/" }, { name: "Services" }], origin),
     ],
   });
+  const servicesManagedInCms = Boolean(websiteData?.managedSections?.includes("service"));
   const items =
-    cmsServices.length > 0
+    servicesManagedInCms || cmsServices.length > 0
       ? cmsServices.map((s) => ({
           slug: s.slug,
           title: s.title,
@@ -860,8 +864,9 @@ export function IndustriesPage() {
   const cmsIndustries = websiteData?.sections?.industry || [];
   const origin = getCanonicalSiteOrigin();
 
+  const industriesManagedInCms = Boolean(websiteData?.managedSections?.includes("industry"));
   const industries =
-    cmsIndustries.length > 0
+    industriesManagedInCms || cmsIndustries.length > 0
       ? cmsIndustries.map((i) => {
           const base = findIndustryProfile(i.slug) || PUBLIC_INDUSTRY_CATALOG[0];
           return {
@@ -878,7 +883,9 @@ export function IndustriesPage() {
         })
       : PUBLIC_INDUSTRY_CATALOG;
 
-  const industry = slug ? industries.find((i) => i.slug === slug) || findIndustryProfile(slug) : undefined;
+  const industry = slug
+    ? industries.find((i) => i.slug === slug) || (!industriesManagedInCms ? findIndustryProfile(slug) : undefined)
+    : undefined;
   const city = branding?.city?.trim();
   const isNotFound = Boolean(slug && !industry);
 
@@ -1157,9 +1164,12 @@ export function SimpleContentPage({
   const { data: websiteData } = usePublicWebsite();
   const targetSlug = slug || title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const pageItem = (websiteData?.sections?.company_page || []).find((p) => p.slug === targetSlug);
+  const cmsSections: ContentSectionBlock[] = Array.isArray(pageItem?.data?.sections)
+    ? (pageItem.data.sections as ContentSectionBlock[])
+    : [];
   const cmsPoints: string[] = Array.isArray(pageItem?.data?.points) ? pageItem.data.points : [];
-  const richSections = COMPANY_PAGE_SECTIONS[targetSlug] || [];
-  const displayPoints = cmsPoints.length > 0 ? cmsPoints : richSections.length > 0 ? [] : points;
+  const richSections = cmsSections.length > 0 ? cmsSections : COMPANY_PAGE_SECTIONS[targetSlug] || [];
+  const displayPoints = richSections.length > 0 ? [] : cmsPoints.length > 0 ? cmsPoints : points;
   const pageTitle = pageItem?.title || title;
   const pageSubtitle = pageItem?.summary || subtitle;
   const origin = getCanonicalSiteOrigin();
@@ -1251,8 +1261,18 @@ export function SimpleContentPage({
 
 export function CareersPage() {
   const jobsQuery = usePublicLiveQuery<{ jobs: any[] }>("/public/jobs");
+  const { data: websiteData } = usePublicWebsite();
   const { data: brandingData } = usePublicBranding();
   const branding = brandingData?.branding;
+  const careersItem = (websiteData?.sections?.company_page || []).find((p) => p.slug === "careers");
+  const expectations: Array<{ title: string; body: string }> =
+    Array.isArray(careersItem?.data?.expectations) && careersItem.data.expectations.length > 0
+      ? careersItem.data.expectations
+      : CAREERS_EXPECTATIONS;
+  const careersFaqs: Array<{ q: string; a: string }> =
+    Array.isArray(careersItem?.data?.faqs) && careersItem.data.faqs.length > 0
+      ? careersItem.data.faqs
+      : CAREERS_FAQS;
   const jobs = jobsQuery.data?.jobs || [];
   const loading = jobsQuery.isLoading;
   const [applyingJobId, setApplyingJobId] = useState<string | null>(null);
@@ -1275,8 +1295,11 @@ export function CareersPage() {
   return (
     <>
       <PublicPageHeader
-        title="Careers at RajCommando"
-        subtitle="Explore current security guard, supervisor and operations opportunities."
+        title={careersItem?.title || "Careers at RajCommando"}
+        subtitle={
+          careersItem?.summary ||
+          "Explore current security guard, supervisor and operations opportunities."
+        }
         breadcrumbs={[{ label: "Home", to: "/" }, { label: "Careers" }]}
       />
       <section className="pub-section border-b border-[#DEDEDA] bg-[#F5F4F0]">
@@ -1429,7 +1452,7 @@ export function CareersPage() {
             <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
               <h2 className="pub-h3 text-[#171717]">Professional expectations &amp; roles</h2>
               <ul className="mt-3 space-y-2.5 text-[14px] leading-[1.6] text-[#404040]">
-                {CAREERS_EXPECTATIONS.map((exp) => (
+                {expectations.map((exp) => (
                   <li key={exp.title} className="flex items-start gap-2">
                     <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
                     <span>
@@ -1450,7 +1473,7 @@ export function CareersPage() {
             <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-6">
               <h2 className="pub-h3 text-[#171717]">Candidate privacy &amp; recruitment FAQs</h2>
               <div className="mt-3 space-y-2.5">
-                {CAREERS_FAQS.map((item) => (
+                {careersFaqs.map((item) => (
                   <details key={item.q} className="rounded-[4px] border border-[#DEDEDA] bg-white p-3.5">
                     <summary className="cursor-pointer text-[14px] font-semibold text-[#171717]">{item.q}</summary>
                     <p className="mt-2 text-[13px] leading-[1.6] text-[#404040]">{item.a}</p>
@@ -1473,8 +1496,10 @@ export function CareersPage() {
 }
 
 export function ContactPage() {
+  const { user, loading: authLoading } = useAuth();
   const { data: brandingData } = usePublicBranding();
   const branding = brandingData?.branding;
+  const sessionResolving = authLoading && Boolean(getToken());
   const [submitting, setSubmitting] = useState(false);
   const [status, setStatus] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const origin = getCanonicalSiteOrigin();
@@ -1581,9 +1606,11 @@ export function ContactPage() {
               <PublicButton to="/request-deployment" variant="secondary">
                 Request a Quote
               </PublicButton>
-              <PublicButton to="/login" variant="ghost">
-                Portal Login →
-              </PublicButton>
+              {!sessionResolving && (
+                <PublicButton to={user ? resolvePortalDestination(user) : "/login"} variant="ghost">
+                  {user ? "My Portal →" : "Portal Login →"}
+                </PublicButton>
+              )}
             </div>
           </div>
 
@@ -2341,12 +2368,16 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
             <>
               <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 text-[14px] leading-[1.6]">
                 <p className="font-semibold text-[#171717]">
-                  Effective Date: {meta.effectiveDate} · Last Updated: {meta.lastUpdated}
+                  Effective Date: {pageData?.meta?.effectiveDate || meta.effectiveDate} · Last Updated:{" "}
+                  {pageData?.meta?.lastUpdated || meta.lastUpdated}
                 </p>
-                <p className="mt-1.5 text-[#404040]">{meta.reviewNotice}</p>
+                <p className="mt-1.5 text-[#404040]">{pageData?.meta?.reviewNotice || meta.reviewNotice}</p>
               </div>
               <div className="space-y-8">
-                {defaultSections.map((section) => (
+                {(Array.isArray(pageData?.sections) && pageData.sections.length > 0
+                  ? (pageData.sections as LegalSection[])
+                  : defaultSections
+                ).map((section) => (
                   <section key={`${section.number}-${section.title}`} className="border-b border-[#DEDEDA] pb-6 last:border-b-0">
                     <h2 className="pub-h3 text-[#171717]">
                       {section.number}. {section.title}
@@ -2396,21 +2427,45 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
 export function FaqPage() {
   const [openKey, setOpenKey] = useState<string | null>("0-0");
   const { data: websiteData } = usePublicWebsite();
-  const cmsFaqs: Array<{ q: string; a: string; linkTo?: string; linkLabel?: string }> = (
-    websiteData?.sections?.faq || []
-  )
-    .map((f) => ({ q: f.title, a: String(f.summary || f.data?.body || "") }))
-    .filter((f) => Boolean(f.q && f.a));
   const origin = getCanonicalSiteOrigin();
+  const faqManagedInCms = Boolean(websiteData?.managedSections?.includes("faq"));
 
-  const existingQuestions = new Set(
-    FAQ_CATEGORIES.flatMap((cat) => cat.items.map((item) => item.q.trim().toLowerCase())),
-  );
-  const additionalCmsItems = cmsFaqs.filter((item) => !existingQuestions.has(item.q.trim().toLowerCase()));
-  const categories =
-    additionalCmsItems.length > 0
-      ? [{ category: "Published Agency Updates", items: additionalCmsItems }, ...FAQ_CATEGORIES]
-      : FAQ_CATEGORIES;
+  const categories: Array<{ category: string; items: Array<{ q: string; a: string; linkTo?: string; linkLabel?: string }> }> = (() => {
+    if (!faqManagedInCms) {
+      const cmsFaqs: Array<{ q: string; a: string; linkTo?: string; linkLabel?: string }> = (
+        websiteData?.sections?.faq || []
+      )
+        .map((f) => ({ q: f.title, a: String(f.summary || f.data?.body || "") }))
+        .filter((f) => Boolean(f.q && f.a));
+      const existingQuestions = new Set(
+        FAQ_CATEGORIES.flatMap((cat) => cat.items.map((item) => item.q.trim().toLowerCase())),
+      );
+      const additional = cmsFaqs.filter((item) => !existingQuestions.has(item.q.trim().toLowerCase()));
+      return additional.length > 0
+        ? [{ category: "Published Agency Updates", items: additional }, ...FAQ_CATEGORIES]
+        : FAQ_CATEGORIES;
+    }
+
+    const grouped = new Map<string, Array<{ q: string; a: string; linkTo?: string; linkLabel?: string }>>();
+    for (const item of websiteData?.sections?.faq || []) {
+      const q = (item.title || "").trim();
+      const a = String(item.summary || item.data?.body || "").trim();
+      if (!q || !a) continue;
+      const category = String(item.data?.category || "General Security Services").trim();
+      const bucket = grouped.get(category) ?? [];
+      bucket.push({
+        q,
+        a,
+        linkTo: typeof item.data?.linkTo === "string" && item.data.linkTo.trim() ? item.data.linkTo.trim() : undefined,
+        linkLabel:
+          typeof item.data?.linkLabel === "string" && item.data.linkLabel.trim()
+            ? item.data.linkLabel.trim()
+            : undefined,
+      });
+      grouped.set(category, bucket);
+    }
+    return Array.from(grouped.entries()).map(([category, items]) => ({ category, items }));
+  })();
   const allFlatFaqs = categories.flatMap((cat) => cat.items.map((item) => ({ q: item.q, a: item.a })));
 
   useSeoMeta({

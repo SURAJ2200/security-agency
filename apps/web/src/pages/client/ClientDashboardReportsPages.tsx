@@ -1,6 +1,6 @@
 import { CLIENT_SERVICE_REQUEST_STAGES } from "@sentricore/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, AlertTriangle, BarChart3, Building2, CheckCircle2, ClipboardList, Download, FileSignature, FileSpreadsheet, MapPin, Paperclip, Printer, ShieldCheck, Users, X } from "lucide-react";
+import { Activity, AlertTriangle, BarChart3, Building2, CheckCircle2, ClipboardList, Download, FileSignature, FileSpreadsheet, FileText, MapPin, Paperclip, Printer, ShieldCheck, Users, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { DashboardSkeleton, ListSkeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { downloadTablePdf } from "@/lib/tablePdf";
 
 function buildParams(selectedClientId?: string | null, selectedSiteId?: string | null, extra?: Record<string, string>) {
   const sp = new URLSearchParams();
@@ -733,6 +734,27 @@ export function ClientReportsPage() {
     toast.success("Report exported to CSV");
   }
 
+  function downloadPdf() {
+    try {
+      const rows = data?.rows || [];
+      const headers = rows.length > 0 ? Object.keys(rows[0]) : ["Report Data"];
+      const formattedHeaders = headers.map((h) =>
+        h.replace(/[_-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()),
+      );
+      const saved = downloadTablePdf({
+        title: `Client ${reportType.replace(/[_-]+/g, " ").replace(/\b\w/g, (m) => m.toUpperCase())} Report`,
+        filtersSummary: `Site filter: ${selectedSiteId || "All Sites"} | Matching rows: ${rows.length}`,
+        headers: formattedHeaders,
+        rows: rows.map((r) => headers.map((h) => r[h] ?? "")),
+        filename: `rajcommando-${reportType}-report.pdf`,
+      });
+      exportMut.mutate("pdf");
+      toast.success("Report exported to PDF", saved);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to generate PDF");
+    }
+  }
+
   if (isLoading) return <TableSkeleton rows={6} columns={5} />;
   const rows = data?.rows || [];
   const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
@@ -744,14 +766,14 @@ export function ClientReportsPage() {
         title="Reports & Analytics"
         description="Generate operational, workforce, attendance, and billing reports with CSV/PDF export."
         actions={
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={() => { exportMut.mutate("pdf"); window.print(); }}>
-              <Printer className="h-4 w-4" />
-              Print / PDF
-            </Button>
-            <Button size="sm" onClick={downloadCsv}>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={downloadCsv}>
               <Download className="h-4 w-4" />
-              Export CSV
+              Download CSV
+            </Button>
+            <Button size="sm" onClick={downloadPdf}>
+              <FileText className="h-4 w-4" />
+              Download PDF
             </Button>
           </div>
         }

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertOctagon, Camera, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet, Phone, Plus, Printer, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import { AlertOctagon, Camera, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet, FileText, Phone, Plus, Printer, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useSupervisorPortal } from "@/components/layout/SupervisorLayout";
@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { translateSupStatus } from "@/lib/supervisor-i18n";
+import { downloadTablePdf, parseCsvRows } from "@/lib/tablePdf";
 import { downloadCsvContent } from "./SupervisorFoundationPages";
 
 async function uploadEvidencePhoto(file: File): Promise<{ objectKey: string; preview: string }> {
@@ -1020,15 +1021,28 @@ export function SupervisorDailyReportsPage() {
   });
 
   const exportMut = useMutation({
-    mutationFn: (reportType: string) =>
+    mutationFn: ({ reportType, format }: { reportType: string; format: "csv" | "pdf" }) =>
       api<{ csv: string }>("/supervisor/exports", {
         method: "POST",
         json: { reportType, siteId: selectedSiteId, date: reportDate, format: "csv" },
-      }),
-    onSuccess: (res, reportType) => {
-      downloadCsvContent(`supervisor-${reportType}-${reportDate}.csv`, res.csv);
-      toast.success("CSV report exported");
+      }).then((res) => ({ ...res, reportType, format })),
+    onSuccess: ({ csv, reportType, format }) => {
+      if (format === "pdf") {
+        const { headers, rows } = parseCsvRows(csv);
+        const saved = downloadTablePdf({
+          title: `Supervisor ${reportType.replace(/_/g, " ").replace(/\b\w/g, (m) => m.toUpperCase())} Report`,
+          filtersSummary: `Date: ${reportDate}${selectedSiteId ? ` | Site ID: ${selectedSiteId}` : ""}`,
+          headers: headers.length > 0 ? headers : ["Report Records"],
+          rows,
+          filename: `rajcommando-supervisor-${reportType}-${reportDate}.pdf`,
+        });
+        toast.success("PDF report downloaded", saved);
+      } else {
+        downloadCsvContent(`supervisor-${reportType}-${reportDate}.csv`, csv);
+        toast.success("CSV report exported");
+      }
     },
+    onError: (e: Error) => toast.error(e.message),
   });
 
   if (isLoading) return <ListSkeleton rows={5} withAction />;
@@ -1045,13 +1059,25 @@ export function SupervisorDailyReportsPage() {
         <div className="flex flex-wrap gap-2">
           {canSup("supervisor.reports.export") &&
             ["daily_attendance", "workforce", "patrols", "inspections", "incidents", "daily_reports"].map((rt) => (
-              <Button key={rt} size="sm" variant="outline" onClick={() => exportMut.mutate(rt)}>
-                <Download className="h-3.5 w-3.5" /> {rt.replace(/_/g, " ")}
-              </Button>
+              <div key={rt} className="inline-flex items-center gap-1 rounded-lg border border-navy/15 bg-white p-0.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => exportMut.mutate({ reportType: rt, format: "csv" })}
+                >
+                  <Download className="h-3 w-3" /> {rt.replace(/_/g, " ")} CSV
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs text-royal"
+                  onClick={() => exportMut.mutate({ reportType: rt, format: "pdf" })}
+                >
+                  <FileText className="h-3 w-3" /> PDF
+                </Button>
+              </div>
             ))}
-          <Button size="sm" variant="outline" onClick={() => window.print()}>
-            <Printer className="h-3.5 w-3.5" /> Print / PDF
-          </Button>
         </div>
       </div>
 
