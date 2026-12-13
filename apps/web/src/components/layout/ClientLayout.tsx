@@ -1,5 +1,6 @@
 import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import {
+  BRAND,
   CLIENT_NAV_ITEMS,
   hasClientPermission,
   ROLE_LABELS,
@@ -171,11 +172,6 @@ export function ClientLayout() {
     refetchOnWindowFocus: true,
   });
 
-  const { data: brandingData } = useQuery({
-    queryKey: ["public-branding"],
-    queryFn: () => api<{ branding: { name?: string; logoUrl?: string | null } | null }>("/public/settings/branding"),
-  });
-
   const unreadCount = useMemo(
     () => (notifData?.notifications ?? []).filter((n) => !n.read_at).length,
     [notifData],
@@ -199,7 +195,6 @@ export function ClientLayout() {
     [sessionData, user?.role, searchQuery],
   );
 
-  const brandLogoUrl = brandingData?.branding?.logoUrl || null;
   const activeOrgName =
     sessionData?.client?.display_name ||
     sessionData?.client?.name ||
@@ -209,15 +204,11 @@ export function ClientLayout() {
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
         <Link to="/app/client/dashboard" className="flex shrink-0 items-center gap-2.5">
-          {brandLogoUrl ? (
-            <img src={brandLogoUrl} alt="RajCommando" className="h-8 w-8 shrink-0 rounded-lg bg-white object-contain p-0.5" />
-          ) : (
-            <img
-              src="/branding/rajcommando-symbol.svg"
-              alt="RajCommando"
-              className="aspect-[120/132] h-8 w-auto shrink-0"
-            />
-          )}
+          <img
+            src={BRAND.assets.logoShield}
+            alt="RajCommando"
+            className="aspect-[120/132] h-8 w-auto shrink-0"
+          />
           {(!collapsed || isMobile) && (
             <div className="leading-tight">
               <span className="block whitespace-nowrap font-display text-[15px] font-bold tracking-tight text-white">

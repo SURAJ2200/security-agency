@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyBrandingStringMap } from "../../db/rebrand-rajcommando.js";
+import { resolvePublicLogoUrl } from "../public.js";
 
 describe("RajCommando DB/CMS rebranding transformation safety & idempotency", () => {
   it("replaces legacy RajForce, SentriCore, color codes, and asset paths cleanly", () => {
@@ -41,5 +42,15 @@ describe("RajCommando DB/CMS rebranding transformation safety & idempotency", ()
     expect(applyBrandingStringMap(undefined)).toBeUndefined();
     const customClientCopy = "Acme Industrial Manufacturing — Sector 14 Facility Gate Protocol";
     expect(applyBrandingStringMap(customClientCopy)).toBe(customClientCopy);
+  });
+
+  it("blocks legacy data URI and rajforce URLs in public branding resolution", () => {
+    expect(resolvePublicLogoUrl("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=")).toBeNull();
+    expect(resolvePublicLogoUrl("/branding/rajforce-symbol.svg")).toBeNull();
+    expect(resolvePublicLogoUrl("https://cdn.example.com/RajForce/logo.png")).toBeNull();
+    expect(resolvePublicLogoUrl("/branding/rajcommando-symbol.svg")).toBe("/branding/rajcommando-symbol.svg");
+    expect(resolvePublicLogoUrl("https://security-agency-teal.vercel.app/branding/rajcommando-symbol-512.png")).toBe(
+      "https://security-agency-teal.vercel.app/branding/rajcommando-symbol-512.png",
+    );
   });
 });

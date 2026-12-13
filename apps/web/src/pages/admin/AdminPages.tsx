@@ -31,7 +31,7 @@ export function AdminDashboard() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Command center</h1>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
         {Object.entries(m).map(([k, v]) => (
           <Card key={k}>
             <p className="text-xs capitalize text-slategray">{k.replace(/([A-Z])/g, " $1")}</p>

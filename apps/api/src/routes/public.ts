@@ -77,6 +77,14 @@ export function sanitizePublicUrl(url: unknown): string | null {
   }
 }
 
+export function resolvePublicLogoUrl(url: unknown): string | null {
+  const sanitized = sanitizePublicUrl(url);
+  if (!sanitized) return null;
+  const lower = sanitized.toLowerCase();
+  if (lower.includes("rajforce") || lower.includes("raj-force")) return null;
+  return sanitized;
+}
+
 export const publicRoutes = new Hono();
 
 // Published CMS content must remain fresh across browsers and CDN instances.
@@ -655,9 +663,9 @@ async function loadPublicBrandingData(): Promise<PublicSeoBranding> {
       (typeof fallback.website === "string" ? sanitizePublicUrl(fallback.website) : null) ||
       null,
     logoUrl:
-      sanitizePublicUrl(siteSettings.logoUrl) ||
-      org?.logo_url ||
-      (typeof fallback.logoUrl === "string" ? sanitizePublicUrl(fallback.logoUrl) : null) ||
+      resolvePublicLogoUrl(siteSettings.logoUrl) ||
+      resolvePublicLogoUrl(org?.logo_url) ||
+      resolvePublicLogoUrl(fallback.logoUrl) ||
       null,
     socialProfiles,
     serviceAreas: configuredServiceAreas,

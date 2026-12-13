@@ -60,12 +60,12 @@ export function CommandOverviewPage() {
         breadcrumbs={[{ label: "Command Center" }, { label: "Overview" }]}
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
         {kpiCards.map((card) => (
-          <Link key={card.label} to={card.to} className="block transition-transform hover:-translate-y-0.5">
-            <Card className="h-full hover:border-royal/40">
-              <p className="text-xs text-slategray">{card.label}</p>
-              <p className="mt-1 font-display text-2xl font-bold text-navy">{card.value}</p>
+          <Link key={card.label} to={card.to} className="block min-w-0 transition-transform hover:-translate-y-0.5">
+            <Card className="h-full min-w-0 hover:border-royal/40">
+              <p className="text-xs leading-snug text-slategray">{card.label}</p>
+              <p className="mt-1 break-words font-display text-xl font-bold text-navy sm:text-2xl">{card.value}</p>
             </Card>
           </Link>
         ))}

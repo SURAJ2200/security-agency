@@ -103,8 +103,12 @@ export async function runBrandingMigration(options?: {
           : row.legal_name;
       const nextTagline = applyBrandingStringMap(row.tagline) ?? row.tagline;
       const nextLogo =
-        typeof row.logo_url === "string" && row.logo_url.startsWith("/branding/rajforce-")
-          ? applyBrandingStringMap(row.logo_url)
+        typeof row.logo_url === "string" &&
+        (row.logo_url.toLowerCase().includes("rajforce") ||
+          row.logo_url.trim().toLowerCase().startsWith("data:image/"))
+          ? row.logo_url.startsWith("/branding/rajforce-")
+            ? applyBrandingStringMap(row.logo_url)
+            : BRAND.assets.logoShield
           : row.logo_url;
 
       if (

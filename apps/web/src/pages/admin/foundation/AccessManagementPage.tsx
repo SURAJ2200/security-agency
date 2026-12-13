@@ -373,13 +373,13 @@ export function AccessManagementPage() {
       </div>
 
       {(tab === "roles" || tab === "dashboards") && roleDraft && activeRole && (
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div className="space-y-4 lg:col-span-2">
-            <Card className="space-y-4">
+        <div className="grid min-w-0 gap-6 lg:grid-cols-3">
+          <div className="min-w-0 space-y-4 lg:col-span-2">
+            <Card className="min-w-0 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <select
-                    className="h-10 rounded-md border border-navy/15 bg-white px-3 text-sm font-semibold text-navy"
+                    className="h-10 max-w-full rounded-md border border-navy/15 bg-white px-3 text-sm font-semibold text-navy"
                     value={activeRole.code}
                     onChange={(e) => setSelectedRoleCode(e.target.value)}
                   >
@@ -415,8 +415,8 @@ export function AccessManagementPage() {
               </div>
 
               {tab === "roles" && (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                <div className="premium-scroll-x overflow-x-auto rounded-lg">
+                  <table className="w-full min-w-[720px] text-left text-xs">
                     <thead className="border-b border-navy/10 bg-cloud uppercase text-slate">
                       <tr>
                         <th className="px-3 py-2">Module</th>
@@ -508,13 +508,13 @@ export function AccessManagementPage() {
           </div>
 
           {/* Live Employee Sidebar Preview */}
-          <Card className="h-fit space-y-3 bg-navy text-cloud">
+          <Card className="h-fit min-w-0 space-y-3 bg-navy text-cloud lg:sticky lg:top-24">
             <div className="border-b border-white/10 pb-3">
               <p className="text-xs uppercase tracking-wider text-cloud/60">Employee Sidebar Preview</p>
               <p className="mt-1 text-base font-bold text-white">{roleDraft.name}</p>
               <p className="text-xs text-cloud/70">{enabledSidebarPreview.length} of {modules.length} modules enabled</p>
             </div>
-            <div className="space-y-1">
+            <div className="premium-scroll-y max-h-[340px] space-y-1 overflow-y-auto pr-1 lg:max-h-[calc(100dvh-280px)]">
               {enabledSidebarPreview.map((m, idx) => (
                 <div
                   key={m.key}
@@ -599,8 +599,8 @@ export function AccessManagementPage() {
             </Card>
           )}
 
-          <Card className="overflow-x-auto p-0">
-            <table className="w-full text-left text-sm">
+          <Card className="premium-scroll-x min-w-0 overflow-x-auto p-0">
+            <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="border-b border-navy/10 bg-cloud text-xs uppercase text-slate">
                 <tr>
                   <th className="px-4 py-3">User</th>

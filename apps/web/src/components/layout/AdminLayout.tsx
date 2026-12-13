@@ -1,6 +1,7 @@
 import { PageLoadingBoundary } from "@/components/layout/PageLoadingBoundary";
 import {
   ADMIN_NAV_GROUPS,
+  BRAND,
   ROLE_LABELS,
   type AdminNavGroup,
   type Role,
@@ -133,12 +134,6 @@ export function AdminLayout() {
     }
   }, [location.pathname]);
 
-  const { data: brandingData } = useQuery({
-    queryKey: ["public-branding"],
-    queryFn: () => api<{ branding: { name?: string; tagline?: string; logoUrl?: string | null } | null }>("/public/settings/branding"),
-  });
-  const brandLogoUrl = brandingData?.branding?.logoUrl || null;
-
   const { data: branchesData } = useQuery({
     queryKey: ["admin-branches-selector"],
     queryFn: () => api<{ branches: Array<{ id: string; name: string; code: string | null }> }>("/branches"),
@@ -225,19 +220,11 @@ export function AdminLayout() {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
         <Link to="/app/admin/dashboard" onClick={() => setMobileOpen(false)} className="flex shrink-0 items-center gap-2.5">
-          {brandLogoUrl ? (
-            <img
-              src={brandLogoUrl}
-              alt="RajCommando"
-              className="h-8 w-8 shrink-0 rounded-lg bg-white object-contain p-0.5 shadow-sm"
-            />
-          ) : (
-            <img
-              src="/branding/rajcommando-symbol.svg"
-              alt="RajCommando"
-              className="aspect-[120/132] h-8 w-auto shrink-0"
-            />
-          )}
+          <img
+            src={BRAND.assets.logoShield}
+            alt="RajCommando"
+            className="aspect-[120/132] h-8 w-auto shrink-0"
+          />
           {(!collapsed || isMobile) && (
             <div className="leading-tight">
               <span className="block whitespace-nowrap font-display text-[15px] font-bold tracking-tight text-white">
@@ -284,7 +271,7 @@ export function AdminLayout() {
         </div>
       )}
 
-      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2.5 py-3" aria-label="Admin sidebar navigation">
+      <nav className="premium-scroll-y min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2.5 py-3" aria-label="Admin sidebar navigation">
         {visibleGroups.map((group) => {
           const Icon = ICON_MAP[group.icon] || LayoutDashboard;
           const isOpen = navSearch.trim().length > 0 || Boolean(expandedGroups[group.id]);
@@ -400,11 +387,11 @@ export function AdminLayout() {
       <div className="flex min-w-0 flex-1 flex-col pl-[var(--app-safe-left)] pr-[var(--app-safe-right)]">
         <header
           className={cn(
-            "sticky top-0 z-30 flex w-full items-center justify-between gap-2 border-b px-3 pb-2.5 pt-[calc(0.625rem+var(--app-safe-top))] backdrop-blur sm:gap-4 sm:px-4 md:px-6",
+            "sticky top-0 z-30 flex w-full flex-col gap-2 border-b px-3 pb-2.5 pt-[calc(0.625rem+var(--app-safe-top))] backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4 md:px-6",
             dark ? "border-white/10 bg-slate-900/90" : "border-navy/10 bg-white/90",
           )}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-2 max-sm:flex-none sm:min-w-32 sm:gap-3">
+          <div className="flex min-w-0 items-center gap-2 sm:min-w-32 sm:flex-1 sm:gap-3">
             <button
               type="button"
               className={cn("shrink-0 rounded-lg p-1.5 hover:bg-navy/5", !isMobileApp && "md:hidden")}
@@ -467,14 +454,14 @@ export function AdminLayout() {
             </div>
           </div>
 
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2.5 lg:gap-3">
+          <div className="flex min-w-0 flex-nowrap items-center justify-end gap-1.5 sm:flex-wrap sm:gap-2.5 lg:gap-3">
             {/* Branch Selector */}
             <select
               aria-label="Branch scope selector"
               value={selectedBranch}
               onChange={(e) => setSelectedBranch(e.target.value)}
               className={cn(
-                "h-8 min-w-0 max-w-[115px] truncate rounded-lg border px-2 text-xs font-medium sm:h-9 sm:max-w-[190px] sm:px-3 lg:max-w-[210px]",
+                "h-8 min-w-0 flex-1 truncate rounded-lg border px-2 text-xs font-medium sm:h-9 sm:max-w-[190px] sm:flex-none sm:px-3 lg:max-w-[210px]",
                 dark ? "border-white/15 bg-slate-800 text-white" : "border-navy/15 bg-white text-navy",
               )}
             >
@@ -632,7 +619,7 @@ export function AdminLayout() {
           </div>
         </header>
 
-        <main className="min-w-0 w-full flex-1 p-4 sm:p-6 lg:p-8"
+        <main className="min-w-0 w-full flex-1 overflow-x-clip p-4 sm:p-6 lg:p-8"
           style={isMobileApp ? { paddingBottom: "calc(84px + var(--app-safe-bottom))" } : undefined}>
           {isMobileApp && (
             <>

@@ -127,13 +127,13 @@ export function DataTable<T extends object>({
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-navy/10 bg-white">
+      <div className="premium-scroll max-h-[calc(100dvh-300px)] overflow-auto rounded-xl border border-navy/10 bg-white">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-navy/10 bg-cloud/70 text-xs uppercase tracking-wider text-slategray">
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id}>
                 {hg.headers.map((header) => (
-                  <th key={header.id} className="px-3 py-3 font-semibold">
+                  <th key={header.id} className="sticky top-0 z-10 bg-cloud px-3 py-3 font-semibold">
                     {header.isPlaceholder ? null : header.column.getCanSort() ? (
                       <button
                         type="button"

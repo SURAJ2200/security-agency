@@ -62,7 +62,6 @@ export function PublicShell() {
 
   const branding = brandingData?.branding;
   const brandFullName = branding?.legalName || branding?.name || BRAND.name;
-  const brandLogoUrl = branding?.logoUrl || null;
   const supportPhone = branding?.phone || null;
   const supportEmail = branding?.email || null;
   const officeAddress = branding?.address || null;
@@ -188,15 +187,11 @@ export function PublicShell() {
             aria-label="RajCommando Home"
           >
             <img
-              src={brandLogoUrl || "/branding/rajcommando-symbol.svg"}
+              src={BRAND.assets.logoShield}
               alt="RajCommando"
               width={36}
               height={40}
-              className={
-                brandLogoUrl
-                  ? "aspect-square h-[30px] w-[30px] shrink-0 rounded-[4px] border border-[#DEDEDA] bg-white object-contain p-0.5 sm:h-9 sm:w-9 lg:h-10 lg:w-10"
-                  : "aspect-[120/132] h-[30px] w-auto shrink-0 sm:h-9 lg:h-10"
-              }
+              className="aspect-[120/132] h-[30px] w-auto shrink-0 sm:h-9 lg:h-10"
             />
             <span className="whitespace-nowrap font-bold tracking-tight text-[16px] leading-none text-[#222222] sm:text-[18px] lg:text-[20px] xl:text-[21px]">
               Raj<span className="text-[#86242A]">Commando</span>

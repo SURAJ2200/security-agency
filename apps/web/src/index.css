@@ -368,3 +368,96 @@
 .rajcommando-portal.dark tbody tr:hover {
   background-color: rgba(255, 255, 255, 0.04);
 }
+
+/* ── SuperAdmin mobile safety: no column/grid blowout on small screens ──
+   Grid/flex children default to min-width:auto, so wide tables stretch the
+   whole page past the viewport and their own scroll wrappers stop working.
+   Forcing min-width:0 lets inner overflow-x-auto wrappers actually scroll. */
+.rajcommando-portal main > *,
+.rajcommando-portal .grid > * {
+  min-width: 0;
+}
+
+/* ── Premium smooth scrolling for SuperAdmin internal scroll areas ──
+   Use with Tailwind overflow classes: class="premium-scroll-x" (tables),
+   class="premium-scroll-y" (previews/panels), or "premium-scroll" (both). */
+.premium-scroll-x,
+.premium-scroll-y,
+.premium-scroll {
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(134, 36, 42, 0.45) transparent;
+}
+
+.premium-scroll-x {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.premium-scroll-y {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.premium-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.premium-scroll-x::-webkit-scrollbar,
+.premium-scroll-y::-webkit-scrollbar,
+.premium-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.premium-scroll-x::-webkit-scrollbar-track,
+.premium-scroll-y::-webkit-scrollbar-track,
+.premium-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.premium-scroll-x::-webkit-scrollbar-thumb,
+.premium-scroll-y::-webkit-scrollbar-thumb,
+.premium-scroll::-webkit-scrollbar-thumb {
+  background: rgba(30, 36, 43, 0.28);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.premium-scroll-x::-webkit-scrollbar-thumb:hover,
+.premium-scroll-y::-webkit-scrollbar-thumb:hover,
+.premium-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(134, 36, 42, 0.6);
+  background-clip: padding-box;
+}
+
+/* Thin premium scrollbars everywhere inside the admin portal (sidebar,
+   dropdowns, previews, tables) without touching every component. */
+.rajcommando-portal * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(134, 36, 42, 0.4) transparent;
+}
+
+.rajcommando-portal *::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.rajcommando-portal *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.rajcommando-portal *::-webkit-scrollbar-thumb {
+  background: rgba(30, 36, 43, 0.28);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.rajcommando-portal *::-webkit-scrollbar-thumb:hover {
+  background: rgba(134, 36, 42, 0.6);
+  background-clip: padding-box;
+}

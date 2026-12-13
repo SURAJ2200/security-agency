@@ -480,7 +480,7 @@ export function CmsSectionPage({
       />
 
       {sectionType === "homepage" && overviewData && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
           <Card>
             <p className="text-xs text-slategray">Published CMS Records</p>
             <p className="mt-1 text-2xl font-bold text-navy">{publishedTotal}</p>
