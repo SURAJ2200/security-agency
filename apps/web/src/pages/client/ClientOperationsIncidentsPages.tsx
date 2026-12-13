@@ -288,7 +288,7 @@ export function ClientIncidentsPage() {
         }),
       }),
     onSuccess: () => {
-      toast.success(isEmergency ? "Emergency alert queued to SentriCore Command Center" : "Incident reported");
+      toast.success(isEmergency ? "Emergency alert queued to RajCommando Command Center" : "Incident reported");
       setShowForm(false);
       setIsEmergency(false);
       setDescription("");
@@ -304,7 +304,7 @@ export function ClientIncidentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Incidents & Emergencies"
-        description="Track site security incidents, emergency escalations, and SentriCore resolution updates."
+        description="Track site security incidents, emergency escalations, and RajCommando resolution updates."
         actions={
           canClient("client.incidents.create") ? (
             <div className="flex gap-2">

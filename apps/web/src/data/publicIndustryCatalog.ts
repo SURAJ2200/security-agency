@@ -36,9 +36,9 @@ export const PUBLIC_INDUSTRY_CATALOG: IndustryProfile[] = [
     requestIndustry: "Corporate Office",
     heading: "Corporate Office & Commercial Workplace Security",
     imageUrl: PUBLIC_IMAGES.services.corporate,
-    imageAlt: "Uniformed RajForce security officer managing reception and visitor access in a corporate lobby",
+    imageAlt: "Uniformed RajCommando security officer managing reception and visitor access in a corporate lobby",
     introduction:
-      "Commercial towers, IT parks, and corporate offices require security teams that balance welcoming front-desk hospitality with consistent access discipline. RajForce deploys presentable, well-spoken officers trained to manage visitor registration, contractor badges, employee entry lanes, and after-hours floor checks without disrupting daily office operations.",
+      "Commercial towers, IT parks, and corporate offices require security teams that balance welcoming front-desk hospitality with consistent access discipline. RajCommando deploys presentable, well-spoken officers trained to manage visitor registration, contractor badges, employee entry lanes, and after-hours floor checks without disrupting daily office operations.",
     operationalChallenges: [
       "Peak-hour arrival congestion across turnstiles, elevators, and basement parking ramps",
       "Coordinating third-party IT/facility vendors, courier riders, and interview candidates safely",
@@ -83,7 +83,7 @@ export const PUBLIC_INDUSTRY_CATALOG: IndustryProfile[] = [
     ],
     faqs: [
       {
-        q: "Can RajForce provide front-desk security staff fluent in English and Hindi?",
+        q: "Can RajCommando provide front-desk security staff fluent in English and Hindi?",
         a: "Yes. Front-desk corporate assignments match communication and visitor-handling expectations agreed during requirement review.",
       },
       {
@@ -105,9 +105,9 @@ export const PUBLIC_INDUSTRY_CATALOG: IndustryProfile[] = [
     requestIndustry: "Residential",
     heading: "Residential Societies & Gated Community Security",
     imageUrl: PUBLIC_IMAGES.services.residential,
-    imageAlt: "Uniformed RajForce security personnel stationed at a residential property entrance gate",
+    imageAlt: "Uniformed RajCommando security personnel stationed at a residential property entrance gate",
     introduction:
-      "Apartment complexes, cooperative housing societies, and gated residential communities depend on attentive gatekeeping paired with polite, resident-friendly conduct. RajForce personnel manage main-gate boom barriers, verify guests, delivery riders, and domestic staff, and conduct scheduled night perimeter rounds across towers, basements, and common amenities.",
+      "Apartment complexes, cooperative housing societies, and gated residential communities depend on attentive gatekeeping paired with polite, resident-friendly conduct. RajCommando personnel manage main-gate boom barriers, verify guests, delivery riders, and domestic staff, and conduct scheduled night perimeter rounds across towers, basements, and common amenities.",
     operationalChallenges: [
       "High daily volume of e-commerce, grocery, and food delivery riders at main gates",
       "Coordinating move-ins, interior renovation contractors, and domestic staff verification",
@@ -174,7 +174,7 @@ export const PUBLIC_INDUSTRY_CATALOG: IndustryProfile[] = [
     requestIndustry: "Hospital",
     heading: "Hospitals, Clinics & Healthcare Campus Security",
     imageUrl: PUBLIC_IMAGES.professionalGuard.src,
-    imageAlt: "Disciplined RajForce security officer in uniform prepared for sensitive public-facing duties",
+    imageAlt: "Disciplined RajCommando security officer in uniform prepared for sensitive public-facing duties",
     introduction:
       "Hospitals, diagnostic centers, and medical campuses operate continuously under high footfall and emotionally sensitive situations. Security personnel at healthcare sites must combine calm communication and crowd guidance with firm control over restricted zones such as emergency bays, ICUs, pharmacies, and equipment rooms.",
     operationalChallenges: [
@@ -243,9 +243,9 @@ export const PUBLIC_INDUSTRY_CATALOG: IndustryProfile[] = [
     requestIndustry: "Retail/Mall",
     heading: "Retail Stores, Showrooms & Shopping Complex Security",
     imageUrl: PUBLIC_IMAGES.aboutBriefing.src,
-    imageAlt: "RajForce supervisor briefing uniformed security team before shift deployment",
+    imageAlt: "RajCommando supervisor briefing uniformed security team before shift deployment",
     introduction:
-      "Retail showrooms, multi-brand outlets, and shopping complexes welcome steady customer footfall alongside continuous stock deliveries and late-evening closing routines. RajForce assigns alert, customer-courteous officers who maintain visible deterrence on the sales floor, oversee service-corridor and receiving-dock entries, and assist with closing lock-ups.",
+      "Retail showrooms, multi-brand outlets, and shopping complexes welcome steady customer footfall alongside continuous stock deliveries and late-evening closing routines. RajCommando assigns alert, customer-courteous officers who maintain visible deterrence on the sales floor, oversee service-corridor and receiving-dock entries, and assist with closing lock-ups.",
     operationalChallenges: [
       "Balancing visible theft deterrence with a welcoming, non-intrusive shopper experience",
       "Preventing unauthorized exit or shrinkage through service corridors and loading docks",
@@ -290,7 +290,7 @@ export const PUBLIC_INDUSTRY_CATALOG: IndustryProfile[] = [
     ],
     faqs: [
       {
-        q: "Can RajForce add temporary guards during festive sales or weekend rushes?",
+        q: "Can RajCommando add temporary guards during festive sales or weekend rushes?",
         a: "Yes. Seasonal and weekend staffing increases can be coordinated in advance with your store or mall manager.",
       },
       {
@@ -312,9 +312,9 @@ export const PUBLIC_INDUSTRY_CATALOG: IndustryProfile[] = [
     requestIndustry: "Warehouse",
     heading: "Warehouses, Cold Storage & Logistics Hub Security",
     imageUrl: PUBLIC_IMAGES.services.warehouse,
-    imageAlt: "RajForce security guard inspecting dispatch documentation at a warehouse loading bay",
+    imageAlt: "RajCommando security guard inspecting dispatch documentation at a warehouse loading bay",
     introduction:
-      "Distribution centers, fulfillment hubs, and storage yards handle high-value inventory and round-the-clock fleet movement across multiple loading bays. RajForce deploys gatehouse and yard officers trained to reconcile challans and gate passes, verify vehicle seal numbers, log driver entries, and patrol compound perimeters at night.",
+      "Distribution centers, fulfillment hubs, and storage yards handle high-value inventory and round-the-clock fleet movement across multiple loading bays. RajCommando deploys gatehouse and yard officers trained to reconcile challans and gate passes, verify vehicle seal numbers, log driver entries, and patrol compound perimeters at night.",
     operationalChallenges: [
       "Reconciling continuous 24x7 truck arrivals, dispatches, and container seal numbers accurately",
       "Preventing unauthorized yard access or unverified material movement across multi-bay docks",
@@ -381,9 +381,9 @@ export const PUBLIC_INDUSTRY_CATALOG: IndustryProfile[] = [
     requestIndustry: "Industrial",
     heading: "Factories, Manufacturing Plants & Industrial Estates",
     imageUrl: PUBLIC_IMAGES.services.industrial,
-    imageAlt: "RajForce security guard standing watch at an industrial manufacturing facility entrance",
+    imageAlt: "RajCommando security guard standing watch at an industrial manufacturing facility entrance",
     introduction:
-      "Manufacturing plants, workshops, and industrial estates involve heavy vehicle movement, multi-shift workforces, third-party contractors, and strict safety compliance zones. RajForce personnel enforce gate-pass and PPE entry rules, manage shift-change footfall smoothly, maintain raw-material and finished-goods registers, and conduct perimeter rounds.",
+      "Manufacturing plants, workshops, and industrial estates involve heavy vehicle movement, multi-shift workforces, third-party contractors, and strict safety compliance zones. RajCommando personnel enforce gate-pass and PPE entry rules, manage shift-change footfall smoothly, maintain raw-material and finished-goods registers, and conduct perimeter rounds.",
     operationalChallenges: [
       "Processing large worker shift changes smoothly while enforcing ID and safety-PPE checks",
       "Managing returnable/non-returnable material challans, scrap movement, and weighbridge logs",
@@ -428,7 +428,7 @@ export const PUBLIC_INDUSTRY_CATALOG: IndustryProfile[] = [
     ],
     faqs: [
       {
-        q: "Can RajForce manage separate personnel gates and heavy-material gates?",
+        q: "Can RajCommando manage separate personnel gates and heavy-material gates?",
         a: "Yes. Multi-gate factories typically use dedicated guards for worker time-office gates and material/weighbridge gates.",
       },
       {
@@ -450,9 +450,9 @@ export const PUBLIC_INDUSTRY_CATALOG: IndustryProfile[] = [
     requestIndustry: "School",
     heading: "Schools, Colleges, Universities & Hostel Campuses",
     imageUrl: PUBLIC_IMAGES.morningParade.src,
-    imageAlt: "Uniformed RajForce security team lined up in disciplined morning parade formation",
+    imageAlt: "Uniformed RajCommando security team lined up in disciplined morning parade formation",
     introduction:
-      "Schools, colleges, and residential hostels require calm, vigilant boundary protection that safeguards students, faculty, and campus property throughout academic hours and after-hours hostel schedules. RajForce assigns verified, approachable personnel to manage parent and visitor verification, arrival/dispersal traffic, hostel entry timings, and campus events.",
+      "Schools, colleges, and residential hostels require calm, vigilant boundary protection that safeguards students, faculty, and campus property throughout academic hours and after-hours hostel schedules. RajCommando assigns verified, approachable personnel to manage parent and visitor verification, arrival/dispersal traffic, hostel entry timings, and campus events.",
     operationalChallenges: [
       "Controlling visitor and parent entry safely while keeping morning drop-off traffic flowing",
       "Securing academic blocks, laboratories, and exam halls alongside 24-hour hostel wings",
@@ -497,7 +497,7 @@ export const PUBLIC_INDUSTRY_CATALOG: IndustryProfile[] = [
     ],
     faqs: [
       {
-        q: "Can RajForce cover both daytime school hours and 24x7 residential hostels?",
+        q: "Can RajCommando cover both daytime school hours and 24x7 residential hostels?",
         a: "Yes. Rosters can combine daytime school gate shifts with 24x7 rotational campus and hostel coverage.",
       },
       {

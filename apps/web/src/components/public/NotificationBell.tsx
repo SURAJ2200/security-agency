@@ -17,7 +17,7 @@ import {
   getNotificationNavigationPath,
 } from "@sentricore/shared";
 
-const BURGUNDY = "#8B252B";
+const BURGUNDY = "#86242A";
 
 function relativeTime(iso: string): string {
   const date = new Date(iso);
@@ -147,7 +147,7 @@ export function NotificationBell({ variant = "header" }: Props) {
   const buttonClass =
     variant === "pwa"
       ? "relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] text-[#222222] transition-colors hover:bg-[#F5F4F0]"
-      : "relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[#DEDEDA] bg-white text-[#222222] transition-colors hover:border-[#8B252B] hover:text-[#8B252B]";
+      : "relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[#DEDEDA] bg-white text-[#222222] transition-colors hover:border-[#86242A] hover:text-[#86242A]";
 
   const handleSelect = (n: UserNotification) => {
     if (!n.read_at) markOne.mutate(n.id);

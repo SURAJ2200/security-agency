@@ -12,7 +12,7 @@ function ServiceThumb({ src, alt }: { src: string; alt: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) {
     return (
-      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] text-[#8B252B]">
+      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] text-[#86242A]">
         <ShieldCheck className="h-6 w-6" aria-hidden="true" />
       </span>
     );
@@ -60,7 +60,7 @@ export function MobilePublicHome() {
         <div className="mt-4 flex flex-col gap-2.5">
           <Link
             to={hero?.data?.primaryCtaTo || "/request-deployment"}
-            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[6px] bg-[#8B252B] px-4 text-[15px] font-semibold text-white hover:bg-[#702026]"
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[6px] bg-[#86242A] px-4 text-[15px] font-semibold text-white hover:bg-[#6D1D22]"
           >
             <span>{hero?.data?.primaryCtaLabel || "Request a Quote"}</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -77,7 +77,7 @@ export function MobilePublicHome() {
 
       {announcements.length > 0 && (
         <section aria-label="Announcements" className="rounded-[8px] border border-[#DEDEDA] bg-white p-3.5">
-          <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+          <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
             Notice
           </p>
           <p className="mt-1 text-[14px] font-semibold text-[#222222]">{announcements[0].title}</p>
@@ -99,7 +99,7 @@ export function MobilePublicHome() {
             to={item.to}
             className="flex min-h-[76px] flex-col justify-between rounded-[8px] border border-[#DEDEDA] bg-white p-3.5 text-[14px] font-semibold text-[#222222] active:bg-[#F5F4F0]"
           >
-            <item.icon className="h-5 w-5 text-[#8B252B]" aria-hidden="true" />
+            <item.icon className="h-5 w-5 text-[#86242A]" aria-hidden="true" />
             <span>{item.label}</span>
           </Link>
         ))}
@@ -108,7 +108,7 @@ export function MobilePublicHome() {
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-[18px] font-semibold text-[#222222]">Security Services</h3>
-          <Link to="/services" className="text-[13px] font-semibold text-[#8B252B]">
+          <Link to="/services" className="text-[13px] font-semibold text-[#86242A]">
             View all
           </Link>
         </div>
@@ -147,18 +147,18 @@ export function MobilePublicHome() {
             {branding.phone && (
               <a
                 href={`tel:${branding.phone}`}
-                className="inline-flex min-h-[40px] items-center gap-2 font-medium text-[#222222] hover:text-[#8B252B]"
+                className="inline-flex min-h-[40px] items-center gap-2 font-medium text-[#222222] hover:text-[#86242A]"
               >
-                <Phone className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
+                <Phone className="h-4 w-4 text-[#86242A]" aria-hidden="true" />
                 <span>{branding.phone}</span>
               </a>
             )}
             {branding.email && (
               <a
                 href={`mailto:${branding.email}`}
-                className="inline-flex min-h-[40px] items-center gap-2 font-medium text-[#222222] hover:text-[#8B252B]"
+                className="inline-flex min-h-[40px] items-center gap-2 font-medium text-[#222222] hover:text-[#86242A]"
               >
-                <Mail className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
+                <Mail className="h-4 w-4 text-[#86242A]" aria-hidden="true" />
                 <span>{branding.email}</span>
               </a>
             )}

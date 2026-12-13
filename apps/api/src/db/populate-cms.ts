@@ -62,14 +62,14 @@ const SEED_ITEMS: CmsSeedItem[] = [
     slug: "hero",
     title: "Protecting people. Securing businesses.",
     summary:
-      "SentriCore provides trained security personnel, dedicated field supervision and transparent workforce operations for commercial, residential and industrial sites.",
+      "RajCommando provides trained security personnel, dedicated field supervision and transparent workforce operations for commercial, residential and industrial sites.",
     bodyJson: {
       primaryCtaLabel: "Request a Quote",
       primaryCtaTo: "/request-deployment",
       secondaryCtaLabel: "Explore Our Services",
       secondaryCtaTo: "/services",
       imageUrl: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1200&q=80",
-      imageAlt: "Commercial corporate office property protected by SentriCore security operations",
+      imageAlt: "Commercial corporate office property protected by RajCommando security operations",
     },
     status: "published",
     displayOrder: 1,
@@ -79,7 +79,7 @@ const SEED_ITEMS: CmsSeedItem[] = [
     slug: "about",
     title: "Built for operational accountability",
     summary:
-      "SentriCore Security & Integrated Services combines disciplined on-site personnel with structured supervision and transparent reporting. Every deployment is backed by documented rosters, attendance verification and responsive client support.",
+      "RajCommando Security Services combines disciplined on-site personnel with structured supervision and transparent reporting. Every deployment is backed by documented rosters, attendance verification and responsive client support.",
     bodyJson: {
       imageUrl: "https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1000&q=80",
       imageAlt: "Modern corporate office lobby managed with structured visitor access and reception security",
@@ -96,9 +96,9 @@ const SEED_ITEMS: CmsSeedItem[] = [
   {
     sectionType: "company_page",
     slug: "about",
-    title: "About SentriCore",
+    title: "About RajCommando",
     summary:
-      "SentriCore Security & Integrated Services — disciplined on-site personnel, structured supervision and transparent workforce operations.",
+      "RajCommando Security Services — disciplined on-site personnel, structured supervision and transparent workforce operations.",
     bodyJson: {
       heading: "Accountable physical security operations",
       body: "We plan and deliver structured security deployments for commercial offices, residential communities, healthcare facilities, educational campuses and industrial sites. Our operations combine screened, site-inducted personnel with field supervisor inspections, verified shift attendance and dedicated client portal reporting.",
@@ -113,7 +113,7 @@ const SEED_ITEMS: CmsSeedItem[] = [
   {
     sectionType: "company_page",
     slug: "why-choose-us",
-    title: "Why Choose SentriCore",
+    title: "Why Choose RajCommando",
     summary: "Operational discipline backed by transparent workforce technology.",
     bodyJson: {
       points: [
@@ -180,7 +180,7 @@ const SEED_ITEMS: CmsSeedItem[] = [
     title: "Privacy Policy",
     summary: "Draft policy pending legal review prior to production publication.",
     bodyJson: {
-      body: "SentriCore processes account, operational and attendance data for legitimate workforce management and service delivery purposes. Sensitive identity documents are stored only when necessary and access is strictly role-restricted.",
+      body: "RajCommando processes account, operational and attendance data for legitimate workforce management and service delivery purposes. Sensitive identity documents are stored only when necessary and access is strictly role-restricted.",
       requiresLegalReview: true,
     },
     status: "draft",
@@ -192,7 +192,7 @@ const SEED_ITEMS: CmsSeedItem[] = [
     title: "Terms & Conditions",
     summary: "Draft terms pending legal review prior to production publication.",
     bodyJson: {
-      body: "Use of the SentriCore platform and service enquiry workflows is subject to formal quotation acceptance and executed client contracts.",
+      body: "Use of the RajCommando platform and service enquiry workflows is subject to formal quotation acceptance and executed client contracts.",
       requiresLegalReview: true,
     },
     status: "draft",
@@ -201,11 +201,11 @@ const SEED_ITEMS: CmsSeedItem[] = [
   {
     sectionType: "website_setting",
     slug: "site-settings",
-    title: "SentriCore Security & Integrated Services",
+    title: "RajCommando Security Services",
     summary: "Smarter Security. Stronger Protection.",
     bodyJson: {
-      companyName: "SentriCore",
-      legalName: "SentriCore Security & Integrated Services",
+      companyName: "RajCommando",
+      legalName: "RajCommando Security Services",
       tagline: "Smarter Security. Stronger Protection.",
       headerCtaLabel: "Request a Quote",
       headerCtaTo: "/request-deployment",
@@ -217,11 +217,11 @@ const SEED_ITEMS: CmsSeedItem[] = [
   {
     sectionType: "seo",
     slug: "default-seo",
-    title: "SentriCore Security & Integrated Services",
+    title: "RajCommando Security Services",
     summary:
       "Professional physical security personnel, field supervision and transparent workforce operations for commercial, residential and industrial sites.",
     bodyJson: {
-      ogTitle: "SentriCore Security & Integrated Services",
+      ogTitle: "RajCommando Security Services",
       ogDescription: "Protecting people. Securing businesses.",
     },
     status: "published",
@@ -352,7 +352,7 @@ SERVICE_SLUGS.forEach((slug, index) => {
   },
   {
     slug: "attendance-and-shift-coverage",
-    title: "How does SentriCore handle attendance and shift coverage?",
+    title: "How does RajCommando handle attendance and shift coverage?",
     summary:
       "Assigned personnel mark shift attendance through verified check-in workflows, while supervisors and clients can monitor coverage status and incident reports through their portals.",
   },

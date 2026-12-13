@@ -257,7 +257,7 @@ export default function App() {
           element={
             <SimpleContentPage
               title="Our Technology"
-              subtitle="Workforce management capabilities powering RajForce operations."
+              subtitle="Workforce management capabilities powering RajCommando operations."
               points={[
                 "Secure authentication and RBAC",
                 "Real-time notifications and audit logs",

@@ -13,7 +13,7 @@ export const photoNames = [
   "12-warehouse-security",
 ];
 
-export const photoRoot = "/images/rajforce/";
+export const photoRoot = "/images/rajcommando/";
 export const homeHero = photoRoot + photoNames[0] + ".webp";
 
 export function photoWidths(name: string) {

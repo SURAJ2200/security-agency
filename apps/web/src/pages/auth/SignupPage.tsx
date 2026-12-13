@@ -141,7 +141,7 @@ export function SignupPage() {
 
   return (
     <AuthShell
-      badge="Create RajForce Account"
+      badge="Create RajCommando Account"
       headline="Join Your Security Operations Workspace"
       subtitle="Register as an Employee, Field Supervisor, or Client organization user backed by live PostgreSQL RBAC."
     >

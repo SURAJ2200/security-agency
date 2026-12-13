@@ -43,7 +43,7 @@ describe("Phase 3 PWA display-mode & role navigation helpers", () => {
   });
 
   it("resolves screen titles for public and auth routes", () => {
-    expect(resolveScreenTitle("/")).toBe("RajForce");
+    expect(resolveScreenTitle("/")).toBe("RajCommando");
     expect(resolveScreenTitle("/services/corporate-office-security")).toBe("Services");
     expect(resolveScreenTitle("/careers/guard-opening")).toBe("Careers");
     expect(resolveScreenTitle("/request-deployment")).toBe("Request a Quote");
@@ -54,10 +54,12 @@ describe("Phase 3 PWA display-mode & role navigation helpers", () => {
     expect(resolveScreenTitle("/privacy")).toBe("Privacy Policy");
   });
 
-  it("exposes RajForce Security Services brand constants", () => {
-    expect(BRAND.name).toBe("RajForce Security Services");
-    expect(BRAND.shortName).toBe("RajForce");
-    expect(BRAND.tagline).toBe("Protection. Discipline. Trust.");
+  it("exposes RajCommando Security Services brand constants", () => {
+    expect(BRAND.name).toBe("RajCommando Security Services");
+    expect(BRAND.displayName).toBe("RajCommando");
+    expect(BRAND.shortName).toBe("RCSS");
+    expect(BRAND.initials).toBe("RC");
+    expect(BRAND.tagline).toBe("Protecting people. Securing businesses.");
   });
 
   it("provides role-specific bottom navigation for public (5) and authenticated roles (4)", () => {

@@ -137,7 +137,6 @@ export function AdminLayout() {
     queryKey: ["public-branding"],
     queryFn: () => api<{ branding: { name?: string; tagline?: string; logoUrl?: string | null } | null }>("/public/settings/branding"),
   });
-  const brandName = brandingData?.branding?.name || "RajForce";
   const brandLogoUrl = brandingData?.branding?.logoUrl || null;
 
   const { data: branchesData } = useQuery({
@@ -225,24 +224,24 @@ export function AdminLayout() {
   const renderSidebarContent = (isMobile = false) => (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
-        <Link to="/app/admin/dashboard" onClick={() => setMobileOpen(false)} className="flex min-w-0 items-center gap-2.5">
+        <Link to="/app/admin/dashboard" onClick={() => setMobileOpen(false)} className="flex shrink-0 items-center gap-2.5">
           {brandLogoUrl ? (
             <img
               src={brandLogoUrl}
-              alt={brandName}
+              alt="RajCommando"
               className="h-8 w-8 shrink-0 rounded-lg bg-white object-contain p-0.5 shadow-sm"
             />
           ) : (
             <img
-              src="/branding/rajforce-symbol.svg"
-              alt={brandName}
-              className="h-8 w-auto shrink-0"
+              src="/branding/rajcommando-symbol.svg"
+              alt="RajCommando"
+              className="aspect-[120/132] h-8 w-auto shrink-0"
             />
           )}
           {(!collapsed || isMobile) && (
-            <div className="min-w-0 leading-tight">
-              <span className="block truncate font-display text-sm font-bold tracking-tight text-white">
-                {brandName}
+            <div className="leading-tight">
+              <span className="block whitespace-nowrap font-display text-[15px] font-bold tracking-tight text-white">
+                Raj<span className="text-[#C5A45D]">Commando</span>
               </span>
               <p className="text-[10px] uppercase tracking-widest text-slate-400">Admin Command</p>
             </div>
@@ -344,7 +343,7 @@ export function AdminLayout() {
                     >
                       <span className="min-w-0 whitespace-normal break-words">{page.label}</span>
                       {page.to === "/app/admin/crm/enquiries" && newEnquiriesCount > 0 && (
-                        <span className="ml-2 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#B69A58] px-1.5 py-0.5 text-[10px] font-bold text-[#1E242B]">
+                        <span className="ml-2 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#C5A45D] px-1.5 py-0.5 text-[10px] font-bold text-[#1E242B]">
                           {newEnquiriesCount}
                         </span>
                       )}
@@ -374,7 +373,7 @@ export function AdminLayout() {
   );
 
   return (
-    <div className={cn("rajforce-portal flex min-h-screen", dark ? "dark bg-slate-950 text-slate-100" : "bg-[#F7F8FA] text-[#222222]")}>
+    <div className={cn("rajcommando-portal flex min-h-screen", dark ? "dark bg-slate-950 text-slate-100" : "bg-[#F7F8FA] text-[#222222]")}>
       {/* Desktop Sidebar */}
       {!isMobileApp && (
         <aside
@@ -405,7 +404,7 @@ export function AdminLayout() {
             dark ? "border-white/10 bg-slate-900/90" : "border-navy/10 bg-white/90",
           )}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-none sm:min-w-32">
+          <div className="flex min-w-0 flex-1 items-center gap-2 max-sm:flex-none sm:min-w-32 sm:gap-3">
             <button
               type="button"
               className={cn("shrink-0 rounded-lg p-1.5 hover:bg-navy/5", !isMobileApp && "md:hidden")}
@@ -414,6 +413,20 @@ export function AdminLayout() {
             >
               <Menu className="h-5 w-5" />
             </button>
+            <Link
+              to="/app/admin/dashboard"
+              className={cn("flex shrink-0 items-center gap-1.5", !isMobileApp && "md:hidden")}
+              aria-label="RajCommando Admin Home"
+            >
+              <img
+                src="/branding/rajcommando-symbol.svg"
+                alt="RajCommando"
+                className="aspect-[120/132] h-[28px] w-auto shrink-0"
+              />
+              <span className="whitespace-nowrap font-display text-[15px] font-bold tracking-tight text-[#222222] dark:text-white">
+                Raj<span className="text-[#86242A] dark:text-[#C5A45D]">Commando</span>
+              </span>
+            </Link>
 
             {/* Global Search */}
             <div className="relative hidden w-full max-w-md sm:block">
@@ -529,7 +542,7 @@ export function AdminLayout() {
                     {unreadCount > 0 && (
                       <button
                         type="button"
-                        className="text-[11px] font-medium text-[#8B252B] hover:underline"
+                        className="text-[11px] font-medium text-[#86242A] hover:underline"
                         onClick={async () => {
                           await api("/notifications/read-all", { method: "POST" }).catch(() => {});
                           void qc.invalidateQueries({ queryKey: ["user-notifications", user?.id] });
@@ -568,7 +581,7 @@ export function AdminLayout() {
                   <div className="border-t border-slate-100 px-3 py-2 text-center">
                     <button
                       type="button"
-                      className="text-xs font-semibold text-[#8B252B] hover:underline"
+                      className="text-xs font-semibold text-[#86242A] hover:underline"
                       onClick={() => {
                         setNotifOpen(false);
                         navigate("/app/admin/communications");

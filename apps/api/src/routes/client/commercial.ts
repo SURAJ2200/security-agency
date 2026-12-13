@@ -343,7 +343,7 @@ clientCommercialRoutes.post("/deployment-requests", requireClientPerm("client.re
     return c.json(
       {
         error:
-          "Internal deployment requests can only be created by authorized SentriCore staff after lead qualification. Use Request Security Services on the Dashboard.",
+          "Internal deployment requests can only be created by authorized RajCommando staff after lead qualification. Use Request Security Services on the Dashboard.",
       },
       403,
     );

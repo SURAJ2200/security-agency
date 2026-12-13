@@ -70,7 +70,7 @@ export function GoogleAnalytics() {
             }
             setConsent("granted");
           }}
-          className="inline-flex min-h-[40px] items-center rounded-[4px] bg-[#8B252B] px-3.5 text-[13px] font-semibold text-white hover:bg-[#702026]"
+          className="inline-flex min-h-[40px] items-center rounded-[4px] bg-[#86242A] px-3.5 text-[13px] font-semibold text-white hover:bg-[#6D1D22]"
         >
           Accept Analytics
         </button>

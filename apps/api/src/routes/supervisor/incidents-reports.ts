@@ -103,7 +103,7 @@ supervisorIncidentReportRoutes.post("/incidents", requireSupervisorPerm("supervi
       status: "reported",
       delivery_status: "queued",
       disclaimer:
-        "SentriCore notifications alert designated Operations Managers. This system does not automatically contact public emergency services — dial 112 in India for immediate emergency response.",
+        "RajCommando notifications alert designated Operations Managers. This system does not automatically contact public emergency services — dial 112 in India for immediate emergency response.",
     },
     201,
   );
@@ -329,7 +329,7 @@ supervisorIncidentReportRoutes.get("/emergencies", requireSupervisorPerm("superv
     .all(ctx.user.id, ...params);
   return c.json({
     emergencies,
-    notice: "Alert status reflects real SentriCore notification queue records; call 112 (India) for emergency services.",
+    notice: "Alert status reflects real RajCommando notification queue records; call 112 (India) for emergency services.",
   });
 });
 

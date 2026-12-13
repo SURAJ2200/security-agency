@@ -82,22 +82,22 @@ export function LoginPage() {
     <AuthShell
       badge="Account Sign In"
       headline="Enterprise Security Command & Workforce Operations"
-      subtitle="Sign in with your RajForce account to continue to the public website and your assigned workspace."
+      subtitle="Sign in with your RajCommando account to continue to the public website and your assigned workspace."
     >
       <Card className="border-navy/10 bg-white p-6 shadow-xl sm:p-8">
         <div>
           <img
-            src="/branding/rajforce-logo-horizontal.svg"
-            alt="RajForce Security Services"
+            src="/branding/rajcommando-logo-horizontal.svg"
+            alt="RajCommando Security Services"
             width={180}
             height={42}
             className="mb-4 h-9 w-auto"
           />
-          <h1 className="font-display text-2xl font-bold text-navy">Sign in to RajForce</h1>
+          <h1 className="font-display text-2xl font-bold text-navy">Sign in to RajCommando</h1>
           <p className="mt-1 text-sm text-slategray">
             {dedicatedAdminLogin
               ? "Enter your administrator credentials to open the admin dashboard."
-              : "Enter your email and password. You’ll return to the RajForce homepage — open your portal from the header whenever you’re ready."}
+              : "Enter your email and password. You’ll return to the RajCommando homepage — open your portal from the header whenever you’re ready."}
           </p>
         </div>
 

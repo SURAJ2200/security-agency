@@ -32,7 +32,7 @@ export type PublicBranding = {
 };
 
 export const DEFAULT_OG_IMAGE_ALT =
-  "RajForce uniformed Indian security team stationed at a corporate office entrance";
+  "RajCommando uniformed Indian security team stationed at a corporate office entrance";
 
 function parseOrigin(raw?: string | null): string | null {
   if (!raw) return null;
@@ -120,7 +120,11 @@ export function formatSeoTitle(title?: string, brandName = BRAND.name): string {
     return `${brandName} — ${BRAND.tagline}`;
   }
   const clean = title.trim();
-  if (clean.toLowerCase().includes("rajforce") || clean.toLowerCase().includes("sentricore")) {
+  if (
+    clean.toLowerCase().includes("rajcommando") ||
+    clean.toLowerCase().includes("rajforce") ||
+    clean.toLowerCase().includes("rcss")
+  ) {
     return clean;
   }
   return `${clean} | ${brandName}`;

@@ -38,7 +38,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     imageAlt: "Uniformed Indian corporate security officer managing visitor reception at an office lobby",
     paragraphs: [
       "Corporate offices, business centers, and multi-tenant IT parks host employees, clients, couriers, and maintenance contractors throughout the business day. Front-desk security personnel must combine courteous hospitality with consistent verification so unauthorized access is prevented without slowing workplace movement.",
-      "RajForce corporate security personnel manage reception desks, visitor badge issuance, turnstile access lanes, basement parking checks, and vendor gate passes. After standard office hours, guards conduct floor lock-up sweeps and monitor main building entry points.",
+      "RajCommando corporate security personnel manage reception desks, visitor badge issuance, turnstile access lanes, basement parking checks, and vendor gate passes. After standard office hours, guards conduct floor lock-up sweeps and monitor main building entry points.",
       "Every corporate assignment operates under post instructions finalized with your administration or facility team, backed by digital shift attendance verification and regular supervisor reviews.",
     ],
     customerRequirements: [
@@ -77,7 +77,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     process: DEFAULT_PROCESS,
     faqs: [
       {
-        q: "Can RajForce provide both lobby reception guards and basement parking personnel?",
+        q: "Can RajCommando provide both lobby reception guards and basement parking personnel?",
         a: "Yes. Deployments can combine front-desk security officers with basement vehicle control, loading-bay checks, and night-shift lobby guards under one roster.",
       },
       {
@@ -102,10 +102,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "24-hour gate management, visitor verification, perimeter patrols and courteous resident support for housing societies and gated communities.",
     imageUrl: PUBLIC_IMAGES.services.residential,
-    imageAlt: "Uniformed RajForce security guard verifying entry at a residential society gate",
+    imageAlt: "Uniformed RajCommando security guard verifying entry at a residential society gate",
     paragraphs: [
       "Residential enclaves, villa communities, and gated townships depend on attentive boundary control paired with polite, family-friendly conduct. Security guards at residential gates interact daily with families, senior citizens, children, domestic staff, and delivery riders.",
-      "RajForce residential security teams oversee boom-barrier operation, visitor confirmation, delivery and service-provider entry logs, parking discipline, and scheduled night perimeter patrols across common areas and boundary walls.",
+      "RajCommando residential security teams oversee boom-barrier operation, visitor confirmation, delivery and service-provider entry logs, parking discipline, and scheduled night perimeter patrols across common areas and boundary walls.",
       "Field supervisors coordinate regularly with estate managers and Resident Welfare Associations to keep post orders clear and ensure uninterrupted 24-hour gate coverage.",
     ],
     customerRequirements: [
@@ -168,10 +168,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Dedicated multi-tower apartment and RWA security guards for main-gate access, intercom coordination, tower lobbies, and night patrols.",
     imageUrl: PUBLIC_IMAGES.services.residential,
-    imageAlt: "RajForce security personnel managing apartment complex entry and visitor verification",
+    imageAlt: "RajCommando security personnel managing apartment complex entry and visitor verification",
     paragraphs: [
       "Multi-tower cooperative housing societies and high-rise apartment complexes face distinct operational needs compared to standalone homes: hundreds of daily deliveries, move-in/move-out permissions, contractor renovations, and shared basement parking.",
-      "RajForce provides trained apartment security guards for main entrance gates, tower desks, service-lift lobbies, and basement patrol beats. Personnel verify visitor approvals via your society's intercom or gate app and enforce move-in gate passes.",
+      "RajCommando provides trained apartment security guards for main entrance gates, tower desks, service-lift lobbies, and basement patrol beats. Personnel verify visitor approvals via your society's intercom or gate app and enforce move-in gate passes.",
       "Supervisors work directly with Managing Committees and facility managers to audit night patrol registers and adjust staffing during festive events or tower handovers.",
     ],
     customerRequirements: [
@@ -208,7 +208,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     process: DEFAULT_PROCESS,
     faqs: [
       {
-        q: "Can RajForce guards use our existing society gate-management app?",
+        q: "Can RajCommando guards use our existing society gate-management app?",
         a: "Yes. Guards are briefed on your society's visitor approval workflow, whether app-based, intercom-based, or register-based.",
       },
       {
@@ -233,10 +233,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Trained school security guards for campus gate visitor screening, parent pass checks, arrival/dispersal safety, and boundary vigilance.",
     imageUrl: PUBLIC_IMAGES.morningParade.src,
-    imageAlt: "Uniformed RajForce security team briefed for disciplined school campus duty",
+    imageAlt: "Uniformed RajCommando security team briefed for disciplined school campus duty",
     paragraphs: [
       "Schools carry a vital responsibility to maintain safe, orderly campuses for students, teachers, and visiting parents. Security personnel at school gates must remain vigilant while maintaining calm, respectful communication suited to an educational environment.",
-      "RajForce deploys verified security guards and female security personnel to manage campus entry gates, verify parent and visitor passes, coordinate morning drop-off and afternoon dispersal traffic, and monitor boundary walls during school hours.",
+      "RajCommando deploys verified security guards and female security personnel to manage campus entry gates, verify parent and visitor passes, coordinate morning drop-off and afternoon dispersal traffic, and monitor boundary walls during school hours.",
       "All school deployments operate under protocols agreed with the school principal and transport/admin office, with regular field supervisor checks.",
     ],
     customerRequirements: [
@@ -298,10 +298,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "24x7 campus boundary guarding, student ID verification, auditorium event support, and academic-block protection for higher-education campuses.",
     imageUrl: PUBLIC_IMAGES.morningParade.src,
-    imageAlt: "RajForce security team assembled for higher-education campus duty",
+    imageAlt: "RajCommando security team assembled for higher-education campus duty",
     paragraphs: [
       "Colleges and universities span multi-acre campuses with multiple entry gates, academic blocks, laboratories, libraries, sports grounds, and large student footfall. Security teams must manage open academic movement while protecting restricted laboratories, exam halls, and residential wings.",
-      "RajForce provides campus security guards, female security personnel, and site supervisors trained to verify student and visitor IDs, monitor vehicle parking zones, patrol expansive grounds at night, and support convocation or cultural events.",
+      "RajCommando provides campus security guards, female security personnel, and site supervisors trained to verify student and visitor IDs, monitor vehicle parking zones, patrol expansive grounds at night, and support convocation or cultural events.",
       "Supervisors coordinate with campus proctors, registrars, and estate offices to maintain orderly rosters across academic semesters and vacation periods.",
     ],
     customerRequirements: [
@@ -338,7 +338,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     process: DEFAULT_PROCESS,
     faqs: [
       {
-        q: "Can RajForce cover multiple gates across a large university campus?",
+        q: "Can RajCommando cover multiple gates across a large university campus?",
         a: "Yes. We structure multi-post rosters covering main gates, service gates, academic blocks, and campus hostels.",
       },
       {
@@ -366,7 +366,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     imageAlt: "Uniformed security guard stationed at a student hostel entrance gate",
     paragraphs: [
       "Student hostels, PG accommodations, and staff quarters operate 24 hours a day and require consistent entry control, accurate late-entry logging, and strict compliance with warden policies regarding visitors.",
-      "RajForce assigns disciplined hostel security guards—including female security personnel for girls' hostels—to verify resident IDs, record entry/exit timings per hostel rules, manage parcel deliveries at the gate, and keep night-shift watch over corridors and perimeters.",
+      "RajCommando assigns disciplined hostel security guards—including female security personnel for girls' hostels—to verify resident IDs, record entry/exit timings per hostel rules, manage parcel deliveries at the gate, and keep night-shift watch over corridors and perimeters.",
       "Every hostel deployment coordinates directly with hostel wardens and institutional management for clear reporting and shift accountability.",
     ],
     customerRequirements: [
@@ -428,10 +428,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Calm, empathetic security personnel for hospital lobbies, emergency bays, visitor regulation and coordination with medical staff.",
     imageUrl: PUBLIC_IMAGES.services.healthcare,
-    imageAlt: "Uniformed RajForce security officer ready for courteous visitor and facility assistance",
+    imageAlt: "Uniformed RajCommando security officer ready for courteous visitor and facility assistance",
     paragraphs: [
       "Hospitals and diagnostic centers operate continuously under high footfall and emotionally sensitive situations. Security personnel must regulate visiting hours, keep emergency corridors unobstructed, and protect clinical teams and equipment without creating tension.",
-      "RajForce healthcare security officers are briefed on patient-sensitive communication, emergency-bay traffic clearance, ICU and maternity ward pass discipline, and respectful de-escalation in coordination with hospital administration.",
+      "RajCommando healthcare security officers are briefed on patient-sensitive communication, emergency-bay traffic clearance, ICU and maternity ward pass discipline, and respectful de-escalation in coordination with hospital administration.",
       "We prioritize steady demeanor, clear guidance for attendants, and strict respect for patient privacy.",
     ],
     customerRequirements: [
@@ -496,7 +496,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     imageAlt: "Uniformed industrial security officer conducting gate verification at a manufacturing facility",
     paragraphs: [
       "Manufacturing plants and industrial units operate with continuous shift changes, heavy vehicle traffic, raw material deliveries, and third-party contractors. Disciplined gate and perimeter control is essential to safe, orderly plant operations.",
-      "RajForce industrial security teams verify worker and contractor IDs, inspect authorized material gate passes, enforce PPE and safety-zone entry rules at checkpoints, and conduct regular boundary rounds.",
+      "RajCommando industrial security teams verify worker and contractor IDs, inspect authorized material gate passes, enforce PPE and safety-zone entry rules at checkpoints, and conduct regular boundary rounds.",
       "Supervisors work closely with plant HR, EHS, and operations leads to maintain strict shift discipline and documented incident reporting.",
     ],
     customerRequirements: [
@@ -537,7 +537,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
         a: "Yes. Gate personnel verify authorized gate passes and record vehicle and material details according to your plant's SOP.",
       },
       {
-        q: "Can RajForce staff 3-shift 24-hour factory operations?",
+        q: "Can RajCommando staff 3-shift 24-hour factory operations?",
         a: "Yes. We structure 3-shift rosters aligned to your plant's shift-change timings with clean handover discipline.",
       },
       {
@@ -558,10 +558,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Loading bay supervision, vehicle gate administration, seal checks and inventory perimeter security for fulfillment centers and hubs.",
     imageUrl: PUBLIC_IMAGES.services.warehouse,
-    imageAlt: "Uniformed RajForce security guard inspecting gate logs at a logistics warehouse loading bay",
+    imageAlt: "Uniformed RajCommando security guard inspecting gate logs at a logistics warehouse loading bay",
     paragraphs: [
       "Distribution centers, cold-storage hubs, and e-commerce warehouses handle continuous fleet movement and high-value inventory across multiple loading bays. Unverified dock access or incomplete dispatch logs create avoidable operational risk.",
-      "RajForce warehouse security personnel manage truck entry/exit registers, verify driver credentials, check container seal numbers, monitor loading-bay doors during dispatch windows, and patrol storage yards around the clock.",
+      "RajCommando warehouse security personnel manage truck entry/exit registers, verify driver credentials, check container seal numbers, monitor loading-bay doors during dispatch windows, and patrol storage yards around the clock.",
       "Every post operates under clear documentation standards so logistics managers have reliable records of gate activity and shift coverage.",
     ],
     customerRequirements: [
@@ -623,10 +623,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Customer-friendly uniformed personnel for mall concourses, retail showrooms, entry screening and coordination with store management.",
     imageUrl: PUBLIC_IMAGES.services.retail,
-    imageAlt: "Uniformed RajForce security personnel trained for public-facing commercial duties",
+    imageAlt: "Uniformed RajCommando security personnel trained for public-facing commercial duties",
     paragraphs: [
       "Shopping malls, high-street showrooms, and retail chains welcome steady customer footfall alongside continuous stock deliveries and late-night closing routines. Security personnel must remain alert while maintaining a welcoming, helpful attitude toward shoppers.",
-      "RajForce retail security officers support main-entrance screening, concourse visibility, weekend crowd guidance, back-of-house delivery checks, and late-evening lock-up verification with store managers.",
+      "RajCommando retail security officers support main-entrance screening, concourse visibility, weekend crowd guidance, back-of-house delivery checks, and late-evening lock-up verification with store managers.",
       "Supervisors monitor grooming, alertness, and customer-service etiquette across every shift.",
     ],
     customerRequirements: [
@@ -663,7 +663,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     process: DEFAULT_PROCESS,
     faqs: [
       {
-        q: "Can RajForce support high-footfall weekend or festive mall events?",
+        q: "Can RajCommando support high-footfall weekend or festive mall events?",
         a: "Yes. Additional uniformed personnel can be scheduled for festive seasons, sales, and special promotional events.",
       },
       {
@@ -688,10 +688,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "24-hour perimeter protection, building-material gate checks, labor entry logs, and equipment watch for active construction sites.",
     imageUrl: PUBLIC_IMAGES.services.industrial,
-    imageAlt: "RajForce security guard monitoring a commercial construction site perimeter",
+    imageAlt: "RajCommando security guard monitoring a commercial construction site perimeter",
     paragraphs: [
       "Active construction and infrastructure sites store high-value steel, cement, copper cabling, tools, and heavy machinery across open or semi-fenced boundaries. Without strict gate control and overnight perimeter vigilance, sites face material shrinkage and unauthorized entry hazards.",
-      "RajForce provides rugged, attentive construction site security guards who verify contractor labor rosters, inspect material delivery vehicles and outward scrap/tool permits, and patrol site boundaries around the clock.",
+      "RajCommando provides rugged, attentive construction site security guards who verify contractor labor rosters, inspect material delivery vehicles and outward scrap/tool permits, and patrol site boundaries around the clock.",
       "Our field supervisors adapt post locations as construction progresses from excavation to finishing stages.",
     ],
     customerRequirements: [
@@ -736,7 +736,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
         a: "Yes. Per your site SOP, guards inspect outward vehicle trunks/beds and verify signed gate passes for tools or scrap.",
       },
       {
-        q: "Can RajForce transition a site from construction security to residential/commercial security upon completion?",
+        q: "Can RajCommando transition a site from construction security to residential/commercial security upon completion?",
         a: "Yes. We can plan a phased transition from construction guarding to permanent facility or society security.",
       },
       {
@@ -753,10 +753,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Trained event security personnel and supervisors for guest entry screening, pass verification, crowd coordination, and venue perimeter control.",
     imageUrl: PUBLIC_IMAGES.professionalGuard.src,
-    imageAlt: "Uniformed RajForce event security personnel prepared for venue entry and crowd management",
+    imageAlt: "Uniformed RajCommando event security personnel prepared for venue entry and crowd management",
     paragraphs: [
       "Corporate conferences, exhibitions, college festivals, residential community gatherings, and private functions require organized entry flow, clear VIP/backstage access separation, and calm crowd coordination.",
-      "RajForce provides short-term event security deployments led by experienced field supervisors. Our teams manage invitation/ticket verification, bag-check lanes (with male and female staff), stage/backstage access restriction, parking guidance, and emergency exit readiness.",
+      "RajCommando provides short-term event security deployments led by experienced field supervisors. Our teams manage invitation/ticket verification, bag-check lanes (with male and female staff), stage/backstage access restriction, parking guidance, and emergency exit readiness.",
       "We coordinate closely with event organizers and venue managers ahead of the event date to map shift timings, entry gates, and contingency escalation.",
     ],
     customerRequirements: [
@@ -821,10 +821,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Trained female security guards for corporate receptions, residential societies, malls, schools, hostels, events, and healthcare wards.",
     imageUrl: PUBLIC_IMAGES.professionalGuard.src,
-    imageAlt: "RajForce security personnel trained for courteous screening and facility protection",
+    imageAlt: "RajCommando security personnel trained for courteous screening and facility protection",
     paragraphs: [
       "Many modern workplaces, educational institutions, hospitals, retail malls, and residential societies require trained female security personnel for respectful visitor screening, girls' hostel entrances, maternity wings, and corporate front desks.",
-      "RajForce recruits, verifies, and trains female security guards who combine firm post discipline with courteous communication. They perform access verification, bag and visitor screening, front-desk coordination, and campus or ward rounds.",
+      "RajCommando recruits, verifies, and trains female security guards who combine firm post discipline with courteous communication. They perform access verification, bag and visitor screening, front-desk coordination, and campus or ward rounds.",
       "Deployments are structured with safe shift scheduling, clear post orders, and active field supervisor support.",
     ],
     customerRequirements: [
@@ -889,10 +889,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Dedicated field and site security supervisors managing shift inspections, post discipline, patrol audits, and replacement coordination.",
     imageUrl: PUBLIC_IMAGES.aboutBriefing.src,
-    imageAlt: "RajForce field supervisor conducting a daily shift briefing with uniformed security guards",
+    imageAlt: "RajCommando field supervisor conducting a daily shift briefing with uniformed security guards",
     paragraphs: [
       "Even well-trained security guards perform best when supported by active, structured supervision. Multi-post sites, industrial plants, large campuses, and multi-gate townships benefit significantly from dedicated site or roving field supervisors.",
-      "RajForce security supervisors act as the operational bridge between on-site guards and your management team. They verify shift handovers, audit visitor and material registers, monitor attendance, coordinate leave replacements, and lead daily parade briefings.",
+      "RajCommando security supervisors act as the operational bridge between on-site guards and your management team. They verify shift handovers, audit visitor and material registers, monitor attendance, coordinate leave replacements, and lead daily parade briefings.",
       "When incidents occur, supervisors manage on-ground documentation and escalate verified facts promptly to client stakeholders.",
     ],
     customerRequirements: [
@@ -957,10 +957,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Presentable, courteous front-desk security and visitor management personnel for corporate offices, business towers, and clinics.",
     imageUrl: PUBLIC_IMAGES.services.corporate,
-    imageAlt: "RajForce front-desk security officer managing corporate visitor registration",
+    imageAlt: "RajCommando front-desk security officer managing corporate visitor registration",
     paragraphs: [
       "The reception desk sets the first impression for visiting clients, candidates, partners, and patients. Organizations increasingly prefer front-desk security personnel who combine polished interpersonal etiquette with alert access-control discipline.",
-      "RajForce reception and front-desk personnel manage visitor check-in workflows, host notifications, temporary badge issuance, courier receipt logging, and lobby observation without creating an intimidating environment.",
+      "RajCommando reception and front-desk personnel manage visitor check-in workflows, host notifications, temporary badge issuance, courier receipt logging, and lobby observation without creating an intimidating environment.",
       "Every front-desk officer is briefed on your organization's hospitality tone, dress expectations, and restricted-zone rules.",
     ],
     customerRequirements: [
@@ -1022,10 +1022,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Integrated site support and supervised facility manpower aligned to commercial offices, residential societies, and institutional schedules.",
     imageUrl: PUBLIC_IMAGES.managementMeeting.src,
-    imageAlt: "RajForce operations team coordinating integrated facility management deployments",
+    imageAlt: "RajCommando operations team coordinating integrated facility management deployments",
     paragraphs: [
       "Managing separate vendors for physical guarding, front-desk coordination, and day-to-day housekeeping support creates extra vendor-management overhead for property and office administrators.",
-      "RajForce offers coordinated facility management support manpower alongside physical security services, enabling unified attendance oversight, supervisor inspections, and single-point coordination for your site's daily operational needs.",
+      "RajCommando offers coordinated facility management support manpower alongside physical security services, enabling unified attendance oversight, supervisor inspections, and single-point coordination for your site's daily operational needs.",
       "Scope is tailored transparently to the non-technical manpower support functions confirmed in your site agreement.",
     ],
     customerRequirements: [
@@ -1062,7 +1062,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     process: DEFAULT_PROCESS,
     faqs: [
       {
-        q: "Can RajForce bundle security guards and housekeeping manpower under one contract?",
+        q: "Can RajCommando bundle security guards and housekeeping manpower under one contract?",
         a: "Yes. We can prepare a combined proposal covering physical security personnel and supervised housekeeping/facility support manpower.",
       },
       {
@@ -1090,10 +1090,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Screened and supervised housekeeping manpower for corporate offices, residential communities, hospitals, and educational campuses.",
     imageUrl: PUBLIC_IMAGES.managementMeeting.src,
-    imageAlt: "RajForce management reviewing supervised housekeeping and site manpower rosters",
+    imageAlt: "RajCommando management reviewing supervised housekeeping and site manpower rosters",
     paragraphs: [
       "Clean, orderly workplaces, lobbies, corridors, and residential common areas directly impact daily hygiene, safety, and visitor impressions. Consistent housekeeping depends on verified staffing, clear area checklists, and dependable shift supervision.",
-      "RajForce provides screened housekeeping manpower for corporate offices, residential societies, clinics, and campuses. Staff follow structured cleaning schedules for workstations, lobbies, washrooms, pantry areas, and common corridors.",
+      "RajCommando provides screened housekeeping manpower for corporate offices, residential societies, clinics, and campuses. Staff follow structured cleaning schedules for workstations, lobbies, washrooms, pantry areas, and common corridors.",
       "Backed by attendance verification and supervisor checks, your facility gains predictable daily manpower coverage.",
     ],
     customerRequirements: [
@@ -1118,7 +1118,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
       "Verified workforce onboarding and uniform standards",
       "Predictable shift coverage with supervisor-managed relief",
       "Clear area-wise checklists coordinated with your admin team",
-      "Convenient pairing with on-site RajForce security teams",
+      "Convenient pairing with on-site RajCommando security teams",
     ],
     deploymentConsiderations: [
       "Clarify during quotation whether cleaning chemicals, tools, and consumables are client-supplied or vendor-supplied.",
@@ -1158,10 +1158,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Structured on-site walkthroughs to map entry gates, blind spots, shift coverage, and post-wise security manpower plans.",
     imageUrl: PUBLIC_IMAGES.clientMeeting.src,
-    imageAlt: "RajForce operations specialists reviewing site security risk assessments with a client",
+    imageAlt: "RajCommando operations specialists reviewing site security risk assessments with a client",
     paragraphs: [
       "Deploying guards without studying a property's physical layout often leads to overstaffing at low-risk doors while leaving loading bays, perimeter gaps, or blind corridors uncovered.",
-      "RajForce conducts practical on-site security assessments as part of deployment planning. Our operations specialists walk your perimeter, inspect gates, lighting, visitor flow, CCTV coverage, and shift patterns, and recommend a clear post-wise staffing and SOP plan.",
+      "RajCommando conducts practical on-site security assessments as part of deployment planning. Our operations specialists walk your perimeter, inspect gates, lighting, visitor flow, CCTV coverage, and shift patterns, and recommend a clear post-wise staffing and SOP plan.",
       "Assessments give property owners and facility managers factual visibility into site vulnerabilities and practical mitigation steps before committing to a roster.",
     ],
     customerRequirements: [
@@ -1210,7 +1210,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
         a: "Yes. Matching static posts and roving patrol beats to actual operating hours helps avoid unnecessary posts while strengthening weak points.",
       },
       {
-        q: "Does RajForce conduct cyber or fire-engineering certifications?",
+        q: "Does RajCommando conduct cyber or fire-engineering certifications?",
         a: "Our assessments focus on physical guarding, access control, patrol coverage, and CCTV observation workflows rather than IT penetration testing or statutory fire certification.",
       },
     ],
@@ -1226,10 +1226,10 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     overview:
       "Dedicated control-room operators for continuous camera observation, anomaly logging and coordinated escalation with on-site guards.",
     imageUrl: PUBLIC_IMAGES.services.monitoring,
-    imageAlt: "Trained RajForce operator monitoring CCTV surveillance screens in a security control room",
+    imageAlt: "Trained RajCommando operator monitoring CCTV surveillance screens in a security control room",
     paragraphs: [
       "Surveillance cameras are only effective when actively monitored by attentive, disciplined personnel. Unmonitored NVR setups record events after the fact rather than alerting ground teams while activity is unfolding.",
-      "RajForce provides trained control-room operators who observe your existing camera feeds, log unusual perimeter or gate activity, monitor camera health, and coordinate immediately via radio or phone with on-site guards.",
+      "RajCommando provides trained control-room operators who observe your existing camera feeds, log unusual perimeter or gate activity, monitor camera health, and coordinate immediately via radio or phone with on-site guards.",
       "Operators follow strict confidentiality and data-handling rules, ensuring footage access and incident clips remain strictly controlled by your authorized representatives.",
     ],
     customerRequirements: [
@@ -1266,7 +1266,7 @@ export const PUBLIC_SERVICE_CATALOG: Record<ServiceSlug, ServiceContentProfile> 
     process: DEFAULT_PROCESS,
     faqs: [
       {
-        q: "Does RajForce operate on our existing CCTV setup?",
+        q: "Does RajCommando operate on our existing CCTV setup?",
         a: "Yes. Our trained operators work with your existing NVR/VMS console and camera network inside your site control room.",
       },
       {
@@ -1317,11 +1317,11 @@ export function getServiceContentProfile(slug: string): ServiceContentProfile {
   return {
     slug,
     title: normalizedTitle,
-    overview: `Structured ${normalizedTitle.toLowerCase()} delivered by screened, site-inducted RajForce personnel with dedicated field supervision.`,
+    overview: `Structured ${normalizedTitle.toLowerCase()} delivered by screened, site-inducted RajCommando personnel with dedicated field supervision.`,
     imageUrl,
-    imageAlt: `RajForce ${normalizedTitle.toLowerCase()} operations`,
+    imageAlt: `RajCommando ${normalizedTitle.toLowerCase()} operations`,
     paragraphs: [
-      `RajForce Security Services delivers structured ${normalizedTitle.toLowerCase()} tailored to your site's operating hours, visitor footfall, and access-control requirements.`,
+      `RajCommando Security Services delivers structured ${normalizedTitle.toLowerCase()} tailored to your site's operating hours, visitor footfall, and access-control requirements.`,
       "Every assignment is backed by screened personnel, documented post instructions, supervisor-led inspections, and transparent attendance coordination.",
     ],
     customerRequirements: [

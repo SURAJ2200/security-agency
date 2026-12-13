@@ -35,7 +35,7 @@ export function PortalPageHeader({
               <span key={`${crumb.label}-${idx}`} className="inline-flex items-center gap-1.5">
                 {idx > 0 && <span aria-hidden="true">/</span>}
                 {crumb.to ? (
-                  <Link to={crumb.to} className="hover:text-[#8B252B]">
+                  <Link to={crumb.to} className="hover:text-[#86242A]">
                     {crumb.label}
                   </Link>
                 ) : (
@@ -75,9 +75,9 @@ export function PortalMetricCard({
 }) {
   const iconColors = {
     default: "bg-[#F5F4F0] text-[#222222]",
-    primary: "bg-[#8B252B]/10 text-[#8B252B]",
+    primary: "bg-[#86242A]/10 text-[#86242A]",
     success: "bg-[#287A45]/12 text-[#287A45]",
-    warning: "bg-[#B69A58]/20 text-[#7A6021]",
+    warning: "bg-[#C5A45D]/20 text-[#7A6021]",
     danger: "bg-[#B42318]/12 text-[#B42318]",
   } as const;
 
@@ -144,7 +144,7 @@ export function PortalStatusBadge({
   if (/(active|approved|completed|present|checked_in|verified|paid|published|resolved)/.test(normalized)) {
     style = "bg-[#287A45]/10 text-[#287A45] border-[#287A45]/25";
   } else if (/(pending|review|survey|draft|in_progress|scheduled|assigned)/.test(normalized)) {
-    style = "bg-[#B69A58]/15 text-[#755A1D] border-[#B69A58]/35";
+    style = "bg-[#C5A45D]/15 text-[#755A1D] border-[#C5A45D]/35";
   } else if (/(rejected|cancelled|absent|missed|critical|overdue|failed|suspended)/.test(normalized)) {
     style = "bg-[#B42318]/10 text-[#B42318] border-[#B42318]/25";
   }

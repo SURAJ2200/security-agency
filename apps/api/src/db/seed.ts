@@ -296,7 +296,7 @@ export async function seedIfEmpty() {
       pageId,
       `services/${slug}`,
       serviceTitles[slug],
-      `${serviceTitles[slug]} | SentriCore`,
+      `${serviceTitles[slug]} | RajCommando`,
       `Demo content for ${serviceTitles[slug]}. Replace with approved marketing copy.`,
     );
     await db.prepare(
@@ -308,7 +308,7 @@ export async function seedIfEmpty() {
       JSON.stringify({
         demo: true,
         title: serviceTitles[slug],
-        overview: `Demonstration overview for ${serviceTitles[slug]}. SentriCore deploys trained personnel with transparent attendance and incident workflows.`,
+        overview: `Demonstration overview for ${serviceTitles[slug]}. RajCommando deploys trained personnel with transparent attendance and incident workflows.`,
         benefits: [
           "Trained and verified personnel (demo claim)",
           "Shift coverage visibility",
@@ -319,7 +319,7 @@ export async function seedIfEmpty() {
           "Access control as per site SOP",
           "Visitor logging",
           "Patrol and checkpoint compliance",
-          "Escalate incidents through SentriCore workflows",
+          "Escalate incidents through RajCommando workflows",
         ],
         process: [
           "Requirement assessment",
@@ -388,7 +388,7 @@ export async function seedIfEmpty() {
         demo: true,
         items: [
           {
-            q: "How quickly can SentriCore deploy?",
+            q: "How quickly can RajCommando deploy?",
             a: "Deployment timelines depend on site survey, compliance checks and contract approval. Demo FAQ — replace with policy.",
           },
           {
@@ -406,8 +406,8 @@ export async function seedIfEmpty() {
       key: "company.about",
       content: {
         demo: true,
-        title: "About SentriCore",
-        body: "SentriCore Security & Integrated Services combines professional security operations with modern workforce management technology. This about copy is demonstration content.",
+        title: "About RajCommando",
+        body: "RajCommando Security Services combines professional security operations with modern workforce management technology. This about copy is demonstration content.",
       },
     },
     {

@@ -210,7 +210,7 @@ export function BlogEditorPanel({
         <div>
           <label className="mb-1 block text-xs font-semibold text-navy">Author</label>
           <Input
-            placeholder="e.g. RajForce Security Services"
+            placeholder="e.g. RajCommando Security Services"
             value={meta.author}
             onChange={(e) => onMetaChange({ ...meta, author: e.target.value })}
           />
@@ -342,7 +342,7 @@ export function BlogEditorPanel({
                 type="button"
                 onClick={() => setViewMode(mode)}
                 className={`rounded px-2 py-1 text-xs font-medium capitalize ${
-                  viewMode === mode ? "bg-[#8B252B] text-white" : "text-navy hover:bg-slate-100"
+                  viewMode === mode ? "bg-[#86242A] text-white" : "text-navy hover:bg-slate-100"
                 }`}
               >
                 {mode}
@@ -375,7 +375,7 @@ export function BlogEditorPanel({
       {showImageInsert && (
         <div className="grid gap-2 rounded border border-navy/15 bg-slate-50 p-3 md:grid-cols-4">
           <Input
-            placeholder="Image URL (/images/rajforce/... or https://...)"
+            placeholder="Image URL (/images/rajcommando/... or https://...)"
             value={inlineImgUrl}
             onChange={(e) => setInlineImgUrl(e.target.value)}
           />
@@ -436,7 +436,7 @@ export function BlogEditorPanel({
               value={body}
               onPaste={handlePaste}
               onChange={(e) => onBodyChange(e.target.value)}
-              className="w-full rounded-md border border-navy/15 bg-white px-3 py-2 font-mono text-[13px] leading-relaxed text-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B252B]"
+              className="w-full rounded-md border border-navy/15 bg-white px-3 py-2 font-mono text-[13px] leading-relaxed text-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#86242A]"
             />
           </div>
         )}
@@ -444,7 +444,7 @@ export function BlogEditorPanel({
         {viewMode !== "edit" && (
           <div className="rounded-lg border border-navy/15 bg-white p-4">
             <div className="mb-3 flex items-center gap-1.5 border-b border-slate-200 pb-2 text-xs font-semibold text-navy">
-              <Eye className="h-3.5 w-3.5 text-[#8B252B]" />
+              <Eye className="h-3.5 w-3.5 text-[#86242A]" />
               <span>Live Public Article Preview ({previewDevice})</span>
             </div>
             <div
@@ -452,7 +452,7 @@ export function BlogEditorPanel({
                 previewDevice === "mobile" ? "mx-auto max-w-[360px] rounded border border-slate-200 p-3" : ""
               }`}
             >
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#8B252B]">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[#86242A]">
                 {meta.category || "Security Insights"} · {stats.label}
               </p>
               <h2 className="mt-1 text-[22px] font-semibold leading-tight text-[#222222]">

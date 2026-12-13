@@ -244,7 +244,7 @@ export function ContactEnquiriesPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `rajforce-enquiries-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `rajcommando-enquiries-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -423,7 +423,7 @@ export function ContactEnquiriesPage() {
           <div className="flex h-full w-full max-w-lg flex-col overflow-y-auto bg-white p-6 shadow-xl">
             <div className="flex items-start justify-between border-b border-slate-200 pb-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#8B252B]">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#86242A]">
                   {selectedEnquiry.lead_code || "Enquiry"} · {selectedEnquiry.source}
                 </p>
                 <h2 className="mt-1 text-xl font-semibold text-navy">{selectedEnquiry.name}</h2>
@@ -443,14 +443,14 @@ export function ContactEnquiriesPage() {
                       href={`mailto:${selectedEnquiry.email}`}
                       className="inline-flex items-center gap-1.5 rounded border border-slate-200 px-3 py-1.5 text-xs font-medium text-navy hover:bg-slate-50"
                     >
-                      <Mail className="h-3.5 w-3.5 text-[#8B252B]" />
+                      <Mail className="h-3.5 w-3.5 text-[#86242A]" />
                       {selectedEnquiry.email}
                     </a>
                     <a
                       href={`tel:${selectedEnquiry.phone}`}
                       className="inline-flex items-center gap-1.5 rounded border border-slate-200 px-3 py-1.5 text-xs font-medium text-navy hover:bg-slate-50"
                     >
-                      <Phone className="h-3.5 w-3.5 text-[#8B252B]" />
+                      <Phone className="h-3.5 w-3.5 text-[#86242A]" />
                       {selectedEnquiry.phone}
                     </a>
                   </div>
@@ -581,7 +581,7 @@ export function ContactEnquiriesPage() {
                       {(conversationData?.messages || []).map((message) => (
                         <div
                           key={message.id}
-                          className={`max-w-[88%] rounded-lg p-3 text-sm ${message.sender_type === "admin" ? "ml-auto bg-[#8B252B] text-white" : "mr-auto bg-white text-navy border border-slate-200"}`}
+                          className={`max-w-[88%] rounded-lg p-3 text-sm ${message.sender_type === "admin" ? "ml-auto bg-[#86242A] text-white" : "mr-auto bg-white text-navy border border-slate-200"}`}
                         >
                           <p className="whitespace-pre-wrap break-words">{message.message}</p>
                           <p className={`mt-1 text-[10px] ${message.sender_type === "admin" ? "text-white/75" : "text-slategray"}`}>
@@ -605,7 +605,7 @@ export function ContactEnquiriesPage() {
                     >
                       <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slategray">Reply to Customer</label>
                       <textarea
-                        className="min-h-24 w-full resize-y rounded border border-slate-200 px-3 py-2 text-sm text-navy outline-none focus:border-[#8B252B]"
+                        className="min-h-24 w-full resize-y rounded border border-slate-200 px-3 py-2 text-sm text-navy outline-none focus:border-[#86242A]"
                         placeholder="Write a customer-visible response..."
                         value={replyText}
                         maxLength={4000}

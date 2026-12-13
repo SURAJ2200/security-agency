@@ -475,7 +475,7 @@ export function DigitalIdCardsPage() {
           <Card key={c.id} className="border-navy/20">
             <div className="flex items-center justify-between border-b border-navy/10 pb-2">
               <div className="flex items-center gap-2 font-display text-sm font-bold text-navy">
-                <Shield className="h-4 w-4 text-royal" /> SentriCore Security
+                <Shield className="h-4 w-4 text-royal" /> RajCommando Security
               </div>
               <StatusBadge status={c.status} />
             </div>

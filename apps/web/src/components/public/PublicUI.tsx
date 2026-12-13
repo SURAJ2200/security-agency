@@ -43,41 +43,41 @@ export function useDocumentSeo(title?: string, description?: string) {
 
 export const PUBLIC_IMAGES = {
   heroSecurity: {
-    src: "/images/rajforce/01-hero-security-team.webp",
-    alt: "RajForce uniformed Indian security team stationed at a corporate office entrance",
+    src: "/images/rajcommando/01-hero-security-team.webp",
+    alt: "RajCommando uniformed Indian security team stationed at a corporate office entrance",
   },
   professionalGuard: {
-    src: "/images/rajforce/02-professional-security-guard.webp",
+    src: "/images/rajcommando/02-professional-security-guard.webp",
     alt: "Uniformed Indian private security guard standing alert on duty",
   },
   training: {
-    src: "/images/rajforce/03-security-guard-training.webp",
+    src: "/images/rajcommando/03-security-guard-training.webp",
     alt: "Security personnel attending classroom safety and protocol training",
   },
   morningParade: {
-    src: "/images/rajforce/04-morning-parade.webp",
+    src: "/images/rajcommando/04-morning-parade.webp",
     alt: "Disciplined morning parade and inspection of uniformed security personnel",
   },
   aboutBriefing: {
-    src: "/images/rajforce/05-supervisor-team-briefing.webp",
+    src: "/images/rajcommando/05-supervisor-team-briefing.webp",
     alt: "Field supervisor conducting a daily shift briefing with uniformed security guards",
   },
   managementMeeting: {
-    src: "/images/rajforce/06-security-management-meeting.webp",
+    src: "/images/rajcommando/06-security-management-meeting.webp",
     alt: "Security operations and management team reviewing site deployment plans",
   },
   clientMeeting: {
-    src: "/images/rajforce/07-client-meeting.webp",
-    alt: "RajForce operations representative consulting with a corporate client",
+    src: "/images/rajcommando/07-client-meeting.webp",
+    alt: "RajCommando operations representative consulting with a corporate client",
   },
   services: {
-    corporate: "/images/rajforce/09-corporate-security.webp",
-    residential: "/images/rajforce/11-residential-security.webp",
-    industrial: "/images/rajforce/10-industrial-security.webp",
-    warehouse: "/images/rajforce/12-warehouse-security.webp",
-    healthcare: "/images/rajforce/02-professional-security-guard.webp",
-    retail: "/images/rajforce/02-professional-security-guard.webp",
-    monitoring: "/images/rajforce/08-cctv-monitoring.webp",
+    corporate: "/images/rajcommando/09-corporate-security.webp",
+    residential: "/images/rajcommando/11-residential-security.webp",
+    industrial: "/images/rajcommando/10-industrial-security.webp",
+    warehouse: "/images/rajcommando/12-warehouse-security.webp",
+    healthcare: "/images/rajcommando/02-professional-security-guard.webp",
+    retail: "/images/rajcommando/02-professional-security-guard.webp",
+    monitoring: "/images/rajcommando/08-cctv-monitoring.webp",
   },
 } as const;
 
@@ -102,11 +102,11 @@ export function PublicButton({
     "inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[4px] px-5 py-2.5 text-[15px] font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2";
   const variants = {
     primary:
-      "bg-[#8B252B] text-white hover:bg-[#702026] disabled:opacity-50",
+      "bg-[#86242A] text-white hover:bg-[#6D1D22] disabled:opacity-50",
     secondary:
       "border border-[#DEDEDA] bg-white text-[#222222] hover:bg-[#F5F4F0] disabled:opacity-50",
     ghost:
-      "text-[#8B252B] hover:bg-[#F5F4F0] px-3",
+      "text-[#86242A] hover:bg-[#F5F4F0] px-3",
   };
   const cls = cn(base, variants[variant], className);
 
@@ -142,7 +142,7 @@ export function PublicPageHeader({
               <span key={b.label} className="inline-flex items-center gap-2">
                 {idx > 0 && <span aria-hidden="true">/</span>}
                 {b.to ? (
-                  <Link to={b.to} className="hover:text-[#8B252B]">
+                  <Link to={b.to} className="hover:text-[#86242A]">
                     {b.label}
                   </Link>
                 ) : (

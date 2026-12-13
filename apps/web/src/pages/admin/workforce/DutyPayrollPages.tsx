@@ -256,7 +256,7 @@ export function FinalizationPage() {
         <Card className="p-4">
           <p className="text-xs text-slategray">Current Period ({month})</p>
           <div className="mt-1.5 flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-[#8B252B]" />
+            <CheckCircle2 className="h-4 w-4 text-[#86242A]" />
             <StatusBadge status={currentPeriod?.status || "open"} />
           </div>
         </Card>

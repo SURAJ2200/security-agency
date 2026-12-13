@@ -81,7 +81,7 @@ export function AppOfflineState() {
       className="flex items-center justify-between gap-3 border-b border-[#DEDEDA] bg-[#F5F4F0] px-4 py-2.5 text-[13px] text-[#222222]"
     >
       <div className="flex items-center gap-2">
-        <WifiOff className="h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+        <WifiOff className="h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
         <span>You are offline. Showing cached app content where available.</span>
       </div>
       <button
@@ -119,11 +119,11 @@ export function AppUpdateBanner() {
       role="status"
       className="flex items-center justify-between gap-3 border-b border-[#DEDEDA] bg-[#F5F4F0] px-4 py-2.5 text-[13px] text-[#222222]"
     >
-      <span>A new version of RajForce is available.</span>
+      <span>A new version of RajCommando is available.</span>
       <button
         type="button"
         onClick={applyAppUpdate}
-        className="min-h-[36px] shrink-0 rounded-[4px] bg-[#8B252B] px-3 text-[12px] font-semibold text-white hover:bg-[#702026]"
+        className="min-h-[36px] shrink-0 rounded-[4px] bg-[#86242A] px-3 text-[12px] font-semibold text-white hover:bg-[#6D1D22]"
       >
         Update
       </button>
@@ -140,20 +140,20 @@ export function InstallAppBanner() {
 
   return (
     <aside
-      aria-label="Install RajForce application"
+      aria-label="Install RajCommando application"
       className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-md rounded-[10px] border border-[#DEDEDA] bg-white p-4 shadow-lg"
       style={{ marginBottom: "var(--app-safe-bottom)" }}
     >
       <div className="flex items-start gap-3">
         <img
           src="/icon-192.png"
-          alt="RajForce"
+          alt="RajCommando"
           width={40}
           height={40}
           className="h-10 w-10 shrink-0 rounded-[8px]"
         />
         <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-semibold text-[#222222]">Install RajForce</p>
+          <p className="text-[15px] font-semibold text-[#222222]">Install RajCommando</p>
           <p className="mt-0.5 text-[13px] leading-[1.45] text-[#555555]">
             Access your security services, portal and important updates directly from your phone.
           </p>
@@ -167,7 +167,7 @@ export function InstallAppBanner() {
               <button
                 type="button"
                 onClick={() => void triggerInstall()}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[4px] bg-[#8B252B] px-4 text-[14px] font-semibold text-white hover:bg-[#702026]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[4px] bg-[#86242A] px-4 text-[14px] font-semibold text-white hover:bg-[#6D1D22]"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
                 Install App
@@ -176,7 +176,7 @@ export function InstallAppBanner() {
               <button
                 type="button"
                 onClick={() => setIosHelpOpen((v) => !v)}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[4px] bg-[#8B252B] px-4 text-[14px] font-semibold text-white hover:bg-[#702026]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[4px] bg-[#86242A] px-4 text-[14px] font-semibold text-white hover:bg-[#6D1D22]"
               >
                 How to Install
               </button>
@@ -242,7 +242,7 @@ export function MobileBottomNavigation({ onMoreClick }: { onMoreClick?: () => vo
               end={tab.to === "/" || tab.to === "/app/employee" || tab.to.endsWith("/dashboard")}
               className={({ isActive }) =>
                 `flex min-h-[58px] flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-medium transition-colors duration-150 ${
-                  isActive ? "text-[#8B252B]" : "text-[#555555] hover:text-[#222222]"
+                  isActive ? "text-[#86242A]" : "text-[#555555] hover:text-[#222222]"
                 }`
               }
             >
@@ -291,14 +291,20 @@ export function MobileAppHeader({ title }: { title?: string }) {
             </button>
           ) : (
             <img
-              src="/branding/rajforce-symbol.svg"
-              alt="RajForce"
-              width={28}
-              height={31}
-              className="h-8 w-auto shrink-0"
+              src="/branding/rajcommando-symbol.svg"
+              alt="RajCommando"
+              width={30}
+              height={33}
+              className="aspect-[120/132] h-[30px] w-auto shrink-0"
             />
           )}
-          <h1 className="truncate text-[18px] font-semibold text-[#222222]">{resolvedTitle}</h1>
+          {resolvedTitle === "RajCommando" ? (
+            <span className="whitespace-nowrap text-[16px] font-bold tracking-tight text-[#222222]">
+              Raj<span className="text-[#86242A]">Commando</span>
+            </span>
+          ) : (
+            <h1 className="truncate text-[18px] font-semibold text-[#222222]">{resolvedTitle}</h1>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -309,7 +315,7 @@ export function MobileAppHeader({ title }: { title?: string }) {
                 to={homePath}
                 title="My Dashboard"
                 aria-label="My Dashboard"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] border border-[#8B252B] bg-[#8B252B] text-white transition-colors hover:bg-[#702026]"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] border border-[#86242A] bg-[#86242A] text-white transition-colors hover:bg-[#6D1D22]"
               >
                 <LayoutDashboard className="h-5 w-5" aria-hidden="true" />
               </Link>
@@ -317,7 +323,7 @@ export function MobileAppHeader({ title }: { title?: string }) {
           ) : !location.pathname.startsWith("/login") && !location.pathname.startsWith("/signup") ? (
             <Link
               to="/login"
-              className="inline-flex min-h-[44px] items-center rounded-[6px] bg-[#8B252B] px-4 text-[14px] font-semibold text-white hover:bg-[#702026]"
+              className="inline-flex min-h-[44px] items-center rounded-[6px] bg-[#86242A] px-4 text-[14px] font-semibold text-white hover:bg-[#6D1D22]"
             >
               Login
             </Link>
@@ -329,9 +335,9 @@ export function MobileAppHeader({ title }: { title?: string }) {
 }
 
 const PUBLIC_MORE_LINKS = [
-  { label: "About RajForce", to: "/about" },
+  { label: "About RajCommando", to: "/about" },
   { label: "Industries Served", to: "/industries" },
-  { label: "Why Choose RajForce", to: "/why-choose-us" },
+  { label: "Why Choose RajCommando", to: "/why-choose-us" },
   { label: "Technology & Operations", to: "/technology" },
   { label: "Training & Recruitment", to: "/training-recruitment" },
   { label: "Compliance & Certifications", to: "/compliance" },
@@ -373,10 +379,10 @@ export function MobileAppShell({ children, title }: { children: ReactNode; title
             <div className="mb-3 flex items-center justify-between border-b border-[#DEDEDA] pb-3">
               <div>
                 <p className="text-[16px] font-semibold text-[#222222]">
-                  {branding?.name || "RajForce Security Services"}
+                  {branding?.name || "RajCommando Security Services"}
                 </p>
                 <p className="text-[12px] text-[#555555]">
-                  {branding?.tagline || "Protection. Discipline. Trust."}
+                  {branding?.tagline || "Protecting people. Securing businesses."}
                 </p>
               </div>
               <button
@@ -394,7 +400,7 @@ export function MobileAppShell({ children, title }: { children: ReactNode; title
                 <Link
                   to={dashboardPath}
                   onClick={() => setMoreOpen(false)}
-                  className="flex min-h-[48px] items-center gap-3 py-3 text-[14px] font-semibold text-[#8B252B]"
+                  className="flex min-h-[48px] items-center gap-3 py-3 text-[14px] font-semibold text-[#86242A]"
                 >
                   <LayoutDashboard className="h-5 w-5 shrink-0" aria-hidden="true" />
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
@@ -409,7 +415,7 @@ export function MobileAppShell({ children, title }: { children: ReactNode; title
                   key={item.to}
                   to={item.to}
                   onClick={() => setMoreOpen(false)}
-                  className="flex min-h-[46px] items-center justify-between py-2 text-[14px] font-medium text-[#222222] hover:text-[#8B252B]"
+                  className="flex min-h-[46px] items-center justify-between py-2 text-[14px] font-medium text-[#222222] hover:text-[#86242A]"
                 >
                   <span>{item.label}</span>
                   <ArrowRight className="h-4 w-4 text-[#666666]" aria-hidden="true" />
@@ -436,19 +442,19 @@ export function MobileAppShell({ children, title }: { children: ReactNode; title
               <div className="mt-4 space-y-2 rounded-[8px] bg-[#F5F4F0] p-3.5 text-[13px] text-[#555555]">
                 {branding.address && (
                   <p className="flex items-start gap-2">
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
                     <span>{branding.address}</span>
                   </p>
                 )}
                 {branding.phone && (
                   <a href={`tel:${branding.phone}`} className="flex items-center gap-2 font-medium text-[#222222]">
-                    <Phone className="h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                    <Phone className="h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
                     <span>{branding.phone}</span>
                   </a>
                 )}
                 {branding.email && (
                   <a href={`mailto:${branding.email}`} className="flex items-center gap-2 font-medium text-[#222222]">
-                    <Mail className="h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                    <Mail className="h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
                     <span>{branding.email}</span>
                   </a>
                 )}

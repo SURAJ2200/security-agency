@@ -755,12 +755,12 @@ publicRoutes.get("/page-html", async (c) => {
     const ssrLinks: Array<{ label: string; to: string }> = [];
 
     if (pathname === "/" && city) {
-      title = `RajForce Security Services in ${city} — Trained Security Guards & Facility Protection`;
+      title = `RajCommando Security Services in ${city} — Trained Security Guards & Facility Protection`;
       description = `Professional security agency in ${city} providing trained security guards, corporate security services, industrial security, residential security, event security, and CCTV monitoring.`;
     } else if (pathname === "/services" && city) {
       title = `Security Guard & Manpower Services in ${city} | ${BRAND.name}`;
     } else if (pathname === "/contact" && city) {
-      title = `Contact RajForce Security Services in ${city}`;
+      title = `Contact RajCommando Security Services in ${city}`;
     }
 
     try {
@@ -817,7 +817,7 @@ publicRoutes.get("/page-html", async (c) => {
         {
           heading: "Security Guard & Facility Manpower Services",
           paragraphs: [
-            "RajForce Security Services deploys screened, uniformed personnel across residential societies, corporate workplaces, factories, warehouses, retail centres, healthcare campuses, and special events.",
+            "RajCommando Security Services deploys screened, uniformed personnel across residential societies, corporate workplaces, factories, warehouses, retail centres, healthcare campuses, and special events.",
           ],
           links: SERVICE_SLUGS.map((slug) => ({
             label: SERVICE_SEO_CATALOG[slug].title,
@@ -836,7 +836,7 @@ publicRoutes.get("/page-html", async (c) => {
         },
       );
       ssrLinks.push(
-        { label: "Why Choose RajForce", to: "/why-choose-us" },
+        { label: "Why Choose RajCommando", to: "/why-choose-us" },
         { label: "Training & Recruitment", to: "/training-recruitment" },
         { label: "Compliance & Governance", to: "/compliance" },
         { label: "Frequently Asked Questions", to: "/faq" },
@@ -852,7 +852,7 @@ publicRoutes.get("/page-html", async (c) => {
       });
     } else if (pathname === "/industries") {
       ssrSections.push({
-        heading: "Sectors Protected by RajForce",
+        heading: "Sectors Protected by RajCommando",
         links: INDUSTRY_SLUGS.map((slug) => ({
           label: `${INDUSTRY_SEO_CATALOG[slug].label} — ${INDUSTRY_SEO_CATALOG[slug].description}`,
           to: `/industries/${slug}`,
@@ -864,13 +864,13 @@ publicRoutes.get("/page-html", async (c) => {
           heading: "Mission, Vision & Accountability",
           paragraphs: [
             cmsCompanyBody ||
-              "RajForce plans and delivers structured physical security deployments supported by field supervisor visits, verified attendance records, and clear post orders.",
+              "RajCommando plans and delivers structured physical security deployments supported by field supervisor visits, verified attendance records, and clear post orders.",
           ],
         },
         {
           heading: "Explore Services & Standards",
           links: [
-            { label: "Why Choose RajForce", to: "/why-choose-us" },
+            { label: "Why Choose RajCommando", to: "/why-choose-us" },
             { label: "Our Technology", to: "/technology" },
             { label: "Training & Recruitment", to: "/training-recruitment" },
             { label: "Compliance & Governance", to: "/compliance" },
@@ -1180,7 +1180,7 @@ publicRoutes.get("/page-html", async (c) => {
           faqs: cmsFaqs,
           links: [
             { label: `Request a Quote for ${name}`, to: `/request-deployment?service=${encodeURIComponent(slug)}` },
-            { label: "Contact RajForce Security Services", to: "/contact" },
+            { label: "Contact RajCommando Security Services", to: "/contact" },
             ...relatedServiceLinks,
           ],
           structuredData,
@@ -1214,7 +1214,7 @@ publicRoutes.get("/page-html", async (c) => {
         const description = cmsInd?.summary || staticInd?.description || heading;
         const imageUrl = (bj.imageUrl as string) || staticInd?.imagePath;
         const imageAlt = (bj.imageAlt as string) || staticInd?.imageAlt || label;
-        const title = `${label} Security Services${city ? ` in ${city}` : ""} | ${BRAND.shortName}`;
+        const title = `${label} Security Services${city ? ` in ${city}` : ""} | ${BRAND.displayName}`;
 
         const roles = Array.isArray(bj.roles) ? (bj.roles as string[]) : [];
         const recommendedSlug = (bj.recommendedServiceSlug as string) || null;
@@ -1299,7 +1299,7 @@ publicRoutes.get("/page-html", async (c) => {
           (bj.excerpt as string) ||
           staticPost?.description ||
           postTitle;
-        const seoTitle = (bj.seoTitle as string) || `${postTitle} | RajForce Security Insights`;
+        const seoTitle = (bj.seoTitle as string) || `${postTitle} | RajCommando Security Insights`;
         const imageUrl =
           (bj.imageUrl as string) ||
           (bj.coverImage as string) ||
@@ -1369,7 +1369,7 @@ publicRoutes.get("/page-html", async (c) => {
   const notFoundHtml = renderSeoHtmlDocument({
     status: 404,
     title: `Page Not Found | ${BRAND.name}`,
-    description: "The requested page could not be found on RajForce Security Services.",
+    description: "The requested page could not be found on RajCommando Security Services.",
     canonicalUrl,
     noindex: true,
     heading: "Page Not Found",

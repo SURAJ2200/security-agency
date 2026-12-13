@@ -22,7 +22,7 @@ function installBrowserMocks(opts?: {
   const headNodes: Array<Record<string, any>> = [];
 
   const mockDocument = {
-    title: "RajForce Security Services",
+    title: "RajCommando Security Services",
     getElementById(id: string) {
       return headNodes.find((n) => n.id === id) || null;
     },
@@ -168,7 +168,7 @@ describe("Google Analytics 4 integration & privacy consent lifecycle", () => {
     const first = trackPageView({
       measurementId: "G-TEST12345",
       pathname: "/",
-      title: "RajForce Security Services",
+      title: "RajCommando Security Services",
       lastTrackedRoute: null,
     });
     expect(first).toBe("/");
@@ -180,7 +180,7 @@ describe("Google Analytics 4 integration & privacy consent lifecycle", () => {
         send_to: "G-TEST12345",
         page_path: "/",
         page_location: "https://security-agency-teal.vercel.app/",
-        page_title: "RajForce Security Services",
+        page_title: "RajCommando Security Services",
       },
     ]);
 
@@ -188,7 +188,7 @@ describe("Google Analytics 4 integration & privacy consent lifecycle", () => {
     const dup = trackPageView({
       measurementId: "G-TEST12345",
       pathname: "/",
-      title: "RajForce Security Services",
+      title: "RajCommando Security Services",
       lastTrackedRoute: first,
     });
     expect(dup).toBeNull();
@@ -199,7 +199,7 @@ describe("Google Analytics 4 integration & privacy consent lifecycle", () => {
       measurementId: "G-TEST12345",
       pathname: "/services/corporate-office-security/",
       search: "?utm_source=google&token=secret123&email=user@example.com",
-      title: "Corporate Office Security | RajForce",
+      title: "Corporate Office Security | RajCommando",
       lastTrackedRoute: first,
     });
     expect(second).toBe("/services/corporate-office-security?utm_source=google");
@@ -212,7 +212,7 @@ describe("Google Analytics 4 integration & privacy consent lifecycle", () => {
         page_path: "/services/corporate-office-security?utm_source=google",
         page_location:
           "https://security-agency-teal.vercel.app/services/corporate-office-security?utm_source=google",
-        page_title: "Corporate Office Security | RajForce",
+        page_title: "Corporate Office Security | RajCommando",
       },
     ]);
 

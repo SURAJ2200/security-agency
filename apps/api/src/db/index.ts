@@ -388,7 +388,7 @@ export async function initSchema(): Promise<void> {
           [
             "itpl_default_12",
             "Standard 12-Point Security Site Inspection",
-            "Default SentriCore field inspection checklist covering staffing, uniform, ID, equipment, visitor logs, patrols and safety.",
+            "Default RajCommando field inspection checklist covering staffing, uniform, ID, equipment, visitor logs, patrols and safety.",
             JSON.stringify(defaultChecklist),
           ],
         );

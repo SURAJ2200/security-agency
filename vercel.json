@@ -48,7 +48,7 @@
       ]
     },
     {
-      "source": "/(favicon\\.svg|favicon-32x32\\.png|apple-touch-icon\\.png|icon-.*\\.png|icons\\.svg)",
+      "source": "/(favicon\\.ico|favicon\\.svg|favicon-32x32\\.png|apple-touch-icon\\.png|icon-.*\\.png|icons\\.svg)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=3600, must-revalidate" }
       ]
@@ -62,6 +62,14 @@
   ],
   "rewrites": [
     {
+      "source": "/images/rajforce/(.*)",
+      "destination": "/images/rajcommando/$1"
+    },
+    {
+      "source": "/branding/rajforce-(.*)",
+      "destination": "/branding/rajcommando-$1"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index"
     },
@@ -74,7 +82,7 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api(?:/|$)|assets/|images/|branding/|favicon\\.svg$|favicon-32x32\\.png$|apple-touch-icon\\.png$|icon-.*\\.png$|icons\\.svg$|manifest\\.webmanifest$|sw\\.js$|workbox-.*\\.js$).*)",
+      "source": "/((?!api(?:/|$)|assets/|images/|branding/|favicon\\.ico$|favicon\\.svg$|favicon-32x32\\.png$|apple-touch-icon\\.png$|icon-.*\\.png$|icons\\.svg$|manifest\\.webmanifest$|sw\\.js$|workbox-.*\\.js$).*)",
       "destination": "/api/index"
     }
   ],

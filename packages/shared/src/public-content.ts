@@ -21,7 +21,7 @@ export type LegalSection = {
 export const WHY_CHOOSE_US_SECTIONS: ContentSectionBlock[] = [
   {
     heading: "Professionalism and Uniform Standards",
-    body: "Security personnel are often the first representatives visitors, residents, and employees interact with on your premises. RajForce emphasizes neat uniform standards, punctual shift readiness, and calm, courteous conduct across every post.",
+    body: "Security personnel are often the first representatives visitors, residents, and employees interact with on your premises. RajCommando emphasizes neat uniform standards, punctual shift readiness, and calm, courteous conduct across every post.",
   },
   {
     heading: "Structured Personnel Selection",
@@ -164,7 +164,7 @@ export const COMPLIANCE_SECTIONS: ContentSectionBlock[] = [
   },
   {
     heading: "Personnel Documentation and Verification Tracking",
-    body: "RajForce tracks employee onboarding records, identity/address verification status, and document expiry dates inside restricted administrative workflows so compliance teams can review readiness before deployment.",
+    body: "RajCommando tracks employee onboarding records, identity/address verification status, and document expiry dates inside restricted administrative workflows so compliance teams can review readiness before deployment.",
   },
   {
     heading: "Employment and Statutory Responsibilities",
@@ -199,8 +199,8 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
     category: "General Security Services",
     items: [
       {
-        q: "What services does RajForce Security Services provide?",
-        a: "RajForce provides uniformed security guards, residential and housing society security, corporate office and front-desk personnel, industrial and warehouse guarding, school/college/hostel security, healthcare security, retail security, construction site guarding, event security, female security personnel, security supervisors, facility management/housekeeping manpower, security risk assessments, and CCTV control-room monitoring.",
+        q: "What services does RajCommando Security Services provide?",
+        a: "RajCommando provides uniformed security guards, residential and housing society security, corporate office and front-desk personnel, industrial and warehouse guarding, school/college/hostel security, healthcare security, retail security, construction site guarding, event security, female security personnel, security supervisors, facility management/housekeeping manpower, security risk assessments, and CCTV control-room monitoring.",
         linkTo: "/services",
         linkLabel: "Explore all security services",
       },
@@ -215,7 +215,7 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
         a: "Commercial office towers, IT parks, housing societies, apartments, hospitals, clinics, retail stores, malls, warehouses, factories, construction sites, schools, colleges, hostels, and event venues can all request a tailored site assessment and deployment proposal.",
       },
       {
-        q: "How can customers contact RajForce Security Services?",
+        q: "How can customers contact RajCommando Security Services?",
         a: "You can reach our sales, operations, or recruitment teams through the Contact page enquiry form or submit detailed site staffing needs via our Request a Quote workflow.",
         linkTo: "/contact",
         linkLabel: "Go to Contact page",
@@ -429,7 +429,7 @@ export const PRIVACY_POLICY_SECTIONS: LegalSection[] = [
     number: "1",
     title: "Introduction and Scope",
     paragraphs: [
-      "This Privacy Policy explains how RajForce Security Services collects, uses, stores, and protects personal information across our public website, enquiry forms, career application forms, and authenticated operational portals (Client, Supervisor, Employee, and Admin workspaces).",
+      "This Privacy Policy explains how RajCommando Security Services collects, uses, stores, and protects personal information across our public website, enquiry forms, career application forms, and authenticated operational portals (Client, Supervisor, Employee, and Admin workspaces).",
       "By browsing this website or submitting information through our forms, you acknowledge the practices described in this policy.",
     ],
   },
@@ -437,14 +437,14 @@ export const PRIVACY_POLICY_SECTIONS: LegalSection[] = [
     number: "2",
     title: "Identity of the Website Operator",
     paragraphs: [
-      "This website is operated by RajForce Security Services. Verified registered office address, official contact email, and telephone numbers (where configured by the organization administrator) are published in the website footer and Contact page. Where a dedicated Grievance or Privacy Officer contact is required, please confirm the designated officer details with RajForce management.",
+      "This website is operated by RajCommando Security Services. Verified registered office address, official contact email, and telephone numbers (where configured by the organization administrator) are published in the website footer and Contact page. Where a dedicated Grievance or Privacy Officer contact is required, please confirm the designated officer details with RajCommando management.",
     ],
   },
   {
     number: "3",
     title: "Types of Personal Information Collected",
     paragraphs: [
-      "Depending on how you interact with RajForce Security Services, we collect only information relevant to responding to enquiries, evaluating job applications, or operating authorized security workforce services:",
+      "Depending on how you interact with RajCommando Security Services, we collect only information relevant to responding to enquiries, evaluating job applications, or operating authorized security workforce services:",
     ],
     bullets: [
       "Contact and business enquiry data (name, email, phone, organization, and site requirement notes).",
@@ -596,7 +596,7 @@ export const PRIVACY_POLICY_SECTIONS: LegalSection[] = [
     number: "22",
     title: "International Data Processing",
     paragraphs: [
-      "While RajForce Security Services focuses on domestic operations, cloud hosting providers (such as Vercel and Supabase infrastructure regions) may process or route requests across global edge networks. Confirm specific data-residency requirements with management prior to executing commercial contracts.",
+      "While RajCommando Security Services focuses on domestic operations, cloud hosting providers (such as Vercel and Supabase infrastructure regions) may process or route requests across global edge networks. Confirm specific data-residency requirements with management prior to executing commercial contracts.",
     ],
   },
   {
@@ -641,14 +641,14 @@ export const TERMS_SECTIONS: LegalSection[] = [
     number: "1",
     title: "Website Usage and Acceptance",
     paragraphs: [
-      "These Terms and Conditions govern your access to and use of the RajForce Security Services public website, enquiry forms, career application forms, and portal access pages. By accessing this website, you agree to use it lawfully and in accordance with these terms.",
+      "These Terms and Conditions govern your access to and use of the RajCommando Security Services public website, enquiry forms, career application forms, and portal access pages. By accessing this website, you agree to use it lawfully and in accordance with these terms.",
     ],
   },
   {
     number: "2",
     title: "Distinction Between Website Terms and Commercial Service Contracts",
     paragraphs: [
-      "Information published on this website—including service descriptions, industry overviews, operational technology summaries, and blog guides—is provided for general informational purposes only. Website usage terms are separate from formal commercial security service agreements. Actual security guard deployments, pricing, SLAs, staffing counts, and statutory obligations take effect only upon execution of a written commercial contract and quotation acceptance between RajForce Security Services and the client.",
+      "Information published on this website—including service descriptions, industry overviews, operational technology summaries, and blog guides—is provided for general informational purposes only. Website usage terms are separate from formal commercial security service agreements. Actual security guard deployments, pricing, SLAs, staffing counts, and statutory obligations take effect only upon execution of a written commercial contract and quotation acceptance between RajCommando Security Services and the client.",
     ],
   },
   {
@@ -673,7 +673,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     number: "5",
     title: "Intellectual Property",
     paragraphs: [
-      "The RajForce name, logo, branding assets, website text, structured guides, and software interface are the property of RajForce Security Services or its licensors. You may view and print pages for internal business evaluation or job application purposes, but may not copy, republish, or redistribute website content commercially without prior written consent.",
+      "The RajCommando name, logo, branding assets, website text, structured guides, and software interface are the property of RajCommando Security Services or its licensors. You may view and print pages for internal business evaluation or job application purposes, but may not copy, republish, or redistribute website content commercially without prior written consent.",
     ],
   },
   {
@@ -694,7 +694,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     number: "8",
     title: "Accuracy of Submitted Information",
     paragraphs: [
-      "You are responsible for ensuring that contact details, site locations, staffing requirements, and candidate details you submit are accurate and complete. RajForce is not responsible for delays resulting from incomplete or inaccurate contact information.",
+      "You are responsible for ensuring that contact details, site locations, staffing requirements, and candidate details you submit are accurate and complete. RajCommando is not responsible for delays resulting from incomplete or inaccurate contact information.",
     ],
   },
   {
@@ -708,7 +708,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     number: "10",
     title: "Third-Party Links",
     paragraphs: [
-      "Links to external services (such as map links or social media profiles, where published) are provided for convenience. RajForce does not control and is not responsible for third-party websites or their policies.",
+      "Links to external services (such as map links or social media profiles, where published) are provided for convenience. RajCommando does not control and is not responsible for third-party websites or their policies.",
     ],
   },
   {
@@ -722,7 +722,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     number: "12",
     title: "Limitation of Liability",
     paragraphs: [
-      "To the extent permitted by applicable law, RajForce Security Services is not liable for indirect, incidental, or consequential losses arising solely from website browsing or temporary unavailability. Liability relating to contracted physical security services is governed exclusively by the terms of the executed client service agreement.",
+      "To the extent permitted by applicable law, RajCommando Security Services is not liable for indirect, incidental, or consequential losses arising solely from website browsing or temporary unavailability. Liability relating to contracted physical security services is governed exclusively by the terms of the executed client service agreement.",
     ],
   },
   {
@@ -777,8 +777,8 @@ export const CAREERS_FAQS: Array<{ q: string; a: string }> = [
     a: "Candidates should keep government identity proof, current address proof, passport photographs, and any prior security experience or training certificates ready for verification during interview and onboarding.",
   },
   {
-    q: "Does RajForce charge candidates any registration or placement fee?",
-    a: "RajForce conducts recruitment directly through its published Careers page and official HR/recruitment contacts. Confirm any onboarding requirements directly with our official recruitment desk.",
+    q: "Does RajCommando charge candidates any registration or placement fee?",
+    a: "RajCommando conducts recruitment directly through its published Careers page and official HR/recruitment contacts. Confirm any onboarding requirements directly with our official recruitment desk.",
   },
   {
     q: "Are shift rosters and attendance records transparent for deployed staff?",

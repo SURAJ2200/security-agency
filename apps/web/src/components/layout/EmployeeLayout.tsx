@@ -141,13 +141,20 @@ function EmployeeLayoutInner() {
 
   return (
       <EmployeePortalContext.Provider value={{ bootstrap: bootstrap ?? null, hasEmpPerm, refetchBootstrap: () => void refetch() }}>
-        <div className={cn("rajforce-portal flex min-h-screen w-full overflow-x-clip", dark ? "dark bg-slate-950 text-slate-100" : "bg-[#F7F8FA] text-[#222222]")}>
+        <div className={cn("rajcommando-portal flex min-h-screen w-full overflow-x-clip", dark ? "dark bg-slate-950 text-slate-100" : "bg-[#F7F8FA] text-[#222222]")}>
           {!isMobileApp && (
             <aside className={cn("fixed inset-y-0 left-0 z-50 hidden h-screen flex-col bg-navy text-white lg:flex", collapsed ? "w-[76px]" : "w-64")}>
               <div className="flex h-[68px] items-center justify-between border-b border-white/10 px-4">
-                <Link to="/app/employee/dashboard" className="flex min-w-0 items-center gap-2.5">
-                  <img src="/branding/rajforce-symbol.svg" alt="RajForce" className="h-8 w-auto shrink-0" />
-                  {!collapsed && <div className="min-w-0"><p className="truncate text-sm font-bold">RajForce</p><p className="truncate text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p></div>}
+                <Link to="/app/employee/dashboard" className="flex shrink-0 items-center gap-2.5">
+                  <img src="/branding/rajcommando-symbol.svg" alt="RajCommando" className="aspect-[120/132] h-8 w-auto shrink-0" />
+                  {!collapsed && (
+                    <div>
+                      <p className="whitespace-nowrap text-[15px] font-bold tracking-tight text-white">
+                        Raj<span className="text-[#C5A45D]">Commando</span>
+                      </p>
+                      <p className="truncate text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p>
+                    </div>
+                  )}
                 </Link>
                 {!collapsed && <button type="button" onClick={() => setCollapsed(true)} className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Collapse sidebar"><ChevronLeft className="h-4 w-4" /></button>}
               </div>
@@ -163,7 +170,7 @@ function EmployeeLayoutInner() {
 
           {mobileOpen && <button type="button" aria-label="Close menu" className={cn("fixed inset-0 z-50 bg-slate-950/50", !isMobileApp && "lg:hidden")} onClick={() => setMobileOpen(false)} />}
           <aside inert={!mobileOpen} className={cn("fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col bg-navy pt-[var(--app-safe-top)] pb-[var(--app-safe-bottom)] text-white transition-transform", !isMobileApp && "lg:hidden", mobileOpen ? "translate-x-0" : "-translate-x-full")}>
-            <div className="flex h-[68px] items-center justify-between border-b border-white/10 px-4"><div className="flex items-center gap-2.5"><img src="/branding/rajforce-symbol.svg" alt="RajForce" className="h-8 w-auto shrink-0" /><div><p className="text-sm font-bold">RajForce</p><p className="text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p></div></div><button type="button" onClick={() => setMobileOpen(false)}><X className="h-5 w-5" /></button></div>
+            <div className="flex h-[68px] items-center justify-between border-b border-white/10 px-4"><div className="flex shrink-0 items-center gap-2.5"><img src="/branding/rajcommando-symbol.svg" alt="RajCommando" className="aspect-[120/132] h-8 w-auto shrink-0" /><div><p className="whitespace-nowrap text-[15px] font-bold tracking-tight text-white">Raj<span className="text-[#C5A45D]">Commando</span></p><p className="text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p></div></div><button type="button" onClick={() => setMobileOpen(false)}><X className="h-5 w-5" /></button></div>
             {renderNav(true)}
             <div className="space-y-1 border-t border-white/10 p-3">
               <Link to="/" onClick={() => setMobileOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-300 hover:bg-white/10 hover:text-white"><Globe className="h-4 w-4" />Visit Website</Link>

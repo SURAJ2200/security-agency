@@ -309,7 +309,7 @@ export function EmployeePayslips() {
 
       {tab === "id" && (
         <Card className="mx-auto max-w-md overflow-hidden p-0">
-          <div className="flex items-center gap-2 bg-navy px-5 py-4 text-white"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-royal font-bold">S</div><p className="font-bold">SentriCore Security</p></div>
+          <div className="flex items-center gap-2 bg-[#1E242B] px-5 py-4 text-white"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#86242A] font-bold text-[#C5A45D]">RC</div><p className="font-bold">RajCommando Security</p></div>
           <div className="p-6 text-center">
             <div className="mx-auto flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border-2 border-navy/15 bg-cloud text-2xl font-bold">
               {idCard?.employee?.photo_url ? <img src={idCard.employee.photo_url} alt={idCard.employee.full_name} className="h-full w-full object-cover object-[50%_20%]" /> : (idCard?.employee?.full_name || data?.employee?.full_name || "Employee").slice(0, 2).toUpperCase()}

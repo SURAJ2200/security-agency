@@ -117,7 +117,7 @@ export function ClientOrganizationPage() {
     <div className="space-y-6">
       <PageHeader
         title="My Organization"
-        description="Manage your organization profile, authorized contacts, delegated site managers, and SentriCore account manager."
+        description="Manage your organization profile, authorized contacts, delegated site managers, and RajCommando account manager."
         breadcrumbs={[{ label: "Client Portal", to: "/app/client/dashboard" }, { label: "My Organization" }]}
       />
 
@@ -211,7 +211,7 @@ export function ClientOrganizationPage() {
                 <div><dt className="text-xs text-slategray">Status</dt><dd><StatusBadge status={org.status || "active"} /></dd></div>
                 <div><dt className="text-xs text-slategray">Company Email</dt><dd className="font-medium">{org.email || "—"}</dd></div>
                 <div><dt className="text-xs text-slategray">Contact Number</dt><dd className="font-medium">{org.phone || "—"}</dd></div>
-                <div><dt className="text-xs text-slategray">SentriCore Branch</dt><dd className="font-medium">{org.branch_name || "—"}</dd></div>
+                <div><dt className="text-xs text-slategray">RajCommando Branch</dt><dd className="font-medium">{org.branch_name || "—"}</dd></div>
                 <div className="sm:col-span-2"><dt className="text-xs text-slategray">Registered & Billing Address</dt><dd className="font-medium">{org.billing_address || org.registered_address || "—"}</dd></div>
                 <div><dt className="text-xs text-slategray">Active Sites / Contracts</dt><dd className="font-semibold text-royal">{orgData.stats.activeSites} Sites · {orgData.stats.activeContracts} Contracts</dd></div>
               </dl>
@@ -365,11 +365,11 @@ export function ClientOrganizationPage() {
 
       {tab === "manager" && org && (
         <Card className="space-y-4">
-          <CardTitle className="flex items-center gap-2"><Shield className="h-4 w-4 text-royal" /> Assigned SentriCore Account Manager</CardTitle>
+          <CardTitle className="flex items-center gap-2"><Shield className="h-4 w-4 text-royal" /> Assigned RajCommando Account Manager</CardTitle>
           <div className="grid gap-4 text-sm sm:grid-cols-2">
             <div>
               <p className="text-xs text-slategray">Account Manager</p>
-              <p className="font-semibold">{org.account_manager_name || "SentriCore Account Desk"}</p>
+              <p className="font-semibold">{org.account_manager_name || "RajCommando Account Desk"}</p>
               {org.account_manager_email && (
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-slategray"><Mail className="h-3.5 w-3.5" /> {org.account_manager_email}</p>
               )}
@@ -572,7 +572,7 @@ export function ClientSettingsPage() {
           <CardTitle>Data Privacy & Access Scope</CardTitle>
           <p className="text-slategray">
             Your account can access only authorized records belonging to your client organization and assigned sites.
-            Confidential employee identity documents, payroll, and internal SentriCore notes are strictly excluded.
+            Confidential employee identity documents, payroll, and internal RajCommando notes are strictly excluded.
           </p>
         </Card>
       )}

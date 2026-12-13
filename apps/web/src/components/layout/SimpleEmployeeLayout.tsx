@@ -199,11 +199,13 @@ export function SimpleEmployeeLayout() {
   const renderSidebarContent = (isDrawer = false) => (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
-        <Link to="/app/employee" className="flex min-w-0 items-center gap-2.5" onClick={() => setDrawerOpen(false)}>
-          <img src="/branding/rajforce-symbol.svg" alt="RajForce" className="h-8 w-auto shrink-0" />
+        <Link to="/app/employee" className="flex shrink-0 items-center gap-2.5" onClick={() => setDrawerOpen(false)}>
+          <img src="/branding/rajcommando-symbol.svg" alt="RajCommando" className="aspect-[120/132] h-8 w-auto shrink-0" />
           {(!collapsed || isDrawer) && (
-            <div className="min-w-0 leading-tight">
-              <span className="block truncate font-display text-sm font-bold text-white">RajForce</span>
+            <div className="leading-tight">
+              <span className="block whitespace-nowrap font-display text-[15px] font-bold tracking-tight text-white">
+                Raj<span className="text-[#C5A45D]">Commando</span>
+              </span>
               <p className="truncate text-[10px] uppercase tracking-widest text-slate-400">{t.employeePortal}</p>
             </div>
           )}
@@ -306,7 +308,7 @@ export function SimpleEmployeeLayout() {
 
   return (
     <Ctx.Provider value={ctx}>
-      <div className={cn("rajforce-portal min-h-screen w-full", dark ? "dark bg-slate-950 text-slate-100" : "bg-[#F7F8FA] text-[#222222]")}>
+      <div className={cn("rajcommando-portal min-h-screen w-full", dark ? "dark bg-slate-950 text-slate-100" : "bg-[#F7F8FA] text-[#222222]")}>
         <div className="flex min-h-screen w-full">
           {/* DesktopSidebar (1024px and above) */}
           {!isMobileApp && (
@@ -452,26 +454,42 @@ export function SimpleEmployeeLayout() {
             {/* MobileHeader (below 768px only) */}
             <header
               data-testid="employee-mobile-header"
-              className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-navy/10 bg-white px-3 py-3 sm:px-4 md:hidden"
+              className="sticky top-0 z-30 flex items-center justify-between gap-1 border-b border-navy/10 bg-white px-2.5 py-2.5 sm:px-4 md:hidden"
             >
-              <button type="button" onClick={() => setDrawerOpen(true)} aria-expanded={drawerOpen}
-                className="flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-sm font-semibold text-navy">
-                <Menu className="h-5 w-5 shrink-0" aria-hidden="true" />
-                {lang === "hi" ? "और" : "More"}
-              </button>
+              <div className="flex shrink-0 items-center gap-1 min-[375px]:gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(true)}
+                  aria-expanded={drawerOpen}
+                  aria-label="Open navigation menu"
+                  className="flex h-9 w-9 min-[375px]:h-11 min-[375px]:w-11 shrink-0 items-center justify-center rounded-lg text-navy hover:bg-cloud"
+                >
+                  <Menu className="h-5 w-5 shrink-0" aria-hidden="true" />
+                </button>
+                <Link to="/app/employee" className="flex shrink-0 items-center gap-1 min-[375px]:gap-1.5" aria-label="RajCommando Employee Home">
+                  <img
+                    src="/branding/rajcommando-symbol.svg"
+                    alt="RajCommando"
+                    className="aspect-[120/132] h-[28px] w-auto shrink-0"
+                  />
+                  <span className="whitespace-nowrap font-display text-[15px] font-bold tracking-tight text-[#222222] min-[375px]:text-[16px]">
+                    Raj<span className="text-[#86242A]">Commando</span>
+                  </span>
+                </Link>
+              </div>
 
               <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
                 <div
                   role="group"
                   aria-label="Language"
-                  className="inline-flex min-h-[38px] overflow-hidden rounded-full border border-navy/20 bg-cloud"
+                  className="inline-flex min-h-[36px] min-[375px]:min-h-[38px] overflow-hidden rounded-full border border-navy/20 bg-cloud"
                 >
                   <button
                     type="button"
                     aria-pressed={lang === "hi"}
                     onClick={() => setLang("hi")}
                     className={cn(
-                      "px-2.5 text-xs font-bold transition-colors",
+                      "px-2 min-[375px]:px-2.5 text-[11px] min-[375px]:text-xs font-bold transition-colors",
                       lang === "hi" ? "bg-royal text-white" : "text-navy",
                     )}
                   >
@@ -482,7 +500,7 @@ export function SimpleEmployeeLayout() {
                     aria-pressed={lang === "en"}
                     onClick={() => setLang("en")}
                     className={cn(
-                      "px-2.5 text-xs font-bold transition-colors",
+                      "px-2 min-[375px]:px-2.5 text-[11px] min-[375px]:text-xs font-bold transition-colors",
                       lang === "en" ? "bg-royal text-white" : "text-navy",
                     )}
                   >
@@ -492,11 +510,11 @@ export function SimpleEmployeeLayout() {
                 <Link
                   to="/app/employee/messages"
                   aria-label={t.messages}
-                  className="relative flex h-11 w-11 items-center justify-center rounded-full bg-cloud text-navy"
+                  className="relative flex h-9 w-9 min-[375px]:h-11 min-[375px]:w-11 items-center justify-center rounded-full bg-cloud text-navy"
                 >
-                  <Bell className="h-5 w-5" />
+                  <Bell className="h-4 w-4 min-[375px]:h-5 min-[375px]:w-5" />
                   {unreadCount > 0 && (
-                    <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[10px] font-bold text-white">
+                    <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[10px] font-bold text-white">
                       {unreadCount}
                     </span>
                   )}
@@ -504,9 +522,9 @@ export function SimpleEmployeeLayout() {
                 <Link
                   to="/app/employee/profile"
                   aria-label={t.profile}
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-royal text-white"
+                  className="flex h-9 w-9 min-[375px]:h-11 min-[375px]:w-11 items-center justify-center rounded-full bg-royal text-white"
                 >
-                  <User className="h-5 w-5" />
+                  <User className="h-4 w-4 min-[375px]:h-5 min-[375px]:w-5" />
                 </Link>
               </div>
             </header>

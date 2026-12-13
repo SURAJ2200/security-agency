@@ -20,7 +20,7 @@ const typeLabels: Record<ToastType, string> = {
   info: "Info",
 };
 
-/** RajForce brand palette: burgundy #8B252B accent, charcoal text. */
+/** RajCommando brand palette: burgundy #86242A accent, charcoal text. */
 const TOAST_STYLES: Record<
   ToastType,
   { iconBg: string; track: string; progress: string; Icon: typeof CheckCircle2; accent: string }
@@ -47,11 +47,11 @@ const TOAST_STYLES: Record<
     accent: "border-l-[#B54708]",
   },
   info: {
-    iconBg: "bg-[#8B252B]",
-    track: "bg-[#8B252B]/15",
-    progress: "bg-[#8B252B]",
+    iconBg: "bg-[#86242A]",
+    track: "bg-[#86242A]/15",
+    progress: "bg-[#86242A]",
     Icon: Info,
-    accent: "border-l-[#8B252B]",
+    accent: "border-l-[#86242A]",
   },
 };
 
@@ -286,7 +286,7 @@ function Toast({
         <button
           type="button"
           onClick={() => remove(item.id)}
-          className="-mr-1 -mt-1 shrink-0 self-start rounded p-1 text-[#888888] transition-colors hover:text-[#222222] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B252B]"
+          className="-mr-1 -mt-1 shrink-0 self-start rounded p-1 text-[#888888] transition-colors hover:text-[#222222] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#86242A]"
           aria-label="Dismiss notification"
         >
           <X className="h-4 w-4" />

@@ -4,7 +4,7 @@
 const sharp = require(require.resolve("sharp", { paths: [".tools", "."] }));
 const fs = require("node:fs");
 const { photoNames, photoWidths } = require("../packages/shared/src/photos.ts");
-const dir = "apps/web/public/images/rajforce";
+const dir = "apps/web/public/images/rajcommando";
 fs.mkdirSync(dir + "/responsive", { recursive: true });
 
 async function generate(name) {

@@ -34,7 +34,7 @@ export const PUBLIC_INSIGHTS_CATALOG: InsightArticle[] = [
     excerpt:
       "Key operational questions organizations should evaluate—from personnel screening and field supervision to attendance transparency—before appointing a security partner.",
     imageUrl: PUBLIC_IMAGES.clientMeeting.src,
-    imageAlt: "Client representatives reviewing security deployment plans with RajForce operations leads",
+    imageAlt: "Client representatives reviewing security deployment plans with RajCommando operations leads",
     sections: [
       {
         heading: "Look beyond headcount pricing",
@@ -75,7 +75,7 @@ export const PUBLIC_INSIGHTS_CATALOG: InsightArticle[] = [
     excerpt:
       "How Managing Committees and estate managers can structure main-gate screening, visitor logs and night patrols for safer gated communities.",
     imageUrl: PUBLIC_IMAGES.services.residential,
-    imageAlt: "Uniformed RajForce guard managing entry verification at a residential society gate",
+    imageAlt: "Uniformed RajCommando guard managing entry verification at a residential society gate",
     sections: [
       {
         heading: "Balancing hospitality with boundary control",
@@ -196,7 +196,7 @@ export const PUBLIC_INSIGHTS_CATALOG: InsightArticle[] = [
     excerpt:
       "How field and site supervisors bridge daily guard operations, attendance compliance, shift handovers and client communication.",
     imageUrl: PUBLIC_IMAGES.aboutBriefing.src,
-    imageAlt: "RajForce field supervisor conducting a team briefing with security personnel",
+    imageAlt: "RajCommando field supervisor conducting a team briefing with security personnel",
     sections: [
       {
         heading: "Why supervision sustains quality",
@@ -317,7 +317,7 @@ export const PUBLIC_INSIGHTS_CATALOG: InsightArticle[] = [
     excerpt:
       "How structured control-room observation supports on-site guards while respecting privacy, access boundaries and incident documentation.",
     imageUrl: PUBLIC_IMAGES.services.monitoring,
-    imageAlt: "Trained RajForce operator observing CCTV surveillance feeds in a control room",
+    imageAlt: "Trained RajCommando operator observing CCTV surveillance feeds in a control room",
     sections: [
       {
         heading: "Supporting on-site guards with visibility",
@@ -357,7 +357,7 @@ export const PUBLIC_INSIGHTS_CATALOG: InsightArticle[] = [
     excerpt:
       "How organizers can plan entry screening, guest pass checks, backstage access control, and supervisor coordination for corporate and public events.",
     imageUrl: PUBLIC_IMAGES.professionalGuard.src,
-    imageAlt: "RajForce security personnel coordinating venue entry and crowd management",
+    imageAlt: "RajCommando security personnel coordinating venue entry and crowd management",
     sections: [
       {
         heading: "Why early event planning prevents gate bottlenecks",

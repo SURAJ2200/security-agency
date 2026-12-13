@@ -66,7 +66,7 @@
     object-position: 50% 20%;
   }
 
-  .rajforce-article img,
+  .rajcommando-article img,
   .cms-image,
   figure > img[src*="/api/public/media/"] {
     height: auto;
@@ -148,8 +148,8 @@
     --color-background: #FFFFFF;
     --color-background-alt: #F5F4F0;
     --color-surface: #FFFFFF;
-    --color-primary: #8B252B;
-    --color-primary-hover: #702026;
+    --color-primary: #86242A;
+    --color-primary-hover: #6D1D22;
     --color-heading: #222222;
     --color-text: #555555;
     --color-text-muted: #666666;
@@ -259,19 +259,19 @@
   color: var(--color-heading);
 }
 
-/* Phase 4 — Unified RajForce Internal Portal Design System */
-.rajforce-portal {
+/* Phase 4 — Unified RajCommando Internal Portal Design System */
+.rajcommando-portal {
   --color-navy: #1E242B;
-  --color-royal: #8B252B;
-  --color-gold: #B69A58;
+  --color-royal: #86242A;
+  --color-gold: #C5A45D;
   --color-cloud: #F7F8FA;
   --color-slategray: #6B7280;
   --font-display: "Public Sans", Arial, sans-serif;
   --font-sans: "Public Sans", Arial, sans-serif;
 
-  --rf-primary: #8B252B;
-  --rf-primary-hover: #722026;
-  --rf-gold: #B69A58;
+  --rf-primary: #86242A;
+  --rf-primary-hover: #6D1D22;
+  --rf-gold: #C5A45D;
   --rf-bg: #F7F8FA;
   --rf-surface: #FFFFFF;
   --rf-bg-alt: #F5F4F0;
@@ -287,27 +287,27 @@
   line-height: 1.55;
 }
 
-.rajforce-portal h1 {
+.rajcommando-portal h1 {
   font-family: "Public Sans", Arial, sans-serif;
   color: var(--rf-heading);
   letter-spacing: -0.015em;
 }
 
-.rajforce-portal h2,
-.rajforce-portal h3,
-.rajforce-portal h4 {
+.rajcommando-portal h2,
+.rajcommando-portal h3,
+.rajcommando-portal h4 {
   font-family: "Public Sans", Arial, sans-serif;
   color: var(--rf-heading);
   letter-spacing: -0.01em;
 }
 
-.rajforce-portal table {
+.rajcommando-portal table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13.5px;
 }
 
-.rajforce-portal thead th {
+.rajcommando-portal thead th {
   background-color: #F5F4F0;
   color: #555555;
   font-size: 12px;
@@ -320,25 +320,25 @@
   white-space: nowrap;
 }
 
-.rajforce-portal tbody td {
+.rajcommando-portal tbody td {
   border-bottom: 1px solid #E2E5E9;
   padding: 12px 14px;
   vertical-align: middle;
   min-height: 48px;
 }
 
-.rajforce-portal tbody tr:hover {
+.rajcommando-portal tbody tr:hover {
   background-color: #F7F8FA;
 }
 
-.rajforce-portal select {
+.rajcommando-portal select {
   min-height: 44px;
   border-radius: 6px;
   border-color: #E2E5E9;
   font-size: 14px;
 }
 
-.rajforce-portal.dark {
+.rajcommando-portal.dark {
   --rf-bg: #0f172a;
   --rf-surface: #1e293b;
   --rf-heading: #f8fafc;
@@ -348,23 +348,23 @@
   color: #e2e8f0;
 }
 
-.rajforce-portal.dark h1,
-.rajforce-portal.dark h2,
-.rajforce-portal.dark h3,
-.rajforce-portal.dark h4 {
+.rajcommando-portal.dark h1,
+.rajcommando-portal.dark h2,
+.rajcommando-portal.dark h3,
+.rajcommando-portal.dark h4 {
   color: #f8fafc;
 }
 
-.rajforce-portal.dark thead th {
+.rajcommando-portal.dark thead th {
   background-color: #1e293b;
   color: #cbd5e1;
   border-bottom-color: #334155;
 }
 
-.rajforce-portal.dark tbody td {
+.rajcommando-portal.dark tbody td {
   border-bottom-color: #334155;
 }
 
-.rajforce-portal.dark tbody tr:hover {
+.rajcommando-portal.dark tbody tr:hover {
   background-color: rgba(255, 255, 255, 0.04);
 }

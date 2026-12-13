@@ -225,8 +225,8 @@ export function ClientDashboardPage() {
       <Card className="border-[#E2E5E9] bg-[#F5F4F0] text-[#222222]">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#8B252B]">
-              {isProspect ? "Welcome to RajForce" : "Expand Security Coverage"}
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#86242A]">
+              {isProspect ? "Welcome to RajCommando" : "Expand Security Coverage"}
             </p>
             <h2 className="font-display text-lg font-semibold text-[#222222]">
               {isProspect
@@ -561,7 +561,7 @@ export function ClientDashboardPage() {
                   <XAxis dataKey="day" tick={{ fontSize: 11 }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                   <Tooltip />
-                  <Bar dataKey="present" fill="#8B252B" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="present" fill="#86242A" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             ) : (

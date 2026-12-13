@@ -24,9 +24,9 @@ export function AuthShell({ badge, headline, subtitle, children }: AuthShellProp
 
           <div className="relative space-y-6">
             <img
-              src="/branding/rajforce-logo-dark.svg"
-              alt="RajForce Security Services"
-              width={190}
+              src="/branding/rajcommando-logo-dark.svg"
+              alt="RajCommando Security Services"
+              width={220}
               height={44}
               className="h-10 w-auto"
             />
@@ -78,7 +78,7 @@ export function AuthShell({ badge, headline, subtitle, children }: AuthShellProp
             </span>
             <span className="inline-flex items-center gap-1 text-cloud/80">
               <ShieldCheck className="h-3.5 w-3.5 text-royal" />
-              RajForce Security Services
+              RajCommando Security Services
             </span>
           </div>
         </aside>

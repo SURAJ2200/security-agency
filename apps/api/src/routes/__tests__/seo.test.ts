@@ -60,7 +60,7 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
   });
 
   it("generates valid XML sitemap with absolute canonical URLs and excludes private/auth routes", async () => {
-    process.env.SITE_URL = "https://rajforcesecurity.com/";
+    process.env.SITE_URL = "https://rajcommando.com/";
     mockQueryRows.mockImplementation(async (sql?: string) => {
       if (sql && sql.includes("FROM cms_items")) {
         return [
@@ -88,13 +88,13 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     const xml = await res.text();
     expect(xml).toContain('<?xml version="1.0" encoding="UTF-8"?>');
     expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
-    expect(xml).toContain("<loc>https://rajforcesecurity.com/</loc>");
-    expect(xml).toContain("<loc>https://rajforcesecurity.com/services/corporate-office-security</loc>");
-    expect(xml).toContain("<loc>https://rajforcesecurity.com/industries/corporate-offices</loc>");
-    expect(xml).toContain("<loc>https://rajforcesecurity.com/blog/planning-event-security-and-crowd-management</loc>");
-    expect(xml).toContain("<loc>https://rajforcesecurity.com/blog/custom-cms-security-guide</loc>");
+    expect(xml).toContain("<loc>https://rajcommando.com/</loc>");
+    expect(xml).toContain("<loc>https://rajcommando.com/services/corporate-office-security</loc>");
+    expect(xml).toContain("<loc>https://rajcommando.com/industries/corporate-offices</loc>");
+    expect(xml).toContain("<loc>https://rajcommando.com/blog/planning-event-security-and-crowd-management</loc>");
+    expect(xml).toContain("<loc>https://rajcommando.com/blog/custom-cms-security-guide</loc>");
     expect(xml).toContain("<lastmod>2026-12-12</lastmod>");
-    expect(xml).toContain("<loc>https://rajforcesecurity.com/services/vip-protection-services</loc>");
+    expect(xml).toContain("<loc>https://rajcommando.com/services/vip-protection-services</loc>");
 
     expect(xml).not.toContain("/app/");
     expect(xml).not.toContain("/login");
@@ -105,7 +105,7 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
   });
 
   it("generates production robots.txt allowing public pages and blocking private routes", async () => {
-    process.env.SITE_URL = "https://rajforcesecurity.com";
+    process.env.SITE_URL = "https://rajcommando.com";
     process.env.VERCEL_ENV = "production";
 
     const res = await app.request("/api/public/robots.txt");
@@ -123,7 +123,7 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     expect(text).toContain("Disallow: /login");
     expect(text).toContain("Disallow: /signup");
     expect(text).toContain("Disallow: /request-deployment");
-    expect(text).toContain("Sitemap: https://rajforcesecurity.com/sitemap.xml");
+    expect(text).toContain("Sitemap: https://rajcommando.com/sitemap.xml");
   });
 
   it("allows crawlers on Vercel preview robots.txt to read X-Robots-Tag noindex without Sitemap", async () => {
@@ -177,13 +177,13 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
       if (sql && sql.includes("FROM organizations")) {
         return {
           id: "org_1",
-          name: "RajForce Security Services",
-          legal_name: "RajForce Security Services Pvt Ltd",
-          display_name: "RajForce",
+          name: "RajCommando Security Services",
+          legal_name: "RajCommando Security Services Pvt Ltd",
+          display_name: "RajCommando",
           tagline: "Protection. Discipline. Trust.",
-          email: "contact@rajforcesecurity.com",
+          email: "contact@rajcommando.com",
           phone: "+91-9876543210",
-          website: "https://rajforcesecurity.com",
+          website: "https://rajcommando.com",
           logo_url: null,
           registered_office: "Sector 62, Noida",
           city: "Noida",
@@ -195,7 +195,7 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
         return {
           body_json: JSON.stringify({
             workingHours: "Mo-Su 00:00-23:59",
-            linkedinUrl: "https://www.linkedin.com/company/rajforce",
+            linkedinUrl: "https://www.linkedin.com/company/RajCommando",
             invalidUrl: "javascript:alert(1)",
           }),
         };
@@ -216,7 +216,7 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     expect(json.branding.state).toBe("Uttar Pradesh");
     expect(json.branding.postalCode).toBe("201301");
     expect(json.branding.workingHours).toBe("Mo-Su 00:00-23:59");
-    expect(json.branding.socialProfiles).toEqual(["https://www.linkedin.com/company/rajforce"]);
+    expect(json.branding.socialProfiles).toEqual(["https://www.linkedin.com/company/RajCommando"]);
     expect(json.branding.serviceAreas).toContain("Noida, Uttar Pradesh");
     expect(json.branding.serviceAreas).toContain("Delhi NCR");
   });
@@ -231,8 +231,8 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
       const stream = new PassThrough() as unknown as IncomingMessage & PassThrough;
       stream.url = url;
       stream.method = "GET";
-      stream.headers = { host: "rajforcesecurity.com" };
-      stream.rawHeaders = ["host", "rajforcesecurity.com"];
+      stream.headers = { host: "rajcommando.com" };
+      stream.rawHeaders = ["host", "rajcommando.com"];
 
       let statusCode = 0;
       const chunks: Buffer[] = [];
@@ -285,7 +285,7 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
   });
 
   it("renders raw HTML metadata, JSON-LD, and crawlable content without JS, and returns HTTP 404 for invalid slugs/routes", async () => {
-    process.env.SITE_URL = "https://rajforcesecurity.com";
+    process.env.SITE_URL = "https://rajcommando.com";
     process.env.VITE_GOOGLE_SITE_VERIFICATION = "gsc-test-token";
 
     // 1. Homepage without verified address -> single Organization + WebSite (no LocalBusiness missing address)
@@ -293,10 +293,10 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     expect(homeRes.status).toBe(200);
     const homeHtml = await homeRes.text();
     expect(homeHtml.match(/as="image"/g)).toHaveLength(1);
-    expect(homeHtml).toContain('imagesrcset="/images/rajforce/responsive/01-hero-security-team-480.webp 480w');
+    expect(homeHtml).toContain('imagesrcset="/images/rajcommando/responsive/01-hero-security-team-480.webp 480w');
     expect(homeHtml).toContain('imagesizes="100vw" fetchpriority="high"');
-    expect(homeHtml).toContain("<title>RajForce Security Services");
-    expect(homeHtml).toContain('<link rel="canonical" href="https://rajforcesecurity.com/" />');
+    expect(homeHtml).toContain("<title>RajCommando Security Services");
+    expect(homeHtml).toContain('<link rel="canonical" href="https://rajcommando.com/" />');
     expect(homeHtml).toContain('<meta name="google-site-verification" content="gsc-test-token" />');
     expect(homeHtml).toContain('"@type":"Organization"');
     expect(homeHtml).not.toContain('"LocalBusiness"');
@@ -311,7 +311,7 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     expect(svcHtml).toContain("Corporate Office Security");
     expect(svcHtml).toContain('"@type":"Service"');
     expect(svcHtml).toContain('"@type":"BreadcrumbList"');
-    expect(svcHtml).toContain('<link rel="canonical" href="https://rajforcesecurity.com/services/corporate-office-security" />');
+    expect(svcHtml).toContain('<link rel="canonical" href="https://rajcommando.com/services/corporate-office-security" />');
 
     // 3. Blog article -> HTTP 200 + og:type=article + BlogPosting JSON-LD
     const blogRes = await app.request(
@@ -355,22 +355,22 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     expect(aliasRes.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     const aliasHtml = await aliasRes.text();
     expect(aliasHtml).toContain('<meta name="robots" content="noindex, nofollow" />');
-    expect(aliasHtml).toContain('<link rel="canonical" href="https://rajforcesecurity.com/about" />');
+    expect(aliasHtml).toContain('<link rel="canonical" href="https://rajcommando.com/about" />');
   });
 
   it("emits unified [Organization, LocalBusiness] JSON-LD only when verified address is configured", async () => {
-    process.env.SITE_URL = "https://rajforcesecurity.com";
+    process.env.SITE_URL = "https://rajcommando.com";
     mockGetRow.mockImplementation(async (sql?: string) => {
       if (sql && sql.includes("FROM organizations")) {
         return {
           id: "org_1",
-          name: "RajForce Security Services",
-          legal_name: "RajForce Security Services Pvt Ltd",
-          display_name: "RajForce",
+          name: "RajCommando Security Services",
+          legal_name: "RajCommando Security Services Pvt Ltd",
+          display_name: "RajCommando",
           tagline: "Protection. Discipline. Trust.",
-          email: "info@rajforcesecurity.com",
+          email: "info@rajcommando.com",
           phone: "+91-9876543210",
-          website: "https://rajforcesecurity.com",
+          website: "https://rajcommando.com",
           logo_url: null,
           registered_office: "Sector 62, Noida",
           city: "Noida",
@@ -391,7 +391,7 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
   });
 
   it("emits rich crawlable SSR content and matching FAQPage schema across /faq, /privacy, /terms, and /services/event-security", async () => {
-    process.env.SITE_URL = "https://rajforcesecurity.com";
+    process.env.SITE_URL = "https://rajcommando.com";
 
     const faqRes = await app.request("/api/public/page-html?path=/faq");
     expect(faqRes.status).toBe(200);
@@ -433,7 +433,7 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     ).toBe("https://security-agency-teal.vercel.app/icon-512.png");
     expect(
       resolveAbsoluteSeoAssetUrl(
-        "/branding/rajforce-logo-horizontal.svg",
+        "/branding/RajCommando-logo-horizontal.svg",
         origin,
         DEFAULT_ORGANIZATION_LOGO_PATH,
         { requireRaster: true },
@@ -450,22 +450,22 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     expect(
       resolveAbsoluteSeoAssetUrl(
         "data:image/png;base64,iVBORw0KGgo=",
-        "https://rajforcesecurity.com",
+        "https://rajcommando.com",
         DEFAULT_OG_IMAGE_PATH,
         { requireRaster: true },
       ),
-    ).toBe("https://rajforcesecurity.com/images/rajforce/01-hero-security-team.webp");
+    ).toBe("https://rajcommando.com/images/rajcommando/01-hero-security-team.webp");
 
     // 2. End-to-end SSR Organization + LocalBusiness JSON-LD with data:image logo_url in organizations table
     mockGetRow.mockImplementation(async (sql?: string) => {
       if (sql && sql.includes("FROM organizations")) {
         return {
           id: "org_1",
-          name: "RajForce Security Services",
-          legal_name: "RajForce Security Services Pvt Ltd",
-          display_name: "RajForce",
+          name: "RajCommando Security Services",
+          legal_name: "RajCommando Security Services Pvt Ltd",
+          display_name: "RajCommando",
           tagline: "Protection. Discipline. Trust.",
-          email: "info@rajforcesecurity.com",
+          email: "info@rajcommando.com",
           phone: "+91-9876543210",
           website: "https://security-agency-teal.vercel.app",
           logo_url: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg==",
@@ -496,11 +496,11 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     expect(homeHtml).not.toContain("data:image");
 
     // Custom domain portability check
-    process.env.SITE_URL = "https://custom.rajforcesecurity.com/";
+    process.env.SITE_URL = "https://custom.rajcommando.com/";
     const customRes = await app.request("/api/public/page-html?path=/");
     expect(customRes.status).toBe(200);
     const customHtml = await customRes.text();
-    expect(customHtml).toContain('"logo":"https://custom.rajforcesecurity.com/icon-512.png"');
+    expect(customHtml).toContain('"logo":"https://custom.rajcommando.com/icon-512.png"');
     expect(customHtml).not.toContain("data:image");
 
     // BlogPosting & social meta image safety check when CMS image is a data: URI
@@ -510,10 +510,10 @@ describe("Technical SEO: dynamic sitemap.xml, robots.txt, and branding NAP", () 
     expect(blogRes.status).toBe(200);
     const blogHtml = await blogRes.text();
     expect(blogHtml).toContain(
-      '<meta property="og:image" content="https://custom.rajforcesecurity.com/images/rajforce/01-hero-security-team.webp" />',
+      '<meta property="og:image" content="https://custom.rajcommando.com/images/rajcommando/01-hero-security-team.webp" />',
     );
     expect(blogHtml).toContain(
-      '"image":"https://custom.rajforcesecurity.com/images/rajforce/01-hero-security-team.webp"',
+      '"image":"https://custom.rajcommando.com/images/rajcommando/01-hero-security-team.webp"',
     );
     expect(blogHtml).not.toContain("data:image");
   });

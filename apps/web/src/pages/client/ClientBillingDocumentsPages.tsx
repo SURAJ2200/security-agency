@@ -62,7 +62,7 @@ export function ClientBillingPage() {
         body: JSON.stringify({ ...payForm, invoiceId: payingInvoice.id }),
       }),
     onSuccess: () => {
-      toast.success("Payment proof submitted (pending SentriCore Finance verification)");
+      toast.success("Payment proof submitted (pending RajCommando Finance verification)");
       setPayingInvoice(null);
       setPayForm((f) => ({ ...f, utrReference: "", notes: "" }));
       setTab("submissions");
@@ -424,7 +424,7 @@ export function ClientDocumentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Documents Center"
-        description="Access contracts, issued quotations, tax invoices, and SentriCore agency compliance certificates."
+        description="Access contracts, issued quotations, tax invoices, and RajCommando agency compliance certificates."
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">

@@ -72,7 +72,7 @@ export function CmsSectionPage({
   });
   const [blogMeta, setBlogMeta] = useState({
     category: "Security Services",
-    author: "RajForce Security Services",
+    author: "RajCommando Security Services",
     tags: "",
     seoTitle: "",
     metaDescription: "",
@@ -122,7 +122,7 @@ export function CmsSectionPage({
     });
     setBlogMeta({
       category: "Security Services",
-      author: "RajForce Security Services",
+      author: "RajCommando Security Services",
       tags: "",
       seoTitle: "",
       metaDescription: "",
@@ -167,7 +167,7 @@ export function CmsSectionPage({
     });
     setBlogMeta({
       category: String(category || "Security Services"),
-      author: String(author || "RajForce Security Services"),
+      author: String(author || "RajCommando Security Services"),
       tags: Array.isArray(tags) ? tags.join(", ") : String(tags || ""),
       seoTitle: String(seoTitle || ""),
       metaDescription: String(metaDescription || ""),
@@ -585,7 +585,7 @@ export function CmsSectionPage({
                 {sectionType === "blog" ? "Featured Cover Image URL" : "Image URL"}
               </label>
               <Input
-                placeholder="/api/public/media/... or /images/rajforce/... or https://..."
+                placeholder="/api/public/media/... or /images/rajcommando/... or https://..."
                 value={form.imageUrl}
                 onChange={(e) => {
                   setDirty(true);

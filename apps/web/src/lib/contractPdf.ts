@@ -87,7 +87,7 @@ export function openContractPdfWindow(c: ContractPdfInput) {
     throw new Error("Pop-up blocked. Please allow pop-ups to preview or download the contract PDF.");
   }
 
-  const brandName = esc(c.branding?.name || "SentriCore Security");
+  const brandName = esc(c.branding?.name || "RajCommando Security");
   const legalName = esc(c.branding?.legalName || brandName);
   const tagline = esc(c.branding?.tagline || "Smarter Security. Stronger Protection.");
   const logoHtml = c.branding?.logoUrl

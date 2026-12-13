@@ -104,7 +104,7 @@ export function RequestDeploymentPage() {
                 key={s.n}
                 className={`rounded-[4px] border px-3 py-1.5 text-[13px] font-semibold ${
                   step === s.n
-                    ? "border-[#8B252B] bg-[#8B252B] text-white"
+                    ? "border-[#86242A] bg-[#86242A] text-white"
                     : "border-[#DEDEDA] bg-[#F5F4F0] text-[#555555]"
                 }`}
               >
@@ -125,8 +125,8 @@ export function RequestDeploymentPage() {
                       onClick={() => set("industryType", ind)}
                       className={`min-h-[48px] rounded-[4px] border px-4 py-3 text-left text-[15px] font-medium transition-colors ${
                         form.industryType === ind
-                          ? "border-[#8B252B] bg-[#F5F4F0] text-[#8B252B]"
-                          : "border-[#DEDEDA] bg-white text-[#222222] hover:border-[#8B252B]"
+                          ? "border-[#86242A] bg-[#F5F4F0] text-[#86242A]"
+                          : "border-[#DEDEDA] bg-white text-[#222222] hover:border-[#86242A]"
                       }`}
                     >
                       {ind}
@@ -283,11 +283,11 @@ export function RequestDeploymentPage() {
                 <p className="text-[12px] leading-[1.55] text-[#666666]">
                   Submitted site and contact details are used solely to review your security deployment request and
                   prepare a proposal in accordance with our{" "}
-                  <a href="/privacy" className="font-medium text-[#8B252B] hover:underline">
+                  <a href="/privacy" className="font-medium text-[#86242A] hover:underline">
                     Privacy Policy
                   </a>{" "}
                   and{" "}
-                  <a href="/terms" className="font-medium text-[#8B252B] hover:underline">
+                  <a href="/terms" className="font-medium text-[#86242A] hover:underline">
                     Terms &amp; Conditions
                   </a>
                   .

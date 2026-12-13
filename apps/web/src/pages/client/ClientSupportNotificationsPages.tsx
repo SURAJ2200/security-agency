@@ -70,7 +70,7 @@ export function ClientSupportPage() {
         }),
       }),
     onSuccess: () => {
-      toast.success("Complaint logged with SentriCore Operations");
+      toast.success("Complaint logged with RajCommando Operations");
       setShowNew(null);
       setTab("complaints");
       setForm({ siteId: "", subject: "", description: "", severity: "medium" });
@@ -101,7 +101,7 @@ export function ClientSupportPage() {
     <div className="space-y-6">
       <PageHeader
         title="Support & Help Center"
-        description="Raise support tickets, log service complaints, and communicate with SentriCore Operations."
+        description="Raise support tickets, log service complaints, and communicate with RajCommando Operations."
         actions={
           <div className="flex gap-2">
             <Button size="sm" variant="outline" onClick={() => setShowNew("complaint")}>
@@ -218,7 +218,7 @@ export function ClientSupportPage() {
                   {(threadData.messages || []).map((m) => (
                     <div key={m.id} className="rounded-lg border border-navy/10 p-2.5 text-sm">
                       <div className="flex justify-between text-xs text-slate">
-                        <span className="font-semibold text-navy">{m.sender_name || "SentriCore Support"}</span>
+                        <span className="font-semibold text-navy">{m.sender_name || "RajCommando Support"}</span>
                         <span>{m.created_at}</span>
                       </div>
                       <p className="mt-1 text-navy">{m.message}</p>
@@ -292,7 +292,7 @@ export function ClientSupportPage() {
           <Card className="space-y-2">
             <CardTitle>Payment Verification Process</CardTitle>
             <p className="text-sm text-slate">
-              Manual NEFT/RTGS/UPI payment proofs remain in Pending Verification until reconciled by SentriCore Finance.
+              Manual NEFT/RTGS/UPI payment proofs remain in Pending Verification until reconciled by RajCommando Finance.
             </p>
           </Card>
         </div>
@@ -370,7 +370,7 @@ export function ClientNotificationsPage() {
         <Card className="space-y-3">
           <CardTitle className="flex items-center gap-2">
             <Megaphone className="h-4 w-4 text-royal" />
-            SentriCore Announcements
+            RajCommando Announcements
           </CardTitle>
           <div className="divide-y divide-navy/10">
             {announcements.map((a) => (

@@ -38,10 +38,10 @@ const serviceLabels: Record<string, string> = {
 };
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-  `whitespace-nowrap px-2 py-2 text-[15px] font-medium transition-colors duration-150 ${
+  `whitespace-nowrap px-1.5 py-2 text-[14px] font-medium transition-colors duration-150 xl:px-2 xl:text-[15px] ${
     isActive
-      ? "text-[#8B252B] underline decoration-2 underline-offset-8"
-      : "text-[#222222] hover:text-[#8B252B]"
+      ? "text-[#86242A] underline decoration-2 underline-offset-8"
+      : "text-[#222222] hover:text-[#86242A]"
   }`;
 
 export function PublicShell() {
@@ -61,7 +61,6 @@ export function PublicShell() {
   const { data: brandingData } = usePublicBranding();
 
   const branding = brandingData?.branding;
-  const brandName = branding?.name || BRAND.shortName;
   const brandFullName = branding?.legalName || branding?.name || BRAND.name;
   const brandLogoUrl = branding?.logoUrl || null;
   const supportPhone = branding?.phone || null;
@@ -171,7 +170,7 @@ export function PublicShell() {
     <div className="public-site flex min-h-screen flex-col bg-white text-[#555555]">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-[4px] focus:bg-[#8B252B] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-[4px] focus:bg-[#86242A] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
       >
         Skip to main content
       </a>
@@ -182,37 +181,29 @@ export function PublicShell() {
         className="sticky top-0 z-50 border-b border-[#DEDEDA] bg-white"
         style={{ paddingTop: "var(--app-safe-top)" }}
       >
-        <div className="pub-container flex min-h-[64px] items-center justify-between gap-2 sm:min-h-[76px] sm:gap-4">
+        <div className="pub-container flex min-h-[64px] items-center justify-between gap-2 sm:min-h-[76px] sm:gap-3 lg:gap-4">
           <Link
             to="/"
-            className="flex min-w-0 shrink items-center gap-2.5 text-[#222222]"
-            aria-label={`${brandFullName} Home`}
+            className="flex shrink-0 items-center gap-2 text-[#222222] sm:gap-2.5"
+            aria-label="RajCommando Home"
           >
-            {brandLogoUrl ? (
-              <img
-                src={brandLogoUrl}
-                alt={brandName}
-                width={32}
-                height={32}
-                className="aspect-square h-8 w-8 shrink-0 rounded-[4px] border border-[#DEDEDA] bg-white object-contain p-0.5"
-              />
-            ) : (
-              <img
-                src="/branding/rajforce-logo-horizontal.svg"
-                alt={brandFullName}
-                width={190}
-                height={44}
-                className="aspect-[190/44] h-8 w-[calc(2rem*190/44)] shrink-0 sm:h-11 sm:w-[calc(2.75rem*190/44)]"
-              />
-            )}
-            {brandLogoUrl && (
-              <span className="truncate text-[17px] font-semibold tracking-tight text-[#222222]">
-                {brandName}
-              </span>
-            )}
+            <img
+              src={brandLogoUrl || "/branding/rajcommando-symbol.svg"}
+              alt="RajCommando"
+              width={36}
+              height={40}
+              className={
+                brandLogoUrl
+                  ? "aspect-square h-[30px] w-[30px] shrink-0 rounded-[4px] border border-[#DEDEDA] bg-white object-contain p-0.5 sm:h-9 sm:w-9 lg:h-10 lg:w-10"
+                  : "aspect-[120/132] h-[30px] w-auto shrink-0 sm:h-9 lg:h-10"
+              }
+            />
+            <span className="whitespace-nowrap font-bold tracking-tight text-[16px] leading-none text-[#222222] sm:text-[18px] lg:text-[20px] xl:text-[21px]">
+              Raj<span className="text-[#86242A]">Commando</span>
+            </span>
           </Link>
 
-          <nav aria-label="Primary navigation" className="hidden items-center gap-4 lg:flex xl:gap-6">
+          <nav aria-label="Primary navigation" className="hidden items-center gap-1.5 lg:flex xl:gap-4">
             <NavLink to="/" end className={navLinkClass}>
               Home
             </NavLink>
@@ -226,10 +217,10 @@ export function PublicShell() {
                 aria-expanded={servicesOpen}
                 aria-controls="services-menu-dropdown"
                 onClick={() => setServicesOpen((v) => !v)}
-                className={`inline-flex items-center gap-1 whitespace-nowrap px-2 py-2 text-[15px] font-medium transition-colors duration-150 ${
+                className={`inline-flex items-center gap-1 whitespace-nowrap px-1.5 py-2 text-[14px] font-medium transition-colors duration-150 xl:px-2 xl:text-[15px] ${
                   location.pathname.startsWith("/services")
-                    ? "text-[#8B252B] underline decoration-2 underline-offset-8"
-                    : "text-[#222222] hover:text-[#8B252B]"
+                    ? "text-[#86242A] underline decoration-2 underline-offset-8"
+                    : "text-[#222222] hover:text-[#86242A]"
                 }`}
               >
                 <span>Services</span>
@@ -249,7 +240,7 @@ export function PublicShell() {
                     <Link
                       to="/services"
                       onClick={() => setServicesOpen(false)}
-                      className="text-[13px] font-semibold text-[#8B252B] hover:underline"
+                      className="text-[13px] font-semibold text-[#86242A] hover:underline"
                     >
                       View all services →
                     </Link>
@@ -260,7 +251,7 @@ export function PublicShell() {
                         key={svc.slug}
                         to={`/services/${svc.slug}`}
                         onClick={() => setServicesOpen(false)}
-                        className="rounded-[4px] px-2.5 py-2 text-[14px] text-[#222222] transition-colors hover:bg-[#F5F4F0] hover:text-[#8B252B]"
+                        className="rounded-[4px] px-2.5 py-2 text-[14px] text-[#222222] transition-colors hover:bg-[#F5F4F0] hover:text-[#86242A]"
                       >
                         {svc.label}
                       </Link>
@@ -284,16 +275,16 @@ export function PublicShell() {
             </NavLink>
           </nav>
 
-          <div className="hidden shrink-0 items-center gap-2 lg:flex">
+          <div className="hidden shrink-0 items-center gap-1.5 lg:flex xl:gap-2">
             {user && <NotificationBell variant="header" />}
             {user ? (
               <div ref={accountRef} className="relative flex items-center gap-2">
                 <Link
                   to={portalTarget}
                   title="My Dashboard"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[14px] font-semibold text-[#222222] transition-colors hover:border-[#8B252B] hover:text-[#8B252B]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[14px] font-semibold text-[#222222] transition-colors hover:border-[#86242A] hover:text-[#86242A]"
                 >
-                  <LayoutDashboard className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
+                  <LayoutDashboard className="h-4 w-4 text-[#86242A]" aria-hidden="true" />
                   <span>Dashboard</span>
                 </Link>
                 <button
@@ -321,7 +312,7 @@ export function PublicShell() {
                       to={portalTarget}
                       className="mt-1 flex items-center gap-2 rounded-[4px] px-3 py-2 text-[13px] font-medium text-[#222222] hover:bg-[#F5F4F0]"
                     >
-                      <LayoutDashboard className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
+                      <LayoutDashboard className="h-4 w-4 text-[#86242A]" aria-hidden="true" />
                       My Dashboard
                     </Link>
                     <Link
@@ -350,12 +341,16 @@ export function PublicShell() {
             ) : (
               <Link
                 to={portalTarget}
-                className="inline-flex min-h-[48px] items-center gap-1.5 whitespace-nowrap px-3 text-[15px] font-medium text-[#222222] transition-colors hover:text-[#8B252B]"
+                className="inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap px-2 text-[14px] font-medium text-[#222222] transition-colors hover:text-[#86242A] xl:min-h-[48px] xl:px-3 xl:text-[15px]"
               >
                 <span>{portalLabel}</span>
               </Link>
             )}
-            <PublicButton to={headerCtaTo} variant="primary" className="whitespace-nowrap">
+            <PublicButton
+              to={headerCtaTo}
+              variant="primary"
+              className="whitespace-nowrap min-h-[42px] px-3.5 text-[14px] xl:min-h-[48px] xl:px-5 xl:text-[15px]"
+            >
               {headerCtaLabel}
             </PublicButton>
           </div>
@@ -368,7 +363,7 @@ export function PublicShell() {
                   to={portalTarget}
                   title="My Dashboard"
                   aria-label="My Dashboard"
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[#DEDEDA] bg-white text-[#8B252B]"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[4px] border border-[#DEDEDA] bg-white text-[#86242A]"
                 >
                   <LayoutDashboard className="h-5 w-5" aria-hidden="true" />
                 </Link>
@@ -376,7 +371,7 @@ export function PublicShell() {
             ) : (
               <Link
                 to="/login"
-                className="inline-flex min-h-[44px] items-center rounded-[4px] bg-[#8B252B] px-3.5 text-[14px] font-semibold text-white"
+                className="inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-[4px] bg-[#86242A] px-3 text-[14px] font-semibold text-white hover:bg-[#6D1D22]"
               >
                 Login
               </Link>
@@ -433,7 +428,7 @@ export function PublicShell() {
                     <Link
                       to="/services"
                       onClick={() => setMobileOpen(false)}
-                      className="block py-2 text-[15px] font-semibold text-[#8B252B]"
+                      className="block py-2 text-[15px] font-semibold text-[#86242A]"
                     >
                       All Services
                     </Link>
@@ -530,15 +525,15 @@ export function PublicShell() {
       </main>
 
       <footer className="border-t border-[#DEDEDA] bg-[#F5F4F0] text-[#555555]">
-        <div className="pub-container grid gap-6 py-8 sm:grid-cols-2 lg:grid-cols-4 lg:py-10">
-          <div>
+        <div className="pub-container grid grid-cols-2 gap-x-4 gap-y-6 py-8 sm:gap-6 lg:grid-cols-4 lg:py-10">
+          <div className="col-span-2 lg:col-span-1">
             <div className="mb-3">
               <img
-                src="/branding/rajforce-logo-horizontal.svg"
+                src="/branding/rajcommando-logo-horizontal.svg"
                 alt={brandFullName}
-                width={190}
+                width={220}
                 height={44}
-                className="aspect-[190/44] h-10 w-[calc(2.5rem*190/44)]"
+                className="aspect-[220/44] h-10 w-[calc(2.5rem*220/44)]"
               />
             </div>
             <p className="text-[14px] leading-[1.6] text-[#555555]">{footerDescription}</p>
@@ -547,14 +542,14 @@ export function PublicShell() {
                 {officeAddress && <p>{officeAddress}</p>}
                 {supportPhone && (
                   <p>
-                    <a href={`tel:${supportPhone}`} className="hover:text-[#8B252B]">
+                    <a href={`tel:${supportPhone}`} className="hover:text-[#86242A]">
                       {supportPhone}
                     </a>
                   </p>
                 )}
                 {supportEmail && (
                   <p>
-                    <a href={`mailto:${supportEmail}`} className="hover:text-[#8B252B]">
+                    <a href={`mailto:${supportEmail}`} className="hover:text-[#86242A]">
                       {supportEmail}
                     </a>
                   </p>
@@ -569,38 +564,47 @@ export function PublicShell() {
             )}
           </div>
 
-          <div>
+          <div className="order-2">
             <h2 className="mb-3 text-[15px] font-semibold text-[#222222]">Services</h2>
             <ul className="space-y-2 text-[14px]">
-              <li><Link to="/services" className="hover:text-[#8B252B]">All Security Services</Link></li>
-              <li><Link to="/services/corporate-office-security" className="hover:text-[#8B252B]">Corporate Security</Link></li>
-              <li><Link to="/services/residential-security" className="hover:text-[#8B252B]">Residential Security</Link></li>
-              <li><Link to="/services/industrial-factory-security" className="hover:text-[#8B252B]">Industrial Security</Link></li>
-              <li><Link to="/services/cctv-monitoring" className="hover:text-[#8B252B]">CCTV Monitoring</Link></li>
+              <li><Link to="/services" className="hover:text-[#86242A]">All Security Services</Link></li>
+              <li><Link to="/services/corporate-office-security" className="hover:text-[#86242A]">Corporate Security</Link></li>
+              <li><Link to="/services/residential-security" className="hover:text-[#86242A]">Residential Security</Link></li>
+              <li><Link to="/services/industrial-factory-security" className="hover:text-[#86242A]">Industrial Security</Link></li>
+              <li><Link to="/services/cctv-monitoring" className="hover:text-[#86242A]">CCTV Monitoring</Link></li>
             </ul>
           </div>
 
-          <div>
-            <h2 className="mb-3 text-[15px] font-semibold text-[#222222]">Company</h2>
-            <ul className="space-y-2 text-[14px]">
-              <li><Link to="/about" className="hover:text-[#8B252B]">About Us</Link></li>
-              <li><Link to="/why-choose-us" className="hover:text-[#8B252B]">Why Choose RajForce</Link></li>
-              <li><Link to="/industries" className="hover:text-[#8B252B]">Industries Served</Link></li>
-              <li><Link to="/compliance" className="hover:text-[#8B252B]">Compliance</Link></li>
-              <li><Link to="/careers" className="hover:text-[#8B252B]">Careers</Link></li>
-              <li><Link to="/contact" className="hover:text-[#8B252B]">Contact Us</Link></li>
-            </ul>
+          <div className="col-span-2 order-4 lg:col-span-1 lg:order-3">
+            <div className="grid grid-cols-2 gap-x-4 sm:gap-x-6 lg:block">
+              <div>
+                <h2 className="mb-3 text-[15px] font-semibold text-[#222222]">Company</h2>
+                <ul className="space-y-2 text-[14px]">
+                  <li><Link to="/about" className="hover:text-[#86242A]">About Us</Link></li>
+                  <li><Link to="/why-choose-us" className="hover:text-[#86242A]">Why Choose RajCommando</Link></li>
+                  <li><Link to="/industries" className="hover:text-[#86242A]">Industries Served</Link></li>
+                </ul>
+              </div>
+              <div className="lg:mt-2">
+                <h2 className="mb-3 text-[15px] font-semibold text-[#222222] lg:hidden">Trust &amp; Careers</h2>
+                <ul className="space-y-2 text-[14px]">
+                  <li><Link to="/compliance" className="hover:text-[#86242A]">Compliance</Link></li>
+                  <li><Link to="/careers" className="hover:text-[#86242A]">Careers</Link></li>
+                  <li><Link to="/contact" className="hover:text-[#86242A]">Contact Us</Link></li>
+                </ul>
+              </div>
+            </div>
           </div>
 
-          <div>
+          <div className="order-3 lg:order-4">
             <h2 className="mb-3 text-[15px] font-semibold text-[#222222]">Portals &amp; Legal</h2>
             <ul className="space-y-2 text-[14px]">
-              <li><Link to="/request-deployment" className="hover:text-[#8B252B]">Request a Quote</Link></li>
-              <li><Link to="/login/client" className="hover:text-[#8B252B]">Client Portal</Link></li>
-              <li><Link to="/login/employee" className="hover:text-[#8B252B]">Employee Portal</Link></li>
-              <li><Link to="/faq" className="hover:text-[#8B252B]">FAQ</Link></li>
-              <li><Link to="/privacy" className="hover:text-[#8B252B]">Privacy Policy</Link></li>
-              <li><Link to="/terms" className="hover:text-[#8B252B]">Terms &amp; Conditions</Link></li>
+              <li><Link to="/request-deployment" className="hover:text-[#86242A]">Request a Quote</Link></li>
+              <li><Link to="/login/client" className="hover:text-[#86242A]">Client Portal</Link></li>
+              <li><Link to="/login/employee" className="hover:text-[#86242A]">Employee Portal</Link></li>
+              <li><Link to="/faq" className="hover:text-[#86242A]">FAQ</Link></li>
+              <li><Link to="/privacy" className="hover:text-[#86242A]">Privacy Policy</Link></li>
+              <li><Link to="/terms" className="hover:text-[#86242A]">Terms &amp; Conditions</Link></li>
             </ul>
           </div>
         </div>

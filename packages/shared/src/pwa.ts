@@ -129,7 +129,7 @@ export function getRoleBottomNav(role?: Role | null): AppNavTab[] {
 }
 
 export function resolveScreenTitle(pathname: string): string {
-  if (pathname === "/") return "RajForce";
+  if (pathname === "/") return "RajCommando";
   if (pathname.startsWith("/services")) return "Services";
   if (pathname.startsWith("/industries")) return "Industries";
   if (pathname.startsWith("/careers")) return "Careers";
@@ -138,7 +138,7 @@ export function resolveScreenTitle(pathname: string): string {
   if (pathname.startsWith("/login")) return "Sign In";
   if (pathname.startsWith("/signup")) return "Create Account";
   if (pathname.startsWith("/about")) return "About Us";
-  if (pathname.startsWith("/why-choose-us")) return "Why Choose RajForce";
+  if (pathname.startsWith("/why-choose-us")) return "Why Choose RajCommando";
   if (pathname.startsWith("/technology")) return "Technology";
   if (pathname.startsWith("/training-recruitment")) return "Training & Recruitment";
   if (pathname.startsWith("/compliance")) return "Compliance";
@@ -146,5 +146,5 @@ export function resolveScreenTitle(pathname: string): string {
   if (pathname.startsWith("/faq")) return "FAQ";
   if (pathname.startsWith("/privacy")) return "Privacy Policy";
   if (pathname.startsWith("/terms")) return "Terms & Conditions";
-  return "RajForce";
+  return "RajCommando";
 }

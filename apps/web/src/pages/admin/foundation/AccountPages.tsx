@@ -166,7 +166,7 @@ export function AcceptInvitationPage() {
     <div className="mx-auto max-w-md py-12">
       <Card>
         <CardTitle className="mb-2">Accept Admin Invitation</CardTitle>
-        <p className="mb-4 text-xs text-slategray">Set your password to activate your SentriCore account.</p>
+        <p className="mb-4 text-xs text-slategray">Set your password to activate your RajCommando account.</p>
         <form
           className="space-y-3"
           onSubmit={(e) => {

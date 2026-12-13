@@ -950,7 +950,7 @@ leadRoutes.post("/:id/messages", requireAuth, requirePermission("crm", "edit"), 
     await notify({
       userId: customerUserId,
       title: "Admin responded to your enquiry",
-      body: "RajForce Security Services has responded to your enquiry. View the conversation for more details.",
+      body: "RajCommando Security Services has responded to your enquiry. View the conversation for more details.",
       category: "enquiry-response",
       meta: {
         leadId,

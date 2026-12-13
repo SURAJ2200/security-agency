@@ -223,7 +223,7 @@ export function SupervisorDashboardPage() {
                 <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                 <Tooltip />
                 <Bar dataKey="Assigned" fill="#64748B" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="OnDuty" fill="#8B252B" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="OnDuty" fill="#86242A" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

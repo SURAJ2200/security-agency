@@ -301,7 +301,7 @@ clientFoundationRoutes.post("/users/invite", requireClientPerm("client.users.man
     | { id: string; role: string; client_id: string | null }
     | undefined;
   if (existingUser && !["client_org_admin", "client_site_manager"].includes(existingUser.role)) {
-    return c.json({ error: "Cannot invite internal SentriCore staff as client portal user" }, 400);
+    return c.json({ error: "Cannot invite internal RajCommando staff as client portal user" }, 400);
   }
 
   const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string } | undefined;

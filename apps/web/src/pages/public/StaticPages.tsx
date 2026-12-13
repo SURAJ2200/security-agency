@@ -69,10 +69,10 @@ export function AboutPage() {
   const city = branding?.city?.trim();
 
   useSeoMeta({
-    title: pageItem?.title || `About RajForce Security Services${city ? ` in ${city}` : ""}`,
+    title: pageItem?.title || `About RajCommando Security Services${city ? ` in ${city}` : ""}`,
     description:
       pageItem?.summary ||
-      `Learn about RajForce Security Services${city ? ` in ${city}` : ""} — trained security guards, dedicated field supervision, and accountable workforce operations.`,
+      `Learn about RajCommando Security Services${city ? ` in ${city}` : ""} — trained security guards, dedicated field supervision, and accountable workforce operations.`,
     path: "/about",
     imageUrl: pageItem?.data?.imageUrl || PUBLIC_IMAGES.aboutBriefing.src,
     imageAlt: pageItem?.data?.imageAlt || PUBLIC_IMAGES.aboutBriefing.alt,
@@ -85,10 +85,10 @@ export function AboutPage() {
   return (
     <>
       <PublicPageHeader
-        title={pageItem?.title || "About RajForce"}
+        title={pageItem?.title || "About RajCommando"}
         subtitle={
           pageItem?.summary ||
-          "RajForce Security Services — disciplined on-site personnel, structured supervision and transparent workforce operations."
+          "RajCommando Security Services — disciplined on-site personnel, structured supervision and transparent workforce operations."
         }
         breadcrumbs={[{ label: "Home", to: "/" }, { label: "About Us" }]}
       />
@@ -130,15 +130,15 @@ export function AboutPage() {
       <section className="pub-section border-t border-[#DEDEDA] bg-[#F5F4F0]">
         <div className="pub-container grid gap-6 md:grid-cols-3">
           <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
-            <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">Philosophy</p>
-            <h3 className="pub-h3 mt-1 text-[#222222]">Protection. Discipline. Trust.</h3>
+            <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">Philosophy</p>
+            <h3 className="pub-h3 mt-1 text-[#222222]">Protecting people. Securing businesses.</h3>
             <p className="mt-3 text-[15px] leading-[1.62] text-[#555555]">
               Every site deployment is built around alert uniformed presence, clear post instructions and respectful
               conduct toward employees, residents and visitors.
             </p>
           </div>
           <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
-            <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">Mission</p>
+            <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">Mission</p>
             <h3 className="pub-h3 mt-1 text-[#222222]">Our Mission</h3>
             <p className="mt-3 text-[15px] leading-[1.62] text-[#555555]">
               {pageItem?.data?.mission ||
@@ -146,7 +146,7 @@ export function AboutPage() {
             </p>
           </div>
           <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-6">
-            <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">Standards</p>
+            <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">Standards</p>
             <h3 className="pub-h3 mt-1 text-[#222222]">Operating Principles</h3>
             <p className="mt-3 text-[15px] leading-[1.62] text-[#555555]">
               {pageItem?.data?.principles ||
@@ -181,7 +181,7 @@ export function AboutPage() {
           <div className="min-w-0 lg:col-span-6">
             <h2 className="pub-h2 text-[#222222]">Workforce training &amp; shift discipline</h2>
             <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
-              RajForce personnel undergo classroom orientation and site-specific induction covering visitor handling,
+              RajCommando personnel undergo classroom orientation and site-specific induction covering visitor handling,
               gate documentation, emergency escalation and workplace safety awareness. Daily shift parades reinforce
               uniformity and readiness.
             </p>
@@ -268,7 +268,7 @@ export function AboutPage() {
             <div className="lg:col-span-7">
               <h2 className="pub-h3 text-[#222222]">Industries we support</h2>
               <p className="mt-2 text-[14px] leading-[1.6] text-[#555555]">
-                RajForce deploys tailored security personnel across commercial, residential, industrial, healthcare,
+                RajCommando deploys tailored security personnel across commercial, residential, industrial, healthcare,
                 logistics, and educational environments.
               </p>
               <div className="mt-4 flex flex-wrap gap-2.5">
@@ -276,20 +276,20 @@ export function AboutPage() {
                   <Link
                     key={ind.slug}
                     to={`/industries/${ind.slug}`}
-                    className="rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-3.5 py-2 text-[13px] font-semibold text-[#222222] hover:border-[#8B252B] hover:text-[#8B252B]"
+                    className="rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] px-3.5 py-2 text-[13px] font-semibold text-[#222222] hover:border-[#86242A] hover:text-[#86242A]"
                   >
                     {ind.label}
                   </Link>
                 ))}
               </div>
               <div className="mt-5 flex flex-wrap gap-4 text-[14px] font-semibold">
-                <Link to="/why-choose-us" className="text-[#8B252B] hover:underline">
-                  Why Choose RajForce →
+                <Link to="/why-choose-us" className="text-[#86242A] hover:underline">
+                  Why Choose RajCommando →
                 </Link>
-                <Link to="/training-recruitment" className="text-[#8B252B] hover:underline">
+                <Link to="/training-recruitment" className="text-[#86242A] hover:underline">
                   Training &amp; Recruitment →
                 </Link>
-                <Link to="/compliance" className="text-[#8B252B] hover:underline">
+                <Link to="/compliance" className="text-[#86242A] hover:underline">
                   Compliance Standards →
                 </Link>
               </div>
@@ -309,7 +309,7 @@ export function AboutPage() {
                   {branding?.phone && (
                     <p>
                       Phone:{" "}
-                      <a href={`tel:${branding.phone}`} className="font-medium text-[#222222] hover:text-[#8B252B]">
+                      <a href={`tel:${branding.phone}`} className="font-medium text-[#222222] hover:text-[#86242A]">
                         {branding.phone}
                       </a>
                     </p>
@@ -317,7 +317,7 @@ export function AboutPage() {
                   {branding?.email && (
                     <p>
                       Email:{" "}
-                      <a href={`mailto:${branding.email}`} className="font-medium text-[#222222] hover:text-[#8B252B]">
+                      <a href={`mailto:${branding.email}`} className="font-medium text-[#222222] hover:text-[#86242A]">
                         {branding.email}
                       </a>
                     </p>
@@ -352,7 +352,7 @@ export function AboutPage() {
                   )}
                   <h3 className="pub-card-title">{leader.title}</h3>
                   {leader.data?.designation && (
-                    <p className="mt-1 text-[14px] font-medium text-[#8B252B]">{leader.data.designation}</p>
+                    <p className="mt-1 text-[14px] font-medium text-[#86242A]">{leader.data.designation}</p>
                   )}
                   {leader.summary && <p className="mt-2 text-[14px] text-[#555555]">{leader.summary}</p>}
                 </article>
@@ -375,8 +375,8 @@ export function ServicesIndexPage() {
 
   useSeoMeta({
     title: city
-      ? `Security Guard & Manpower Services in ${city} | RajForce`
-      : "Security Guard & Facility Manpower Services | RajForce",
+      ? `Security Guard & Manpower Services in ${city} | RajCommando`
+      : "Security Guard & Facility Manpower Services | RajCommando",
     description: `Explore professional security services${city ? ` in ${city}` : ""}: corporate office security, residential society guards, industrial & warehouse guarding, event security, and CCTV monitoring.`,
     path: "/services",
     imageUrl: PUBLIC_IMAGES.services.corporate,
@@ -420,7 +420,7 @@ export function ServicesIndexPage() {
               <Link
                 key={svc.slug}
                 to={`/services/${svc.slug}`}
-                className="group flex min-w-0 flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#8B252B]"
+                className="group flex min-w-0 flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#86242A]"
               >
                 <img
                   src={svc.imageUrl}
@@ -433,10 +433,10 @@ export function ServicesIndexPage() {
                 />
                 <div className="flex flex-1 flex-col justify-between p-5">
                   <div>
-                    <h2 className="pub-card-title capitalize group-hover:text-[#8B252B]">{svc.title}</h2>
+                    <h2 className="pub-card-title capitalize group-hover:text-[#86242A]">{svc.title}</h2>
                     {svc.summary && <p className="mt-2 text-[14px] text-[#555555]">{svc.summary}</p>}
                   </div>
-                  <span className="mt-3 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#8B252B]">
+                  <span className="mt-3 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#86242A]">
                     View details <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </span>
                 </div>
@@ -477,10 +477,10 @@ export function ServiceDetailPage() {
 
   useSeoMeta({
     title: isNotFound
-      ? "Service Not Found | RajForce Security Services"
+      ? "Service Not Found | RajCommando Security Services"
       : city
-        ? `${title} in ${city} | RajForce Security Services`
-        : `${title} | RajForce Security Services`,
+        ? `${title} in ${city} | RajCommando Security Services`
+        : `${title} | RajCommando Security Services`,
     description: overview,
     path: `/services/${slug}`,
     imageUrl,
@@ -619,7 +619,7 @@ export function ServiceDetailPage() {
             <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
               {includes.map((item) => (
                 <li key={item} className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
                   <span>{item}</span>
                 </li>
               ))}
@@ -631,7 +631,7 @@ export function ServiceDetailPage() {
             <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
               {profile.whoItIsFor.map((item) => (
                 <li key={item} className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
                   <span>{item}</span>
                 </li>
               ))}
@@ -643,7 +643,7 @@ export function ServiceDetailPage() {
             <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
               {benefits.map((item) => (
                 <li key={item} className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
                   <span>{item}</span>
                 </li>
               ))}
@@ -660,7 +660,7 @@ export function ServiceDetailPage() {
             <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
               {profile.customerRequirements.map((item) => (
                 <li key={item} className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
                   <span>{item}</span>
                 </li>
               ))}
@@ -672,7 +672,7 @@ export function ServiceDetailPage() {
             <ul className="mt-4 space-y-2.5 text-[14px] leading-[1.55] text-[#555555]">
               {profile.deploymentConsiderations.map((item) => (
                 <li key={item} className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
                   <span>{item}</span>
                 </li>
               ))}
@@ -690,7 +690,7 @@ export function ServiceDetailPage() {
             </p>
             {profile.relatedIndustries.length > 0 && (
               <div className="mt-4 space-y-2">
-                <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                   Applicable Industry Sectors
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -698,7 +698,7 @@ export function ServiceDetailPage() {
                     <Link
                       key={ind.slug}
                       to={`/industries/${ind.slug}`}
-                      className="rounded-[4px] border border-[#DEDEDA] bg-white px-3 py-1.5 text-[13px] font-medium text-[#222222] hover:border-[#8B252B] hover:text-[#8B252B]"
+                      className="rounded-[4px] border border-[#DEDEDA] bg-white px-3 py-1.5 text-[13px] font-medium text-[#222222] hover:border-[#86242A] hover:text-[#86242A]"
                     >
                       {ind.label}
                     </Link>
@@ -733,7 +733,7 @@ export function ServiceDetailPage() {
                 <p className="mt-1">
                   Share your property type, site locality, number of entry/exit gates, desired shift hours, and required
                   roles (guards, female security personnel, or supervisors). You can also use our structured{" "}
-                  <Link to="/request-deployment" className="font-medium text-[#8B252B] hover:underline">
+                  <Link to="/request-deployment" className="font-medium text-[#86242A] hover:underline">
                     Request Deployment form
                   </Link>
                   .
@@ -743,11 +743,11 @@ export function ServiceDetailPage() {
                 <h3 className="text-[15px] font-semibold text-[#222222]">Recruitment enquiries</h3>
                 <p className="mt-1">
                   Candidates applying for guard or supervisor openings can check active positions on our{" "}
-                  <Link to="/careers" className="font-medium text-[#8B252B] hover:underline">
+                  <Link to="/careers" className="font-medium text-[#86242A] hover:underline">
                     Careers page
                   </Link>{" "}
                   or review our{" "}
-                  <Link to="/training-recruitment" className="font-medium text-[#8B252B] hover:underline">
+                  <Link to="/training-recruitment" className="font-medium text-[#86242A] hover:underline">
                     Training &amp; Recruitment standards
                   </Link>
                   .
@@ -760,7 +760,7 @@ export function ServiceDetailPage() {
             <ol className="mt-5 space-y-3">
               {process.map((step, i) => (
                 <li key={step} className="flex gap-4 rounded-[4px] border border-[#DEDEDA] bg-[#F5F4F0] p-4">
-                  <span className="text-[14px] font-semibold text-[#8B252B]">0{i + 1}</span>
+                  <span className="text-[14px] font-semibold text-[#86242A]">0{i + 1}</span>
                   <span className="text-[15px] leading-[1.55] text-[#222222]">{step}</span>
                 </li>
               ))}
@@ -793,7 +793,7 @@ export function ServiceDetailPage() {
               <Link
                 key={rel.slug}
                 to={`/services/${rel.slug}`}
-                className="group flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white hover:border-[#8B252B]"
+                className="group flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white hover:border-[#86242A]"
               >
                 <img
                   src={rel.imageUrl}
@@ -805,7 +805,7 @@ export function ServiceDetailPage() {
                   className="h-[190px] w-full object-cover object-top"
                 />
                 <div className="p-5">
-                  <h3 className="pub-card-title group-hover:text-[#8B252B]">{rel.title}</h3>
+                  <h3 className="pub-card-title group-hover:text-[#86242A]">{rel.title}</h3>
                   <p className="mt-2 text-[14px] text-[#555555]">{rel.overview}</p>
                 </div>
               </Link>
@@ -862,11 +862,11 @@ export function IndustriesPage() {
   useSeoMeta({
     title: slug
       ? industry
-        ? `${industry.label} Security Services${city ? ` in ${city}` : ""} | RajForce`
-        : "Industry Not Found | RajForce"
-      : `Industries We Serve${city ? ` in ${city}` : ""} | RajForce Security Services`,
+        ? `${industry.label} Security Services${city ? ` in ${city}` : ""} | RajCommando`
+        : "Industry Not Found | RajCommando"
+      : `Industries We Serve${city ? ` in ${city}` : ""} | RajCommando Security Services`,
     description: slug
-      ? industry?.introduction || "Sector-specific security guard services from RajForce Security Services."
+      ? industry?.introduction || "Sector-specific security guard services from RajCommando Security Services."
       : "Explore sector-specific physical security coverage across corporate offices, residential societies, healthcare, retail, warehouses, industrial plants and educational campuses.",
     path: slug ? `/industries/${slug}` : "/industries",
     imageUrl: industry?.imageUrl || PUBLIC_IMAGES.services.corporate,
@@ -923,7 +923,7 @@ export function IndustriesPage() {
                     </div>
                   </div>
                   <div className="min-w-0 lg:col-span-7">
-                    <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                    <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                       {industry.label}
                     </p>
                     <h2 className="pub-h2 mt-1 text-[#222222]">{industry.heading}</h2>
@@ -951,7 +951,7 @@ export function IndustriesPage() {
                     <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
                       {industry.commonRequirements.map((r) => (
                         <li key={r} className="flex items-start gap-2">
-                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
                           <span>{r}</span>
                         </li>
                       ))}
@@ -962,7 +962,7 @@ export function IndustriesPage() {
                     <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
                       {industry.serviceCoverage.map((c) => (
                         <li key={c} className="flex items-start gap-2">
-                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
                           <span>{c}</span>
                         </li>
                       ))}
@@ -973,7 +973,7 @@ export function IndustriesPage() {
                     <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
                       {industry.roles.map((r) => (
                         <li key={r} className="flex items-start gap-2">
-                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
                           <span>{r}</span>
                         </li>
                       ))}
@@ -998,7 +998,7 @@ export function IndustriesPage() {
                     <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
                       {industry.operationalChallenges.map((c) => (
                         <li key={c} className="flex items-start gap-2">
-                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
                           <span>{c}</span>
                         </li>
                       ))}
@@ -1015,7 +1015,7 @@ export function IndustriesPage() {
                     <ul className="mt-3 space-y-2 text-[14px] leading-[1.55] text-[#555555]">
                       {industry.deploymentRequirements.map((d) => (
                         <li key={d} className="flex items-start gap-2">
-                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
                           <span>{d}</span>
                         </li>
                       ))}
@@ -1036,7 +1036,7 @@ export function IndustriesPage() {
                         <Link
                           key={svc.slug}
                           to={`/services/${svc.slug}`}
-                          className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] bg-white px-4 py-2 text-[14px] font-semibold text-[#222222] hover:border-[#8B252B] hover:text-[#8B252B]"
+                          className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] bg-white px-4 py-2 text-[14px] font-semibold text-[#222222] hover:border-[#86242A] hover:text-[#86242A]"
                         >
                           <span>{svc.title}</span>
                           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1084,7 +1084,7 @@ export function IndustriesPage() {
             <Link
               key={ind.slug}
               to={`/industries/${ind.slug}`}
-              className="flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#8B252B]"
+              className="flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#86242A]"
             >
               <img
                 src={ind.imageUrl}
@@ -1100,7 +1100,7 @@ export function IndustriesPage() {
                 <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#555555]">
                   {ind.introduction.slice(0, 145)}...
                 </p>
-                <span className="mt-4 inline-flex items-center gap-1 text-[14px] font-semibold text-[#8B252B]">
+                <span className="mt-4 inline-flex items-center gap-1 text-[14px] font-semibold text-[#86242A]">
                   Explore sector <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </span>
               </div>
@@ -1141,7 +1141,7 @@ export function SimpleContentPage({
   const origin = getCanonicalSiteOrigin();
 
   useSeoMeta({
-    title: `${pageTitle} | RajForce Security Services`,
+    title: `${pageTitle} | RajCommando Security Services`,
     description: pageSubtitle,
     path: `/${targetSlug}`,
     structuredData: [
@@ -1184,7 +1184,7 @@ export function SimpleContentPage({
                     <ul className="mt-4 space-y-2 text-[14px] leading-[1.55] text-[#444444]">
                       {sec.bullets.map((b) => (
                         <li key={b} className="flex items-start gap-2">
-                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                          <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
                           <span>{b}</span>
                         </li>
                       ))}
@@ -1192,7 +1192,7 @@ export function SimpleContentPage({
                   )}
                   {sec.linkTo && sec.linkLabel && (
                     <div className="mt-auto pt-4">
-                      <Link to={sec.linkTo} className="inline-flex items-center gap-1 text-[14px] font-semibold text-[#8B252B] hover:underline">
+                      <Link to={sec.linkTo} className="inline-flex items-center gap-1 text-[14px] font-semibold text-[#86242A] hover:underline">
                         <span>{sec.linkLabel}</span>
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </Link>
@@ -1236,9 +1236,9 @@ export function CareersPage() {
 
   useSeoMeta({
     title: city
-      ? `Security Guard & Supervisor Careers in ${city} | RajForce`
-      : "Careers at RajForce — Security Guard & Supervisor Jobs",
-    description: `Explore security guard, female security personnel, and field supervisor job openings${city ? ` in ${city}` : ""} with RajForce Security Services.`,
+      ? `Security Guard & Supervisor Careers in ${city} | RajCommando`
+      : "Careers at RajCommando — Security Guard & Supervisor Jobs",
+    description: `Explore security guard, female security personnel, and field supervisor job openings${city ? ` in ${city}` : ""} with RajCommando Security Services.`,
     path: "/careers",
     imageUrl: PUBLIC_IMAGES.professionalGuard.src,
     imageAlt: PUBLIC_IMAGES.professionalGuard.alt,
@@ -1250,7 +1250,7 @@ export function CareersPage() {
   return (
     <>
       <PublicPageHeader
-        title="Careers at RajForce"
+        title="Careers at RajCommando"
         subtitle="Explore current security guard, supervisor and operations opportunities."
         breadcrumbs={[{ label: "Home", to: "/" }, { label: "Careers" }]}
       />
@@ -1259,21 +1259,21 @@ export function CareersPage() {
           <div className="min-w-0 lg:col-span-6">
             <h2 className="pub-h2 text-[#222222]">Build a disciplined career in security operations</h2>
             <p className="mt-4 text-[16px] leading-[1.65] text-[#555555]">
-              RajForce recruits security guards, female security personnel, field supervisors and operations
+              RajCommando recruits security guards, female security personnel, field supervisors and operations
               coordinators. Every selected candidate completes document verification, site orientation and shift
               safety induction before assignment.
             </p>
             <ul className="mt-4 space-y-2 text-[14px] text-[#555555]">
               <li className="flex items-start gap-2">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
                 <span>Clear shift rosters, verified attendance tracking and digital payslip access</span>
               </li>
               <li className="flex items-start gap-2">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
                 <span>Classroom induction and daily parade supervision</span>
               </li>
               <li className="flex items-start gap-2">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#86242A]" aria-hidden="true" />
                 <span>Growth pathways from site guard to field supervisor roles</span>
               </li>
             </ul>
@@ -1310,7 +1310,7 @@ export function CareersPage() {
               { step: "04", title: "Site Assignment", body: "Post instructions and shift schedules are assigned with field supervisor support." },
             ].map((item) => (
               <div key={item.step} className="rounded-[4px] border border-[#DEDEDA] bg-white p-4">
-                <p className="text-[12px] font-semibold text-[#8B252B]">STEP {item.step}</p>
+                <p className="text-[12px] font-semibold text-[#86242A]">STEP {item.step}</p>
                 <h3 className="mt-1 text-[15px] font-semibold text-[#222222]">{item.title}</h3>
                 <p className="mt-1 text-[13px] leading-[1.5] text-[#555555]">{item.body}</p>
               </div>
@@ -1356,7 +1356,7 @@ export function CareersPage() {
                     });
                     toast.success(
                       "Enquiry sent",
-                      "Thank you for contacting RajForce Security Services. Our team will review your requirements and contact you.",
+                      "Thank you for contacting RajCommando Security Services. Our team will review your requirements and contact you.",
                     );
                     formEl.reset();
                   } catch (err: any) {
@@ -1372,9 +1372,9 @@ export function CareersPage() {
                 </PublicButton>
               </form>
               <p className="mt-3 text-[12px] text-[#666666]">
-                By applying, you allow RajForce to review your submitted contact details for recruitment screening as
+                By applying, you allow RajCommando to review your submitted contact details for recruitment screening as
                 outlined in our{" "}
-                <Link to="/privacy" className="font-medium text-[#8B252B] hover:underline">
+                <Link to="/privacy" className="font-medium text-[#86242A] hover:underline">
                   Privacy Policy
                 </Link>
                 .
@@ -1388,7 +1388,7 @@ export function CareersPage() {
               <ul className="mt-3 space-y-2.5 text-[14px] leading-[1.6] text-[#555555]">
                 {CAREERS_EXPECTATIONS.map((exp) => (
                   <li key={exp.title} className="flex items-start gap-2">
-                    <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                    <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
                     <span>
                       <strong className="text-[#222222]">{exp.title}:</strong> {exp.body}
                     </span>
@@ -1397,7 +1397,7 @@ export function CareersPage() {
               </ul>
               <Link
                 to="/training-recruitment"
-                className="mt-4 inline-flex items-center gap-1 text-[14px] font-semibold text-[#8B252B] hover:underline"
+                className="mt-4 inline-flex items-center gap-1 text-[14px] font-semibold text-[#86242A] hover:underline"
               >
                 <span>Read about our Training &amp; Recruitment Process</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1416,7 +1416,7 @@ export function CareersPage() {
               </div>
               <p className="mt-4 text-[12px] text-[#555555]">
                 Questions about applicant data handling are covered in our{" "}
-                <Link to="/privacy" className="font-medium text-[#8B252B] hover:underline">
+                <Link to="/privacy" className="font-medium text-[#86242A] hover:underline">
                   Privacy Policy
                 </Link>
                 .
@@ -1446,9 +1446,9 @@ export function ContactPage() {
 
   useSeoMeta({
     title: city
-      ? `Contact RajForce Security Services in ${city}`
-      : "Contact Us | RajForce Security Services",
-    description: `Contact RajForce Security Services${city ? ` in ${city}` : ""} for trained security guards, site assessments, commercial and residential guarding proposals, or recruitment inquiries.`,
+      ? `Contact RajCommando Security Services in ${city}`
+      : "Contact Us | RajCommando Security Services",
+    description: `Contact RajCommando Security Services${city ? ` in ${city}` : ""} for trained security guards, site assessments, commercial and residential guarding proposals, or recruitment inquiries.`,
     path: "/contact",
     imageUrl: PUBLIC_IMAGES.clientMeeting.src,
     imageAlt: PUBLIC_IMAGES.clientMeeting.alt,
@@ -1462,7 +1462,7 @@ export function ContactPage() {
     <>
       <PublicPageHeader
         title="Contact Us"
-        subtitle="Reach RajForce sales, operations or recruitment teams."
+        subtitle="Reach RajCommando sales, operations or recruitment teams."
         breadcrumbs={[{ label: "Home", to: "/" }, { label: "Contact" }]}
       />
       <section className="pub-section bg-white">
@@ -1475,14 +1475,14 @@ export function ContactPage() {
             </p>
             {hasNapDetails && (
               <address className="mt-4 not-italic rounded-[6px] border border-[#DEDEDA] bg-white p-4 space-y-1.5 text-[14px] text-[#555555]">
-                <p className="text-[13px] font-semibold uppercase tracking-wide text-[#8B252B]">
-                  {branding?.legalName || branding?.name || "RajForce Security Services"}
+                <p className="text-[13px] font-semibold uppercase tracking-wide text-[#86242A]">
+                  {branding?.legalName || branding?.name || "RajCommando Security Services"}
                 </p>
                 {branding?.address && <p>{branding.address}</p>}
                 {branding?.phone && (
                   <p>
                     Phone:{" "}
-                    <a href={`tel:${branding.phone}`} className="font-medium text-[#222222] hover:text-[#8B252B]">
+                    <a href={`tel:${branding.phone}`} className="font-medium text-[#222222] hover:text-[#86242A]">
                       {branding.phone}
                     </a>
                   </p>
@@ -1490,7 +1490,7 @@ export function ContactPage() {
                 {branding?.email && (
                   <p>
                     Email:{" "}
-                    <a href={`mailto:${branding.email}`} className="font-medium text-[#222222] hover:text-[#8B252B]">
+                    <a href={`mailto:${branding.email}`} className="font-medium text-[#222222] hover:text-[#86242A]">
                       {branding.email}
                     </a>
                   </p>
@@ -1505,7 +1505,7 @@ export function ContactPage() {
                       href={branding.mapUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="font-semibold text-[#8B252B] hover:underline"
+                      className="font-semibold text-[#86242A] hover:underline"
                     >
                       View Location Map →
                     </a>
@@ -1514,7 +1514,7 @@ export function ContactPage() {
               </address>
             )}
             <div className="mt-4 rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-4">
-              <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+              <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                 Before You Contact Us
               </p>
               <ul className="mt-2 space-y-1 text-[14px] text-[#555555]">
@@ -1606,7 +1606,7 @@ export function ContactPage() {
                   setStatus(null);
                   toast.success(
                     "Enquiry sent",
-                    "Thank you for contacting RajForce Security Services. Our team will review your requirements and contact you.",
+                    "Thank you for contacting RajCommando Security Services. Our team will review your requirements and contact you.",
                   );
                   formEl.reset();
                 } catch (err: any) {
@@ -1648,11 +1648,11 @@ export function ContactPage() {
               <p className="text-[12px] leading-[1.55] text-[#666666]">
                 Information submitted here is used only to respond to your enquiry or recruitment request in line with
                 our{" "}
-                <Link to="/privacy" className="font-medium text-[#8B252B] hover:underline">
+                <Link to="/privacy" className="font-medium text-[#86242A] hover:underline">
                   Privacy Policy
                 </Link>{" "}
                 and{" "}
-                <Link to="/terms" className="font-medium text-[#8B252B] hover:underline">
+                <Link to="/terms" className="font-medium text-[#86242A] hover:underline">
                   Terms &amp; Conditions
                 </Link>
                 .
@@ -1706,7 +1706,7 @@ function BlogCardImage({ src, alt }: { src: string | null; alt: string }) {
   if (!src || failed) {
     return (
       <div className="flex aspect-[16/10] w-full items-center justify-center border-b border-[#DEDEDA] bg-[#F5F4F0] text-[13px] font-medium text-[#666666]">
-        RajForce Security Insights
+        RajCommando Security Insights
       </div>
     );
   }
@@ -1735,7 +1735,7 @@ export function BlogPage() {
   const origin = getCanonicalSiteOrigin();
 
   useSeoMeta({
-    title: "Security Insights & Guides | RajForce Security Services",
+    title: "Security Insights & Guides | RajCommando Security Services",
     description:
       "Practical customer guides on selecting a security agency, planning residential and commercial guarding, supervisor roles and CCTV monitoring.",
     path: "/blog",
@@ -1803,7 +1803,7 @@ export function BlogPage() {
                 />
               </div>
               <div className="flex flex-col justify-center p-6 sm:p-8 lg:col-span-7">
-                <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                   <span>Featured · {featuredArticle.category}</span>
                   {featuredArticle.publishedAt && (
                     <span className="font-medium normal-case text-[#666666]">
@@ -1833,8 +1833,8 @@ export function BlogPage() {
                   onClick={() => setSelectedCategory(cat)}
                   className={`min-h-[40px] rounded-[4px] border px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
                     selectedCategory === cat
-                      ? "border-[#8B252B] bg-[#8B252B] text-white"
-                      : "border-[#DEDEDA] bg-[#F5F4F0] text-[#222222] hover:border-[#8B252B]"
+                      ? "border-[#86242A] bg-[#86242A] text-white"
+                      : "border-[#DEDEDA] bg-[#F5F4F0] text-[#222222] hover:border-[#86242A]"
                   }`}
                 >
                   {cat}
@@ -1876,11 +1876,11 @@ export function BlogPage() {
               {visibleArticles.map((p) => (
                 <article
                   key={p.slug}
-                  className="flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#8B252B]"
+                  className="flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors duration-150 hover:border-[#86242A]"
                 >
                   <BlogCardImage src={p.imageUrl} alt={p.imageAlt} />
                   <div className="flex flex-1 flex-col p-6">
-                    <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                    <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                       <span>{p.category}</span>
                       <span className="text-[#888888]">·</span>
                       <span className="font-medium normal-case text-[#666666]">{p.readTime}</span>
@@ -1894,7 +1894,7 @@ export function BlogPage() {
                     <h2 className="pub-card-title mt-2 text-[#222222] wrap-anywhere">{p.title}</h2>
                     {p.excerpt && <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#555555]">{p.excerpt}</p>}
                     <Link
-                      className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#8B252B] hover:underline"
+                      className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#86242A] hover:underline"
                       to={`/blog/${p.slug}`}
                     >
                       <span className="min-w-0 wrap-anywhere">Read {p.title}</span>
@@ -1948,8 +1948,8 @@ export function BlogPostPage() {
 
   useSeoMeta({
     title: isNotFound
-      ? "Article Not Found | RajForce Security Insights"
-      : post?.seoTitle || `${title} | RajForce Security Insights`,
+      ? "Article Not Found | RajCommando Security Insights"
+      : post?.seoTitle || `${title} | RajCommando Security Insights`,
     description: post?.metaDescription || excerpt || undefined,
     path: `/blog/${slug}`,
     imageUrl: coverUrl,
@@ -2008,13 +2008,13 @@ export function BlogPostPage() {
           <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-[#666666]">
             <ol className="flex flex-wrap items-center gap-2">
               <li>
-                <Link to="/" className="hover:text-[#8B252B] hover:underline">
+                <Link to="/" className="hover:text-[#86242A] hover:underline">
                   Home
                 </Link>
               </li>
               <li aria-hidden="true">/</li>
               <li>
-                <Link to="/blog" className="hover:text-[#8B252B] hover:underline">
+                <Link to="/blog" className="hover:text-[#86242A] hover:underline">
                   Security Insights
                 </Link>
               </li>
@@ -2025,7 +2025,7 @@ export function BlogPostPage() {
             </ol>
           </nav>
 
-          <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">{category}</p>
+          <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">{category}</p>
           <h1 className="mt-2 max-w-4xl text-[28px] font-semibold leading-[1.18] text-[#222222] sm:text-[34px] md:text-[42px]">
             {title}
           </h1>
@@ -2040,19 +2040,19 @@ export function BlogPostPage() {
               {author && <span className="font-semibold text-[#222222]">{author}</span>}
               {publishedDate && (
                 <span className="inline-flex items-center gap-1.5">
-                  <Calendar className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
+                  <Calendar className="h-4 w-4 text-[#86242A]" aria-hidden="true" />
                   {publishedDate}
                 </span>
               )}
               <span className="inline-flex items-center gap-1.5">
-                <Clock className="h-4 w-4 text-[#8B252B]" aria-hidden="true" />
+                <Clock className="h-4 w-4 text-[#86242A]" aria-hidden="true" />
                 {readingTimeLabel}
               </span>
             </div>
             <button
               type="button"
               onClick={handleShare}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[13px] font-medium text-[#222222] transition-colors hover:border-[#8B252B] hover:text-[#8B252B]"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] border border-[#DEDEDA] bg-white px-3 text-[13px] font-medium text-[#222222] transition-colors hover:border-[#86242A] hover:text-[#86242A]"
             >
               <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{copied ? "Link copied" : "Share"}</span>
@@ -2114,7 +2114,7 @@ export function BlogPostPage() {
                               <a
                                 href={`#${h.id}`}
                                 onClick={() => setTocOpenMobile(false)}
-                                className="block py-0.5 text-[#555555] hover:text-[#8B252B] hover:underline"
+                                className="block py-0.5 text-[#555555] hover:text-[#86242A] hover:underline"
                               >
                                 {h.text}
                               </a>
@@ -2158,7 +2158,7 @@ export function BlogPostPage() {
                 <div className="mt-6">
                   <Link
                     to="/blog"
-                    className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#8B252B] hover:underline"
+                    className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#86242A] hover:underline"
                   >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                     <span>Back to Security Insights</span>
@@ -2169,7 +2169,7 @@ export function BlogPostPage() {
               <aside className="min-w-0 space-y-6 lg:col-span-4">
                 {tocHeadings.length >= 2 && (
                   <div className="hidden rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 lg:sticky lg:top-24 lg:block">
-                    <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                    <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                       Table of Contents
                     </p>
                     <nav aria-label="Article table of contents" className="mt-3">
@@ -2178,7 +2178,7 @@ export function BlogPostPage() {
                           <li key={h.id} className={h.level === 3 ? "pl-3.5" : ""}>
                             <a
                               href={`#${h.id}`}
-                              className="block leading-[1.45] text-[#555555] transition-colors hover:text-[#8B252B]"
+                              className="block leading-[1.45] text-[#555555] transition-colors hover:text-[#86242A]"
                             >
                               {h.text}
                             </a>
@@ -2190,7 +2190,7 @@ export function BlogPostPage() {
                 )}
 
                 <div className="rounded-[6px] border border-[#DEDEDA] bg-white p-5">
-                  <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                  <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                     Security Consultation
                   </p>
                   <h2 className="mt-1.5 text-[17px] font-semibold text-[#222222]">
@@ -2215,11 +2215,11 @@ export function BlogPostPage() {
                   <Link
                     key={rel.slug}
                     to={`/blog/${rel.slug}`}
-                    className="flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors hover:border-[#8B252B]"
+                    className="flex flex-col overflow-hidden rounded-[6px] border border-[#DEDEDA] bg-white transition-colors hover:border-[#86242A]"
                   >
                     <BlogCardImage src={rel.imageUrl} alt={rel.imageAlt} />
                     <div className="flex flex-1 flex-col p-5">
-                      <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8B252B]">
+                      <p className="text-[12px] font-semibold uppercase tracking-wide text-[#86242A]">
                         {rel.category} · {rel.readTime}
                       </p>
                       <h3 className="mt-1.5 text-[16px] font-semibold leading-[1.35] text-[#222222]">
@@ -2249,11 +2249,11 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
   const pageSummary =
     pageData?.summary ||
     (isPrivacy
-      ? "How RajForce Security Services collects, processes, stores, and protects personal data submitted through forms, authentication portals, and optional analytics."
-      : "Website usage terms, acceptable use, intellectual property, enquiry conditions, and limitation rules for RajForce Security Services.");
+      ? "How RajCommando Security Services collects, processes, stores, and protects personal data submitted through forms, authentication portals, and optional analytics."
+      : "Website usage terms, acceptable use, intellectual property, enquiry conditions, and limitation rules for RajCommando Security Services.");
 
   useSeoMeta({
-    title: `${pageTitle} | RajForce Security Services`,
+    title: `${pageTitle} | RajCommando Security Services`,
     description: pageSummary,
     path: `/${kind}`,
     structuredData: [
@@ -2297,7 +2297,7 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
                       <ul className="mt-3 space-y-2 text-[14px] leading-[1.6] text-[#444444]">
                         {section.bullets.map((b) => (
                           <li key={b} className="flex items-start gap-2">
-                            <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#8B252B]" aria-hidden="true" />
+                            <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-[#86242A]" aria-hidden="true" />
                             <span>{b}</span>
                           </li>
                         ))}
@@ -2309,13 +2309,13 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
               <div className="rounded-[6px] border border-[#DEDEDA] bg-[#F5F4F0] p-5 text-[14px]">
                 <p className="text-[#222222]">
                   Have privacy questions, data correction requests, or terms enquiries?{" "}
-                  <Link to="/contact" className="font-semibold text-[#8B252B] hover:underline">
-                    Contact RajForce Security Services
+                  <Link to="/contact" className="font-semibold text-[#86242A] hover:underline">
+                    Contact RajCommando Security Services
                   </Link>{" "}
                   or review our{" "}
                   <Link
                     to={isPrivacy ? "/terms" : "/privacy"}
-                    className="font-semibold text-[#8B252B] hover:underline"
+                    className="font-semibold text-[#86242A] hover:underline"
                   >
                     {isPrivacy ? "Terms & Conditions" : "Privacy Policy"}
                   </Link>
@@ -2351,9 +2351,9 @@ export function FaqPage() {
   const allFlatFaqs = categories.flatMap((cat) => cat.items.map((item) => ({ q: item.q, a: item.a })));
 
   useSeoMeta({
-    title: "Frequently Asked Questions | RajForce Security Services",
+    title: "Frequently Asked Questions | RajCommando Security Services",
     description:
-      "Detailed answers on RajForce security services, guard responsibilities, supervision, pricing factors, deployment steps, recruitment, and customer privacy.",
+      "Detailed answers on RajCommando security services, guard responsibilities, supervision, pricing factors, deployment steps, recruitment, and customer privacy.",
     path: "/faq",
     structuredData: [
       buildBreadcrumbListSchema([{ name: "Home", path: "/" }, { name: "FAQ" }], origin),
@@ -2385,12 +2385,12 @@ export function FaqPage() {
                         aria-expanded={isOpen}
                         aria-controls={panelId}
                         onClick={() => setOpenKey(isOpen ? null : itemKey)}
-                        className="flex min-h-[56px] w-full items-center justify-between gap-4 py-4 text-left text-[16px] font-semibold text-[#222222] hover:text-[#8B252B]"
+                        className="flex min-h-[56px] w-full items-center justify-between gap-4 py-4 text-left text-[16px] font-semibold text-[#222222] hover:text-[#86242A]"
                       >
                         <span>{item.q}</span>
                         <ChevronDown
                           className={`h-5 w-5 shrink-0 text-[#666666] transition-transform ${
-                            isOpen ? "rotate-180 text-[#8B252B]" : ""
+                            isOpen ? "rotate-180 text-[#86242A]" : ""
                           }`}
                           aria-hidden="true"
                         />
@@ -2400,7 +2400,7 @@ export function FaqPage() {
                         {item.linkTo && item.linkLabel && (
                           <Link
                             to={item.linkTo}
-                            className="mt-2.5 inline-flex items-center gap-1 text-[14px] font-semibold text-[#8B252B] hover:underline"
+                            className="mt-2.5 inline-flex items-center gap-1 text-[14px] font-semibold text-[#86242A] hover:underline"
                           >
                             <span>{item.linkLabel}</span>
                             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -2421,8 +2421,8 @@ export function FaqPage() {
 
 export function NotFoundPage() {
   useSeoMeta({
-    title: "Page Not Found | RajForce Security Services",
-    description: "The requested page could not be found on RajForce Security Services.",
+    title: "Page Not Found | RajCommando Security Services",
+    description: "The requested page could not be found on RajCommando Security Services.",
     noindex: true,
   });
 

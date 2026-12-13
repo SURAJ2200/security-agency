@@ -48,7 +48,7 @@ function seoHtmlPlugin(): Plugin {
   const siteOrigin = resolveBuildSiteOrigin();
 
   return {
-    name: "rajforce-seo-html",
+    name: "rajcommando-seo-html",
     transformIndexHtml(html) {
       let out = html;
       if (isPreview) {
@@ -66,16 +66,16 @@ function seoHtmlPlugin(): Plugin {
       }
       if (siteOrigin) {
         const canonical = `${siteOrigin}/`;
-        const ogImage = `${siteOrigin}/images/rajforce/01-hero-security-team.webp`;
+        const ogImage = `${siteOrigin}/images/rajcommando/01-hero-security-team.webp`;
         tags.push(`<link rel="canonical" href="${escapeAttr(canonical)}" />`);
         tags.push(`<meta property="og:url" content="${escapeAttr(canonical)}" />`);
         out = out
           .replace(
-            '<meta property="og:image" content="/images/rajforce/01-hero-security-team.webp" />',
+            '<meta property="og:image" content="/images/rajcommando/01-hero-security-team.webp" />',
             `<meta property="og:image" content="${escapeAttr(ogImage)}" />`,
           )
           .replace(
-            '<meta name="twitter:image" content="/images/rajforce/01-hero-security-team.webp" />',
+            '<meta name="twitter:image" content="/images/rajcommando/01-hero-security-team.webp" />',
             `<meta name="twitter:image" content="${escapeAttr(ogImage)}" />`,
           );
       }
@@ -110,20 +110,21 @@ export default defineConfig({
       registerType: "prompt",
       injectRegister: false,
       includeAssets: [
+        "favicon.ico",
         "favicon.svg",
         "favicon-32x32.png",
         "apple-touch-icon.png",
         "icon-192.png",
         "icon-512.png",
         "icon-maskable-512.png",
-        "branding/rajforce-symbol.svg",
-        "branding/rajforce-logo-horizontal.svg",
+        "branding/rajcommando-symbol.svg",
+        "branding/rajcommando-logo-horizontal.svg",
       ],
       manifest: {
         id: "/",
-        name: "RajForce Security Services",
-        short_name: "RajForce",
-        description: "Professional security services. Protection. Discipline. Trust.",
+        name: "RajCommando Security Services",
+        short_name: "RajCommando",
+        description: "Protecting people. Securing businesses. Smarter Security. Stronger Protection.",
         theme_color: "#FFFFFF",
         background_color: "#FFFFFF",
         display: "standalone",
@@ -149,7 +150,7 @@ export default defineConfig({
             purpose: "maskable",
           },
           {
-            src: "/branding/rajforce-symbol.svg",
+            src: "/branding/rajcommando-symbol.svg",
             sizes: "any",
             type: "image/svg+xml",
             purpose: "any",
@@ -177,17 +178,23 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}", "images/rajforce/responsive/*-480.webp"],
-        globIgnores: ["index.html", "**/node_modules/**/*"],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}", "images/rajcommando/responsive/*-480.webp"],
+        globIgnores: [
+          "index.html",
+          "**/node_modules/**/*",
+          "branding/rajcommando-og-1200x630.png",
+          "branding/rajcommando-symbol-512.png",
+          "branding/rajcommando-logo-horizontal.png",
+        ],
         navigateFallback: "/offline.html",
         navigateFallbackDenylist: [/^\/api\//, /^\/sitemap.*\.xml$/, /^\/robots\.txt$/],
         cleanupOutdatedCaches: true,
         // One small offline copy per photograph, with requested sizes refreshed online.
         runtimeCaching: photoNames.map(name => ({
-          urlPattern: new RegExp("/images/rajforce/(?:responsive/" + name + "-[0-9]+|" + name + ")\\.webp$"),
+          urlPattern: new RegExp("/images/(?:rajcommando|rajforce)/(?:responsive/" + name + "-[0-9]+|" + name + ")\\.webp$"),
           handler: "StaleWhileRevalidate" as const,
           options: {
-            cacheName: "rajforce-photos",
+            cacheName: "rajcommando-photos",
             expiration: { maxEntries: 36, maxAgeSeconds: 604800 },
             precacheFallback: { fallbackURL: photoRoot + "responsive/" + name + "-480.webp" },
           },

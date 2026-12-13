@@ -81,8 +81,8 @@ export function CommandOverviewPage() {
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="employees" name="Employees" fill="#8B252B" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="deployments" name="Deployments" fill="#B69A58" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="employees" name="Employees" fill="#86242A" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="deployments" name="Deployments" fill="#C5A45D" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -219,7 +219,7 @@ export function ActivityFeedPage() {
   ];
   return (
     <div className="space-y-6">
-      <PageHeader title="Activity Feed" description="Authorized business events across all SentriCore modules." breadcrumbs={[{ label: "Command Center", to: "/app/admin/dashboard" }, { label: "Activity Feed" }]} />
+      <PageHeader title="Activity Feed" description="Authorized business events across all RajCommando modules." breadcrumbs={[{ label: "Command Center", to: "/app/admin/dashboard" }, { label: "Activity Feed" }]} />
       <DataTable data={data?.events ?? []} columns={columns} loading={isLoading} error={error ? (error as Error).message : null} />
     </div>
   );

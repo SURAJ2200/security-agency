@@ -67,7 +67,7 @@ export function openQuotationPdfWindow(q: QuotationPdfInput) {
     throw new Error("Pop-up blocked. Please allow pop-ups to download the quotation PDF.");
   }
 
-  const brandName = escapeHtml(q.branding?.name || "SentriCore Security");
+  const brandName = escapeHtml(q.branding?.name || "RajCommando Security");
   const legalName = escapeHtml(q.branding?.legalName || brandName);
   const tagline = escapeHtml(q.branding?.tagline || "Smarter Security. Stronger Protection.");
   const logoHtml = q.branding?.logoUrl

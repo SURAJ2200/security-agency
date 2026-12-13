@@ -39,7 +39,7 @@ function ArticleInlineImage({ src, alt }: { src?: string; alt?: string }) {
       <img
         {...photoProps(safeSrc, photoSizes.article)}
         src={safeSrc}
-        alt={alt || "RajForce security article illustration"}
+        alt={alt || "RajCommando security article illustration"}
         loading="lazy"
         decoding="async"
         onError={() => setFailed(true)}
@@ -66,7 +66,7 @@ export function ArticleMarkdown({ content }: { content: string }) {
   };
 
   return (
-    <div className="rajforce-article min-w-0">
+    <div className="rajcommando-article min-w-0">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -123,7 +123,7 @@ export function ArticleMarkdown({ content }: { content: string }) {
           ),
           em: ({ children }) => <em className="italic text-[#333333]">{children}</em>,
           blockquote: ({ children }) => (
-            <blockquote className="my-6 rounded-r-[4px] border-l-4 border-[#8B252B] bg-[#F5F4F0] px-5 py-4 text-[16px] italic leading-[1.7] text-[#333333] [&>p]:mb-0">
+            <blockquote className="my-6 rounded-r-[4px] border-l-4 border-[#86242A] bg-[#F5F4F0] px-5 py-4 text-[16px] italic leading-[1.7] text-[#333333] [&>p]:mb-0">
               {children}
             </blockquote>
           ),
@@ -138,7 +138,7 @@ export function ArticleMarkdown({ content }: { content: string }) {
               return (
                 <Link
                   to={safeHref}
-                  className="font-medium text-[#8B252B] underline underline-offset-4 hover:text-[#702026]"
+                  className="font-medium text-[#86242A] underline underline-offset-4 hover:text-[#6D1D22]"
                 >
                   {children}
                 </Link>
@@ -150,7 +150,7 @@ export function ArticleMarkdown({ content }: { content: string }) {
                 href={safeHref}
                 target={isExternal ? "_blank" : undefined}
                 rel={isExternal ? "noopener noreferrer" : undefined}
-                className="font-medium text-[#8B252B] underline underline-offset-4 hover:text-[#702026]"
+                className="font-medium text-[#86242A] underline underline-offset-4 hover:text-[#6D1D22]"
               >
                 {children}
               </a>
@@ -183,7 +183,7 @@ export function ArticleMarkdown({ content }: { content: string }) {
               );
             }
             return (
-              <code className="rounded bg-[#F5F4F0] px-1.5 py-0.5 font-mono text-[14px] text-[#8B252B]">
+              <code className="rounded bg-[#F5F4F0] px-1.5 py-0.5 font-mono text-[14px] text-[#86242A]">
                 {children}
               </code>
             );

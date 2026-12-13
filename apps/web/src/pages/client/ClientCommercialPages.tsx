@@ -84,7 +84,7 @@ export function ClientSitesPage() {
         body: JSON.stringify({ ...form, request_type: "new_site" }),
       }),
     onSuccess: () => {
-      toast.success("New site request submitted for SentriCore review");
+      toast.success("New site request submitted for RajCommando review");
       setShowNewSite(false);
       setTab("requests");
       qc.invalidateQueries({ queryKey: ["client", "site-requests"] });
@@ -345,7 +345,7 @@ export function ClientSiteDetailPage() {
         }),
       }),
     onSuccess: () => {
-      toast.success("Site update request sent to SentriCore");
+      toast.success("Site update request sent to RajCommando");
       setShowUpdate(false);
       setRequestedChanges("");
       qc.invalidateQueries({ queryKey: ["client", "site-requests"] });
@@ -929,7 +929,7 @@ export function ClientQuotationsPage() {
                 {selected.quote_code} (v{selected.version_number || 1}) — {selected.service_title || selected.organization_name}
               </CardTitle>
               <p className="text-xs text-slate">
-                Valid until {selected.valid_until} · Sales Executive: {selected.sales_executive_name || "SentriCore Sales"}
+                Valid until {selected.valid_until} · Sales Executive: {selected.sales_executive_name || "RajCommando Sales"}
               </p>
             </div>
             <div className="flex gap-2">

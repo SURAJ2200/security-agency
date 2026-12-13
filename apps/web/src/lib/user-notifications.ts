@@ -45,7 +45,7 @@ export function useUserNotifications() {
   useEffect(() => {
     let channel: BroadcastChannel | null = null;
     try {
-      channel = new BroadcastChannel("rajforce:notifications");
+      channel = new BroadcastChannel("rajcommando:notifications");
     } catch {
       channel = null;
     }
@@ -55,7 +55,7 @@ export function useUserNotifications() {
     };
     channel?.addEventListener("message", invalidate);
     const onStorage = (e: StorageEvent) => {
-      if (e.key === "rajforce:notifications:changed") invalidate();
+      if (e.key === "rajcommando:notifications:changed") invalidate();
     };
     window.addEventListener("storage", onStorage);
     const onVisibility = () => {
@@ -86,12 +86,12 @@ export function useUserNotifications() {
 /** Notify other tabs that notification state changed. */
 export function broadcastNotificationsChanged() {
   try {
-    new BroadcastChannel("rajforce:notifications").postMessage("changed");
+    new BroadcastChannel("rajcommando:notifications").postMessage("changed");
   } catch {
     // BroadcastChannel unavailable in this browser — storage event still fires.
   }
   try {
-    localStorage.setItem("rajforce:notifications:changed", String(Date.now()));
+    localStorage.setItem("rajcommando:notifications:changed", String(Date.now()));
   } catch {
     // Storage may be unavailable (private mode); in-tab state still updates.
   }

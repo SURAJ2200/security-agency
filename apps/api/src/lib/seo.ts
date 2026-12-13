@@ -371,8 +371,8 @@ function loadWebHtmlTemplate(): string {
     '    <meta charset="UTF-8" />',
     '    <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
     '    <meta name="robots" content="index, follow" />',
-    "    <title>RajForce Security Services</title>",
-    '    <meta name="description" content="RajForce Security Services" />',
+    "    <title>RajCommando Security Services</title>",
+    '    <meta name="description" content="RajCommando Security Services" />',
     "  </head>",
     "  <body>",
     '    <div id="root"></div>',
@@ -467,7 +467,7 @@ function buildInitialRootContent(payload: HtmlSeoPayload): string {
   return [
     '<div class="rf-ssr-shell" style="max-width:1040px;margin:0 auto;padding:24px 16px;font-family:system-ui,sans-serif;color:#222222">',
     "  <header>",
-    '    <a href="/">RajForce Security Services</a>',
+    '    <a href="/">RajCommando Security Services</a>',
     '    <nav aria-label="Primary navigation">',
     '      <a href="/about">About Us</a> · ',
     '      <a href="/services">Services</a> · ',
@@ -526,7 +526,7 @@ export function renderSeoHtmlDocument(payload: HtmlSeoPayload): string {
   const ogImage = resolveAbsUrl(payload.imageUrl, origin || "http://localhost:5173");
   const ogImageAlt =
     payload.imageAlt ||
-    "RajForce uniformed Indian security team stationed at a corporate office entrance";
+    "RajCommando uniformed Indian security team stationed at a corporate office entrance";
 
   // Strip build-time SEO tags that we regenerate cleanly per request
   html = html
