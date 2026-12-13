@@ -2,7 +2,7 @@ import { photoProps, photoSizes } from "@sentricore/shared";
 import { usePublicLiveQuery } from "@/lib/public-live-query";
 import { PUBLIC_IMAGES, PublicButton, PublicPageHeader, usePublicBranding, usePublicWebsite } from "@/components/public/PublicUI";
 import { useSeoMeta } from "@/components/seo/SeoHead";
-import { PUBLIC_INDUSTRY_CATALOG, findIndustryProfile } from "@/data/publicIndustryCatalog";
+import { PUBLIC_INDUSTRY_CATALOG, recommendedServiceTitle, findIndustryProfile } from "@/data/publicIndustryCatalog";
 import {
   CAREERS_EXPECTATIONS,
   CAREERS_FAQS,
@@ -939,7 +939,7 @@ export function IndustriesPage() {
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
                       </PublicButton>
                       <PublicButton to={`/services/${industry.serviceSlug}`} variant="secondary">
-                        Explore Recommended Service
+                        {recommendedServiceTitle(industry)}
                       </PublicButton>
                     </div>
                   </div>
@@ -1750,7 +1750,7 @@ export function BlogPage() {
   const mergedArticles = [
     ...posts.map((p, idx) => ({
       slug: p.slug,
-      title: p.title,
+      title: p.title?.trim() || p.slug.replaceAll("-", " "),
       category: p.category || "Security Insights",
       readTime: p.readingTime || p.readTime || calculateReadingStats(p.body || p.excerpt || "").label,
       publishedAt: formatPublishedDate(p.publishedAt),
@@ -1812,12 +1812,12 @@ export function BlogPage() {
                   )}
                   <span className="font-medium normal-case text-[#666666]">· {featuredArticle.readTime}</span>
                 </div>
-                <h2 className="pub-h2 mt-2 text-[#222222]">{featuredArticle.title}</h2>
+                <h2 className="pub-h2 mt-2 text-[#222222] wrap-anywhere">{featuredArticle.title}</h2>
                 <p className="mt-3 text-[15px] leading-[1.65] text-[#555555]">{featuredArticle.excerpt}</p>
                 <div className="mt-5">
                   <PublicButton to={`/blog/${featuredArticle.slug}`} variant="primary">
-                    Read Featured Article
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    <span className="min-w-0 wrap-anywhere">Read {featuredArticle.title}</span>
+                    <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                   </PublicButton>
                 </div>
               </div>
@@ -1891,14 +1891,14 @@ export function BlogPage() {
                         </>
                       )}
                     </div>
-                    <h2 className="pub-card-title mt-2 text-[#222222]">{p.title}</h2>
+                    <h2 className="pub-card-title mt-2 text-[#222222] wrap-anywhere">{p.title}</h2>
                     {p.excerpt && <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#555555]">{p.excerpt}</p>}
                     <Link
                       className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#8B252B] hover:underline"
                       to={`/blog/${p.slug}`}
                     >
-                      <span>Read article</span>
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      <span className="min-w-0 wrap-anywhere">Read {p.title}</span>
+                      <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                     </Link>
                   </div>
                 </article>

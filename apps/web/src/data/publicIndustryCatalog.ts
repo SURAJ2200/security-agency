@@ -23,6 +23,11 @@ export type IndustryProfile = {
   serviceSlug: string;
 };
 
+export function recommendedServiceTitle(industry: IndustryProfile) {
+  return industry.recommendedServices.find(service => service.slug === industry.serviceSlug)?.title
+    || industry.serviceSlug.replaceAll("-", " ");
+}
+
 export const PUBLIC_INDUSTRY_CATALOG: IndustryProfile[] = [
   {
     id: "corporate",

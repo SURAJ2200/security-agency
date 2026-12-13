@@ -1,7 +1,7 @@
 import { photoProps, photoSizes } from "@sentricore/shared";
 import { PUBLIC_IMAGES, PublicButton, usePublicBranding, usePublicWebsite } from "@/components/public/PublicUI";
 import { useSeoMeta } from "@/components/seo/SeoHead";
-import { PUBLIC_INDUSTRY_CATALOG, type IndustryProfile } from "@/data/publicIndustryCatalog";
+import { PUBLIC_INDUSTRY_CATALOG, recommendedServiceTitle, type IndustryProfile } from "@/data/publicIndustryCatalog";
 import { PUBLIC_INSIGHTS_CATALOG } from "@/data/publicInsightsCatalog";
 import { calculateReadingStats, resolveBlogImageUrl, stripMarkdownForExcerpt } from "@/lib/blog-utils";
 import { getCanonicalSiteOrigin } from "@/lib/seo";
@@ -147,7 +147,7 @@ export function HomePage() {
     cmsPosts.length > 0
       ? cmsPosts.slice(0, 3).map((p, idx) => ({
           slug: p.slug,
-          title: p.title,
+          title: p.title?.trim() || p.slug.replaceAll("-", " "),
           category: p.category || "Security Insights",
           readTime: p.readingTime || p.readTime || calculateReadingStats(p.body || "").label,
           excerpt: stripMarkdownForExcerpt(p.excerpt || p.body || "", 150),
@@ -332,8 +332,8 @@ export function HomePage() {
                     to={`/services/${service.slug}`}
                     className="mt-4 inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#8B252B] hover:text-[#702026]"
                   >
-                    <span>Service details</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    <span className="min-w-0 wrap-anywhere">{service.title} details</span>
+                    <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                   </Link>
                 </div>
               </article>
@@ -437,13 +437,13 @@ export function HomePage() {
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </PublicButton>
                   <PublicButton to={`/services/${activeIndustry.serviceSlug}`} variant="secondary">
-                    Explore Service
+                    {recommendedServiceTitle(activeIndustry)}
                   </PublicButton>
                   <Link
                     to={`/industries/${activeIndustry.slug}`}
-                    className="inline-flex min-h-[44px] items-center px-2 text-[14px] font-semibold text-[#8B252B] hover:underline"
+                    className="inline-flex min-h-[44px] min-w-0 items-center wrap-anywhere px-2 text-[14px] font-semibold text-[#8B252B] hover:underline"
                   >
-                    Learn more →
+                    Security for {activeIndustry.label} →
                   </Link>
                 </div>
               </div>
@@ -767,14 +767,14 @@ export function HomePage() {
                     <span className="text-[#888888]">·</span>
                     <span className="font-medium normal-case text-[#666666]">{article.readTime}</span>
                   </div>
-                  <h3 className="pub-card-title mt-2 text-[#222222]">{article.title}</h3>
+                  <h3 className="pub-card-title mt-2 text-[#222222] wrap-anywhere">{article.title}</h3>
                   <p className="mt-2 flex-1 text-[14px] leading-[1.6] text-[#555555]">{article.excerpt}</p>
                   <Link
                     to={`/blog/${article.slug}`}
                     className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#8B252B] hover:text-[#702026]"
                   >
-                    <span>Read more</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    <span className="min-w-0 wrap-anywhere">Read {article.title}</span>
+                    <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                   </Link>
                 </div>
               </article>
