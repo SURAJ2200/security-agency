@@ -29,7 +29,13 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   const isEmbedded = useContext(EmbeddedHeaderContext);
-  if (isEmbedded) return null;
+  if (isEmbedded) {
+    return actions ? (
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+        {actions}
+      </div>
+    ) : null;
+  }
 
   return (
     <div className="mb-6 flex flex-col gap-3 border-b border-[#E2E5E9] pb-4 sm:flex-row sm:items-center sm:justify-between">
