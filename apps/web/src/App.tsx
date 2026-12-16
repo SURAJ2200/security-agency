@@ -586,7 +586,9 @@ export default function App() {
           {/* Duty & Payroll (6 independent pages; legacy routes preserved below) */}
           <Route path="workforce-operations" element={<Navigate to="/app/admin/duty/roster" replace />} />
           <Route element={<RequireAdminModule module="rosters" />}>
-            <Route path="duty/roster" element={<ShiftRosterPage />} />
+            <Route path="duty/roster" element={<DutyRosterPage />} />
+            <Route path="duty/roster/hub" element={<ShiftRosterPage />} />
+            <Route path="rosters/duty" element={<DutyRosterPage />} />
             <Route path="rosters/templates" element={<ShiftTemplatesPage />} />
             <Route path="rosters" element={<DutyRosterPage />} />
             <Route path="rosters/assignments" element={<ShiftAssignmentsPage />} />

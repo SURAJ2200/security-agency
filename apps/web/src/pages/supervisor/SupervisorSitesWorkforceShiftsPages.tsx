@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Clock, MapPin, Phone, Plus, Users, X } from "lucide-react";
-import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { CalendarDays, CheckCircle2, Clock, MapPin, Moon, Phone, Plus, Users, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  createEmptyShiftGroup,
+  DynamicShiftBuilder,
+  type ShiftBuilderEmployee,
+  type ShiftGroupDraft,
+} from "@/components/admin/DynamicShiftBuilder";
 import { useSupervisorPortal } from "@/components/layout/SupervisorLayout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +17,7 @@ import { ListSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { useSubmissionLock } from "@/lib/submission-lock";
 import { translateSupStatus } from "@/lib/supervisor-i18n";
 
 // ─── MODULE 02: ASSIGNED SITES LIST ───────────────────────────────────────────
@@ -671,7 +678,22 @@ export function SupervisorWorkforcePage() {
 export function SupervisorDutyShiftsPage() {
   const { session, selectedSiteId, lang, canSup } = useSupervisorPortal();
   const qc = useQueryClient();
-  const [viewMode, setViewMode] = useState<"daily" | "weekly" | "monthly" | "site" | "shift">("daily");
+  const [searchParams] = useSearchParams();
+  const { locked: savingBulk, run: runBulkSave } = useSubmissionLock();
+
+  const [viewMode, setViewMode] = useState<"daily" | "weekly" | "monthly" | "site" | "shift">("weekly");
+  const [showAssignForm, setShowAssignForm] = useState(searchParams.get("assign") === "1");
+  const [assignSiteId, setAssignSiteId] = useState(
+    selectedSiteId !== "all" ? selectedSiteId : session?.sites?.[0]?.id || "",
+  );
+  const [groups, setGroups] = useState<ShiftGroupDraft[]>([]);
+  const bulkKeyRef = useRef<string>(crypto.randomUUID());
+
+  const [editShift, setEditShift] = useState<any | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editStart, setEditStart] = useState("");
+  const [editEnd, setEditEnd] = useState("");
+
   const [targetShift, setTargetShift] = useState<any | null>(null);
   const [changeType, setChangeType] = useState("shift_change");
   const [reqReason, setReqReason] = useState("");
@@ -682,12 +704,111 @@ export function SupervisorDutyShiftsPage() {
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
   const [weekEnd] = useState(() => new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
 
+  useEffect(() => {
+    if (selectedSiteId !== "all") {
+      setAssignSiteId(selectedSiteId);
+    } else if (!assignSiteId && session?.sites?.[0]?.id) {
+      setAssignSiteId(session.sites[0].id);
+    }
+  }, [selectedSiteId, session?.sites, assignSiteId]);
+
   const { data, isLoading } = useQuery({
     queryKey: ["supervisor", "shifts", selectedSiteId],
     queryFn: () =>
-      api<{ shifts: any[]; changeRequests: any[] }>(
+      api<{ shifts: any[]; pendingGuards?: any[]; changeRequests: any[] }>(
         `/supervisor/shifts?siteId=${encodeURIComponent(selectedSiteId)}`,
       ),
+  });
+
+  const eligibleGuardsQuery = useQuery({
+    queryKey: ["supervisor", "shifts-eligible", assignSiteId],
+    enabled: showAssignForm && Boolean(assignSiteId),
+    queryFn: () =>
+      api<{ employees: Array<ShiftBuilderEmployee & { contract_id?: string; contract_start?: string; contract_end?: string; dep_start?: string; dep_end?: string }> }>(
+        `/supervisor/shifts/eligible?siteId=${encodeURIComponent(assignSiteId)}`,
+      ),
+  });
+
+  const eligibleGuards = eligibleGuardsQuery.data?.employees ?? [];
+  const activeContractBounds = useMemo(() => {
+    const first = eligibleGuards[0];
+    const min = first?.contract_start ? String(first.contract_start).slice(0, 10) : today;
+    const max = first?.contract_end ? String(first.contract_end).slice(0, 10) : weekEnd;
+    const defStart = min > today ? min : today <= max ? today : min;
+    return { contractId: first?.contract_id || "", min, max, defStart };
+  }, [eligibleGuards, today, weekEnd]);
+
+  useEffect(() => {
+    if (showAssignForm && groups.length === 0) {
+      setGroups([createEmptyShiftGroup(activeContractBounds.defStart || today, activeContractBounds.max || weekEnd, "06:00", "14:00")]);
+    }
+  }, [showAssignForm, groups.length, activeContractBounds, today, weekEnd]);
+
+  useEffect(() => {
+    bulkKeyRef.current = crypto.randomUUID();
+  }, [assignSiteId, groups]);
+
+  async function saveSupervisorShifts() {
+    await runBulkSave(async () => {
+      try {
+        const res = await api<any>("/supervisor/shifts/bulk", {
+          method: "POST",
+          json: {
+            siteId: assignSiteId,
+            contractId: activeContractBounds.contractId || undefined,
+            idempotencyKey: bulkKeyRef.current,
+            groups: groups.map((g) => ({
+              name: g.name,
+              startTime: g.startTime,
+              endTime: g.endTime,
+              effectiveStart: g.effectiveStart,
+              effectiveEnd: g.effectiveEnd,
+              recurring: g.recurring,
+              workingDays: g.workingDays,
+              breakMinutes: g.breakMinutes,
+              instructions: g.instructions,
+              employeeIds: g.employeeIds,
+            })),
+          },
+        });
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["supervisor", "shifts"] }),
+          qc.invalidateQueries({ queryKey: ["supervisor", "workforce"] }),
+          qc.invalidateQueries({ queryKey: ["supervisor", "dashboard"] }),
+          qc.invalidateQueries({ queryKey: ["roster-shifts"] }),
+        ]);
+        toast.success(`Saved ${res.shiftIds?.length || 0} shift(s) and notified guards`);
+        setShowAssignForm(false);
+        setGroups([]);
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Failed to save shifts");
+      }
+    });
+  }
+
+  const editShiftMut = useMutation({
+    mutationFn: () =>
+      api(`/supervisor/shifts/${editShift.id}`, {
+        method: "PATCH",
+        json: { name: editName, startTime: editStart, endTime: editEnd },
+      }),
+    onSuccess: () => {
+      toast.success("Guard shift updated");
+      setEditShift(null);
+      void qc.invalidateQueries({ queryKey: ["supervisor", "shifts"] });
+      void qc.invalidateQueries({ queryKey: ["roster-shifts"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const cancelShiftMut = useMutation({
+    mutationFn: (shiftId: string) => api(`/supervisor/shifts/${shiftId}/cancel`, { method: "POST", json: {} }),
+    onSuccess: () => {
+      toast.success("Shift cancelled");
+      void qc.invalidateQueries({ queryKey: ["supervisor", "shifts"] });
+      void qc.invalidateQueries({ queryKey: ["roster-shifts"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
   });
 
   const { data: wfData } = useQuery({
@@ -724,6 +845,7 @@ export function SupervisorDutyShiftsPage() {
 
   if (isLoading) return <ListSkeleton rows={5} withAction />;
   const allShifts = data?.shifts || [];
+  const pendingGuards = data?.pendingGuards || [];
 
   const filteredShifts = allShifts.filter((sh) => {
     if (viewMode === "daily") return sh.shift_date === today;
@@ -740,9 +862,14 @@ export function SupervisorDutyShiftsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold">{lang === "hi" ? "ड्यूटी शिफ्ट व रोस्टर" : "Duty Shifts & Roster"}</h1>
-          <p className="text-xs text-slate">Published operational rosters for assigned sites ({session?.sites?.length || 0} sites)</p>
+          <p className="text-xs text-slate">Manage duty shifts for guards assigned under your supervision ({session?.sites?.length || 0} sites)</p>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {canSup("supervisor.rosters.create") && (
+            <Button size="sm" onClick={() => setShowAssignForm((v) => !v)} className="gap-1.5">
+              <Plus className="h-4 w-4" /> {showAssignForm ? "Close Shift Form" : "Assign Duty Shifts"}
+            </Button>
+          )}
           {(["daily", "weekly", "monthly", "site", "shift"] as const).map((v) => (
             <Button key={v} size="sm" variant={viewMode === v ? "default" : "outline"} onClick={() => setViewMode(v)}>
               {v.charAt(0).toUpperCase() + v.slice(1)}
@@ -754,9 +881,101 @@ export function SupervisorDutyShiftsPage() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Card className="p-4"><p className="text-xs text-slate">Today Shifts</p><p className="mt-1 text-2xl font-bold">{todayShifts.length}</p></Card>
         <Card className="p-4"><p className="text-xs text-slate">Checked In</p><p className="mt-1 text-2xl font-bold text-emerald-700">{checkedInCount}</p></Card>
+        <Card className="p-4"><p className="text-xs text-slate">Pending Shift Assignment</p><p className="mt-1 text-2xl font-bold text-amber-600">{pendingGuards.length}</p></Card>
         <Card className="p-4"><p className="text-xs text-slate">Uncovered</p><p className="mt-1 text-2xl font-bold text-red-600">{uncoveredCount}</p></Card>
-        <Card className="p-4"><p className="text-xs text-slate">Change Requests</p><p className="mt-1 text-2xl font-bold text-royal">{(data?.changeRequests || []).length}</p></Card>
       </div>
+
+      {showAssignForm && (
+        <Card className="space-y-4 border-royal/30 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+            <div>
+              <h2 className="text-base font-bold text-navy">Assign Multiple Duty Shifts (My Guards)</h2>
+              <p className="text-xs text-slate">Create one or more independent shift groups for guards assigned under you at the selected site.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                className="h-9 rounded-lg border px-2.5 text-sm"
+                value={assignSiteId}
+                onChange={(e) => {
+                  setAssignSiteId(e.target.value);
+                  setGroups([]);
+                }}
+              >
+                {(session?.sites || []).map((s) => (
+                  <option key={s.id} value={s.id}>{s.name} ({s.client_name})</option>
+                ))}
+              </select>
+              <Button variant="ghost" size="icon" onClick={() => setShowAssignForm(false)}>
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+
+          {assignSiteId && groups.length > 0 && (
+            <>
+              <DynamicShiftBuilder
+                groups={groups}
+                onChange={setGroups}
+                guards={eligibleGuards}
+                supervisors={[]}
+                allowSupervisorScheduling={false}
+                minDate={activeContractBounds.min}
+                maxDate={activeContractBounds.max}
+                defaultStart={activeContractBounds.defStart || today}
+                defaultEnd={activeContractBounds.max || weekEnd}
+              />
+              <div className="flex justify-end gap-2 border-t pt-3">
+                <Button variant="outline" onClick={() => setShowAssignForm(false)}>Cancel</Button>
+                <Button disabled={savingBulk} isLoading={savingBulk} onClick={saveSupervisorShifts}>
+                  <CheckCircle2 className="mr-1.5 h-4 w-4" /> Save All Shifts & Notify
+                </Button>
+              </div>
+            </>
+          )}
+        </Card>
+      )}
+
+      {pendingGuards.length > 0 && (
+        <Card className="space-y-2 border-amber-200 bg-amber-50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-bold text-amber-900">
+              Guards Pending Shift Assignment ({pendingGuards.length})
+            </p>
+            {canSup("supervisor.rosters.create") && (
+              <Button size="sm" onClick={() => setShowAssignForm(true)}>
+                Assign Shifts Now
+              </Button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs">
+            {pendingGuards.map((pg: any) => (
+              <span key={pg.id} className="rounded-full border border-amber-300 bg-white px-2.5 py-1 font-medium text-navy">
+                {pg.full_name} ({pg.employee_code}) · {pg.site_name}
+              </span>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {editShift && (
+        <Card className="space-y-3 border-royal/40 p-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold">
+              Edit Future Guard Shift — {editShift.employee_name} ({editShift.shift_date})
+            </h2>
+            <button type="button" onClick={() => setEditShift(null)}><X className="h-4 w-4" /></button>
+          </div>
+          <div className="grid gap-3 md:grid-cols-3">
+            <Input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Shift Name" />
+            <Input type="time" value={editStart} onChange={(e) => setEditStart(e.target.value)} />
+            <Input type="time" value={editEnd} onChange={(e) => setEditEnd(e.target.value)} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="outline" onClick={() => setEditShift(null)}>Cancel</Button>
+            <Button size="sm" disabled={editShiftMut.isPending} onClick={() => editShiftMut.mutate()}>Save Shift</Button>
+          </div>
+        </Card>
+      )}
 
       {targetShift && (
         <Card className="space-y-3 border-royal/40 p-4">
@@ -799,35 +1018,71 @@ export function SupervisorDutyShiftsPage() {
             <tr>
               <th className="px-4 py-3">Date</th>
               <th className="px-4 py-3">Site</th>
-              <th className="px-4 py-3">Timing</th>
+              <th className="px-4 py-3">Shift &amp; Timing</th>
               <th className="px-4 py-3">Assigned Guard</th>
-              <th className="px-4 py-3">Attendance / Status</th>
-              <th className="px-4 py-3">Action</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {filteredShifts.map((sh) => (
-              <tr key={sh.id}>
-                <td className="px-4 py-3 font-medium"><CalendarDays className="mr-1.5 inline h-3.5 w-3.5 text-slate" />{sh.shift_date}</td>
-                <td className="px-4 py-3">{sh.site_name}</td>
-                <td className="px-4 py-3 font-mono text-xs"><Clock className="mr-1 inline h-3.5 w-3.5 text-slate" />{sh.start_time}–{sh.end_time}</td>
-                <td className="px-4 py-3">
-                  {sh.employee_name ? `${sh.employee_name} (${sh.employee_code})` : <span className="font-semibold text-red-600">Uncovered</span>}
-                </td>
-                <td className="px-4 py-3">
-                  <Badge variant={sh.uncovered ? "danger" : "default"}>
-                    {translateSupStatus(sh.latest_att_type || sh.status, lang)}
-                  </Badge>
-                </td>
-                <td className="px-4 py-3">
-                  {canSup("supervisor.rosters.request_change") && (
-                    <Button size="sm" variant="outline" onClick={() => setTargetShift(sh)}>
-                      <Plus className="h-3.5 w-3.5" /> Request Change
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            ))}
+            {filteredShifts.map((sh) => {
+              const isFutureEditable = sh.shift_date >= today && sh.status === "scheduled" && sh.employee_id !== session?.user?.employeeId;
+              return (
+                <tr key={sh.id}>
+                  <td className="px-4 py-3 font-medium"><CalendarDays className="mr-1.5 inline h-3.5 w-3.5 text-slate" />{sh.shift_date}</td>
+                  <td className="px-4 py-3">{sh.site_name}</td>
+                  <td className="px-4 py-3 text-xs">
+                    <p className="font-semibold">{sh.name || `${sh.start_time}–${sh.end_time}`}</p>
+                    <p className="font-mono text-slate">
+                      <Clock className="mr-1 inline h-3 w-3" />
+                      {sh.start_time}–{sh.end_time}
+                      {sh.is_overnight && <Moon className="ml-1 inline h-3 w-3 text-amber-600" />}
+                    </p>
+                  </td>
+                  <td className="px-4 py-3">
+                    {sh.employee_name ? `${sh.employee_name} (${sh.employee_code})` : <span className="font-semibold text-red-600">Uncovered</span>}
+                  </td>
+                  <td className="px-4 py-3">
+                    <Badge variant={sh.uncovered ? "danger" : "default"}>
+                      {translateSupStatus(sh.latest_att_type || sh.status, lang)}
+                    </Badge>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {canSup("supervisor.rosters.edit") && isFutureEditable && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEditShift(sh);
+                              setEditName(sh.name || `${sh.start_time}–${sh.end_time}`);
+                              setEditStart(sh.start_time);
+                              setEditEnd(sh.end_time);
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-red-600"
+                            onClick={() => cancelShiftMut.mutate(sh.id)}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      )}
+                      {canSup("supervisor.rosters.request_change") && (
+                        <Button size="sm" variant="outline" onClick={() => setTargetShift(sh)}>
+                          <Plus className="h-3.5 w-3.5" /> Change
+                        </Button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
             {filteredShifts.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-4 py-8 text-center text-slate">No shifts match this roster view.</td>

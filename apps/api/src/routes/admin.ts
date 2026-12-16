@@ -20,60 +20,69 @@ adminRoutes.use(
 
 adminRoutes.get("/dashboard", async (c) => {
   const today = new Date().toISOString().slice(0, 10);
+  const [
+    totalActiveEmployees,
+    totalActiveClients,
+    totalDeploymentSites,
+    guardsOnDuty,
+    uncoveredShifts,
+    pendingLeaveRequests,
+    openIncidents,
+    activeContracts,
+    monthlyRevenue,
+    outstandingInvoices,
+    upcomingRenewals,
+  ] = await Promise.all([
+    db.prepare(`SELECT COUNT(*) as c FROM employees WHERE status = 'active'`).get().then((r: any) => r?.c || 0),
+    db.prepare(`SELECT COUNT(*) as c FROM clients WHERE status = 'active'`).get().then((r: any) => r?.c || 0),
+    db.prepare(`SELECT COUNT(*) as c FROM client_sites`).get().then((r: any) => r?.c || 0),
+    db
+      .prepare(
+        `SELECT COUNT(DISTINCT employee_id) as c FROM attendance
+         WHERE substr(recorded_at, 1, 10) = ? AND type = 'check_in' AND validation_status = 'validated'`,
+      )
+      .get(today)
+      .then((r: any) => r?.c || 0),
+    db.prepare(`SELECT COUNT(*) as c FROM shifts WHERE shift_date = ? AND uncovered = 1`).get(today).then((r: any) => r?.c || 0),
+    db.prepare(`SELECT COUNT(*) as c FROM leave_requests WHERE status = 'pending'`).get().then((r: any) => r?.c || 0),
+    db
+      .prepare(`SELECT COUNT(*) as c FROM incidents WHERE status NOT IN ('resolved','closed')`)
+      .get()
+      .then((r: any) => r?.c || 0),
+    db.prepare(`SELECT COUNT(*) as c FROM contracts WHERE status = 'approved'`).get().then((r: any) => r?.c || 0),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(amount + gst_amount),0) as c FROM invoices
+         WHERE substr(created_at,1,7) = ?`,
+      )
+      .get(today.slice(0, 7))
+      .then((r: any) => r?.c || 0),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(amount + gst_amount),0) as c FROM invoices WHERE status != 'paid'`,
+      )
+      .get()
+      .then((r: any) => r?.c || 0),
+    db
+      .prepare(
+        `SELECT COUNT(*) as c FROM contracts WHERE end_date <= date('now','+60 days') AND status = 'approved'`,
+      )
+      .get()
+      .then((r: any) => r?.c || 0),
+  ]);
+
   const metrics = {
-    totalActiveEmployees: (
-      await db.prepare(`SELECT COUNT(*) as c FROM employees WHERE status = 'active'`).get() as { c: number }
-    ).c,
-    totalActiveClients: (
-      await db.prepare(`SELECT COUNT(*) as c FROM clients WHERE status = 'active'`).get() as { c: number }
-    ).c,
-    totalDeploymentSites: (await db.prepare(`SELECT COUNT(*) as c FROM client_sites`).get() as { c: number }).c,
-    guardsOnDuty: (
-      await db
-        .prepare(
-          `SELECT COUNT(DISTINCT employee_id) as c FROM attendance
-           WHERE substr(recorded_at, 1, 10) = ? AND type = 'check_in' AND validation_status = 'validated'`,
-        )
-        .get(today) as { c: number }
-    ).c,
-    uncoveredShifts: (
-      await db.prepare(`SELECT COUNT(*) as c FROM shifts WHERE shift_date = ? AND uncovered = 1`).get(today) as {
-        c: number;
-      }
-    ).c,
-    pendingLeaveRequests: (
-      await db.prepare(`SELECT COUNT(*) as c FROM leave_requests WHERE status = 'pending'`).get() as { c: number }
-    ).c,
-    openIncidents: (
-      await db
-        .prepare(`SELECT COUNT(*) as c FROM incidents WHERE status NOT IN ('resolved','closed')`)
-        .get() as { c: number }
-    ).c,
-    activeContracts: (
-      await db.prepare(`SELECT COUNT(*) as c FROM contracts WHERE status = 'approved'`).get() as { c: number }
-    ).c,
-    monthlyRevenue: (
-      await db
-        .prepare(
-          `SELECT COALESCE(SUM(amount + gst_amount),0) as c FROM invoices
-           WHERE substr(created_at,1,7) = to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM')`,
-        )
-        .get() as { c: number }
-    ).c,
-    outstandingInvoices: (
-      await db
-        .prepare(
-          `SELECT COALESCE(SUM(amount + gst_amount),0) as c FROM invoices WHERE status != 'paid'`,
-        )
-        .get() as { c: number }
-    ).c,
-    upcomingRenewals: (
-      await db
-        .prepare(
-          `SELECT COUNT(*) as c FROM contracts WHERE end_date <= date('now','+60 days') AND status = 'approved'`,
-        )
-        .get() as { c: number }
-    ).c,
+    totalActiveEmployees,
+    totalActiveClients,
+    totalDeploymentSites,
+    guardsOnDuty,
+    uncoveredShifts,
+    pendingLeaveRequests,
+    openIncidents,
+    activeContracts,
+    monthlyRevenue,
+    outstandingInvoices,
+    upcomingRenewals,
   };
 
   const branchPerformance = await db

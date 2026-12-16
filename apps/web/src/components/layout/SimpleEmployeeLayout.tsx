@@ -179,11 +179,12 @@ export function SimpleEmployeeLayout() {
 
   const desktopNavItems = [
     { to: "/app/employee", label: t.dashboard, icon: LayoutDashboard, end: true },
-    { to: "/app/employee/leave", label: t.leaveManagement, icon: CalendarDays, end: false },
     { to: "/app/employee/duty", label: t.dutyShifts, icon: Clock, end: false },
     { to: "/app/employee/attendance", label: t.attendance, icon: Shield, end: false },
-    { to: "/app/employee/incidents", label: t.incidentReports, icon: AlertTriangle, end: false },
     { to: "/app/employee/salary", label: t.payslipsAndId, icon: CreditCard, end: false },
+    { to: "/app/employee/leave", label: t.leaveManagement, icon: CalendarDays, end: false },
+    { to: "/app/employee/incidents", label: t.incidentReports, icon: AlertTriangle, end: false },
+    { to: "/app/employee/profile", label: t.myProfile || "My Profile", icon: User, end: false },
   ];
 
   const currentBreadcrumb = getEmpRouteTitle(location.pathname, lang);

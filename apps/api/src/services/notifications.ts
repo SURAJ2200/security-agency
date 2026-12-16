@@ -59,6 +59,47 @@ export async function notify(input: NotifyInput) {
   return notificationId;
 }
 
+export type NotificationDispatchResult = {
+  sentCount: number;
+  failedCount: number;
+  failures: Array<{ userId: string; title: string; error: string }>;
+};
+
+export async function dispatchNotifications(
+  items: NotifyInput[],
+  maxRetries = 2,
+): Promise<NotificationDispatchResult> {
+  let sentCount = 0;
+  const failures: Array<{ userId: string; title: string; error: string }> = [];
+
+  for (const item of items) {
+    let delivered = false;
+    let lastErr = "";
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        await notify(item);
+        delivered = true;
+        sentCount += 1;
+        break;
+      } catch (err) {
+        lastErr = err instanceof Error ? err.message : String(err);
+        if (attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 30 * (attempt + 1)));
+        }
+      }
+    }
+    if (!delivered) {
+      failures.push({ userId: item.userId, title: item.title, error: lastErr || "Delivery failed" });
+    }
+  }
+
+  return {
+    sentCount,
+    failedCount: failures.length,
+    failures,
+  };
+}
+
 export async function notifyRole(
   role: string,
   payload: Omit<NotifyInput, "userId">,

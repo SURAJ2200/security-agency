@@ -18,6 +18,7 @@ import { api } from "@/lib/api";
 import { openContractPdfWindow } from "@/lib/contractPdf";
 import { formatINR } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
+import { ManpowerWizard } from "@/components/admin/ManpowerWizard";
 
 export function AllClientsPage() {
   const { can } = useAuth();
@@ -26,13 +27,17 @@ export function AllClientsPage() {
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [contractFilter, setContractFilter] = useState("all");
   const [exporting, setExporting] = useState(false);
 
-
   const { data, isLoading, isFetching, error, refetch } = useQuery({
-    queryKey: ["admin-clients", page, search],
+    queryKey: ["admin-clients", page, search, statusFilter, contractFilter],
     placeholderData: (prev) => prev,
-    queryFn: () => api<{ clients: any[]; hasMore: boolean }>(`/clients/admin?page=${page}&search=${encodeURIComponent(search)}`),
+    queryFn: () =>
+      api<{ clients: any[]; hasMore: boolean }>(
+        `/clients/admin?page=${page}&search=${encodeURIComponent(search)}&status=${encodeURIComponent(statusFilter)}&contractStatus=${encodeURIComponent(contractFilter)}`,
+      ),
   });
 
   const createMutation = useMutation({
@@ -46,28 +51,54 @@ export function AllClientsPage() {
   });
 
   const columns: ColumnDef<any>[] = [
-    { accessorKey: "client_code", header: "Client ID", cell: ({ row }) => <span className="font-mono text-xs">{row.original.client_code || row.original.id.slice(0, 8)}</span> },
+    { accessorKey: "client_code", header: "Client Code", cell: ({ row }) => <span className="font-mono text-xs">{row.original.client_code || row.original.id.slice(0, 8)}</span> },
     {
       accessorKey: "name",
-      header: "Company",
+      header: "Client Name",
       cell: ({ row }) => (
-        <Link to={`/app/admin/clients/${row.original.id}`} className="font-medium text-royal hover:underline">
+        <Link to={`/app/admin/clients/${row.original.id}`} className="font-semibold text-royal hover:underline">
           {row.original.name}
         </Link>
       ),
     },
-    { accessorKey: "industry", header: "Industry", cell: ({ row }) => row.original.industry || "—" },
+    { accessorKey: "status", header: "Client Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    { accessorKey: "active_contract_status", header: "Contract Status", cell: ({ row }) => <StatusBadge status={row.original.active_contract_status || "none"} /> },
     { accessorKey: "active_sites", header: "Sites" },
-    { accessorKey: "deployed_workforce", header: "Deployed" },
-    { accessorKey: "active_contracts", header: "Contracts" },
-    { accessorKey: "outstanding_balance", header: "Outstanding", cell: ({ row }) => formatINR(row.original.outstanding_balance || 0) },
-    { accessorKey: "status", header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    {
+      id: "guards",
+      header: "Guards (Asg / Req)",
+      cell: ({ row }) => (
+        <span className="font-mono text-xs">
+          {row.original.assigned_guards ?? 0} / {row.original.required_guards ?? 0}
+        </span>
+      ),
+    },
+    {
+      id: "supervisors",
+      header: "Supervisors (Asg / Req)",
+      cell: ({ row }) => (
+        <span className="font-mono text-xs">
+          {row.original.assigned_supervisors ?? 0} / {row.original.required_supervisors ?? 0}
+        </span>
+      ),
+    },
+    {
+      accessorKey: "remaining_vacancies",
+      header: "Vacancies",
+      cell: ({ row }) => (
+        <span className={`font-semibold ${(row.original.remaining_vacancies ?? 0) > 0 ? "text-amber-600" : "text-emerald-700"}`}>
+          {row.original.remaining_vacancies ?? 0}
+        </span>
+      ),
+    },
     {
       id: "actions",
-      header: "View",
+      header: "Actions",
       cell: ({ row }) => (
         <Link to={`/app/admin/clients/${row.original.id}`}>
-          <Button size="icon" variant="ghost" aria-label="View client"><Eye className="h-4 w-4" /></Button>
+          <Button size="sm" variant="outline" className="gap-1">
+            <Eye className="h-3.5 w-3.5" /> View Client Details
+          </Button>
         </Link>
       ),
     },
@@ -77,7 +108,7 @@ export function AllClientsPage() {
     <div className="space-y-6">
       <PageHeader
         title="All Clients"
-        description="Manage enterprise clients, active sites, contracts and billing summaries."
+        description="Manage enterprise clients, active contracts, sites and manpower fulfillment."
         breadcrumbs={[{ label: "Client Management" }, { label: "All Clients" }]}
         actions={
           can("clients", "create") ? (
@@ -118,6 +149,112 @@ export function AllClientsPage() {
         </Card>
       )}
 
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <form className="flex gap-2" onSubmit={e => {
+            e.preventDefault();
+            setPage(1);
+            setSearch(searchInput.trim());
+          }}>
+            <Input
+              placeholder="Search name, code or industry..."
+              value={searchInput}
+              onChange={e => setSearchInput(e.target.value)}
+            />
+            <Button type="submit">Search</Button>
+          </form>
+          <select
+            className="h-10 rounded-lg border border-navy/15 bg-white px-3 text-sm"
+            value={statusFilter}
+            onChange={(e) => {
+              setPage(1);
+              setStatusFilter(e.target.value);
+            }}
+            aria-label="Filter by client status"
+          >
+            <option value="all">All Statuses</option>
+            <option value="active">Active Clients</option>
+            <option value="inactive">Inactive</option>
+            <option value="archived">Archived</option>
+          </select>
+          <select
+            className="h-10 rounded-lg border border-navy/15 bg-white px-3 text-sm"
+            value={contractFilter}
+            onChange={(e) => {
+              setPage(1);
+              setContractFilter(e.target.value);
+            }}
+            aria-label="Filter by contract status"
+          >
+            <option value="all">All Contracts</option>
+            <option value="active">Has Active Contract</option>
+            <option value="none">No Active Contract</option>
+          </select>
+          <Button variant="outline" onClick={() => {
+            setSearchInput("");
+            setSearch("");
+            setStatusFilter("all");
+            setContractFilter("all");
+            setPage(1);
+          }}>Clear</Button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" disabled={exporting}
+            onClick={async () => {
+              if (exporting) return;
+              setExporting(true);
+              try {
+                await exportDirectory(
+                  `/clients/admin?search=${encodeURIComponent(search)}`, "clients", ["client_code", "name", "status", "active_contract_status", "active_sites", "required_guards", "assigned_guards", "required_supervisors", "assigned_supervisors", "remaining_vacancies"], "rajcommando-clients.csv"
+                );
+                toast.success("Clients CSV downloaded");
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : "Export failed");
+              } finally {
+                setExporting(false);
+              }
+            }}>
+            {exporting ? "Exporting..." : "CSV"}
+          </Button>
+          <Button variant="outline" size="sm" disabled={exporting}
+            onClick={async () => {
+              if (exporting) return;
+              setExporting(true);
+              try {
+                await exportDirectory(
+                  `/clients/admin?search=${encodeURIComponent(search)}`,
+                  "clients",
+                  ["client_code", "name", "status", "active_contract_status", "active_sites", "required_guards", "assigned_guards", "required_supervisors", "assigned_supervisors", "remaining_vacancies"],
+                  "rajcommando-clients.pdf",
+                  {
+                    format: "pdf",
+                    title: "Clients Directory Report",
+                    filtersSummary: search ? `Search: "${search}"` : "All Authorized Clients",
+                  },
+                );
+                toast.success("Clients PDF downloaded");
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : "PDF export failed");
+              } finally {
+                setExporting(false);
+              }
+            }}>
+            {exporting ? "Exporting..." : "PDF"}
+          </Button>
+        </div>
+      </div>
+
+      <DataTable
+        data={data?.clients ?? []}
+        columns={columns}
+        loading={isLoading}
+        fetching={isFetching}
+        error={error ? (error as Error).message : null}
+        onRetry={() => void refetch()}
+        exportFilename={`sentricore-clients-page-${page}.csv`}
+      />
+
       <div className="flex items-center justify-between gap-3">
         <Button variant="outline"
           disabled={page === 1 || isLoading}
@@ -131,86 +268,25 @@ export function AllClientsPage() {
           Next
         </Button>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <form className="flex gap-2" onSubmit={e => {
-          e.preventDefault();
-          setPage(1);
-          setSearch(searchInput.trim());
-        }}>
-          <Input
-            placeholder="Search all records..."
-            value={searchInput}
-            onChange={e => setSearchInput(e.target.value)}
-          />
-          <Button type="submit">Search</Button>
-        </form>
-        <Button variant="outline" onClick={() => {
-          setSearchInput("");
-          setSearch("");
-          setPage(1);
-        }}>Clear</Button>
-        <Button variant="outline" disabled={exporting}
-          onClick={async () => {
-            if (exporting) return;
-            setExporting(true);
-            try {
-              await exportDirectory(
-                `/clients/admin?search=${encodeURIComponent(search)}`, "clients", ["client_code", "name", "industry", "active_sites", "deployed_workforce", "active_contracts", "outstanding_balance", "status"], "rajcommando-clients.csv"
-              );
-              toast.success("Clients CSV downloaded");
-            } catch (error) {
-              toast.error(error instanceof Error ? error.message : "Export failed");
-            } finally {
-              setExporting(false);
-            }
-          }}>
-          {exporting ? "Exporting..." : "Download CSV (All)"}
-        </Button>
-        <Button variant="outline" disabled={exporting}
-          onClick={async () => {
-            if (exporting) return;
-            setExporting(true);
-            try {
-              await exportDirectory(
-                `/clients/admin?search=${encodeURIComponent(search)}`,
-                "clients",
-                ["client_code", "name", "industry", "active_sites", "deployed_workforce", "active_contracts", "outstanding_balance", "status"],
-                "rajcommando-clients.pdf",
-                {
-                  format: "pdf",
-                  title: "Clients Directory Report",
-                  filtersSummary: search ? `Search: "${search}"` : "All Authorized Clients",
-                },
-              );
-              toast.success("Clients PDF downloaded");
-            } catch (error) {
-              toast.error(error instanceof Error ? error.message : "PDF export failed");
-            } finally {
-              setExporting(false);
-            }
-          }}>
-          {exporting ? "Exporting..." : "Download PDF (All)"}
-        </Button>
-      </div>
-      <p className="text-xs text-slategray">
-        Global search covers all authorized records. Table sorting applies to the loaded page.
-      </p>
-      <DataTable
-        data={data?.clients ?? []}
-        columns={columns}
-        loading={isLoading}
-        fetching={isFetching}
-        error={error ? (error as Error).message : null}
-        onRetry={() => void refetch()}
-        exportFilename={`sentricore-clients-page-${page}.csv`}
-      />
     </div>
   );
 }
 
 export function ClientDetailPage() {
   const { id } = useParams();
-  const [tab, setTab] = useState<"overview" | "contacts" | "sites" | "contracts" | "workforce" | "invoices" | "incidents">("overview");
+  const qc = useQueryClient();
+  const [tab, setTab] = useState<"workforce" | "overview" | "sites" | "contracts" | "contacts" | "invoices" | "incidents">("workforce");
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [selectedContractId, setSelectedContractId] = useState("");
+  const [selectedSiteId, setSelectedSiteId] = useState("");
+  const [replaceTarget, setReplaceTarget] = useState<any | null>(null);
+  const [replaceEmpId, setReplaceEmpId] = useState("");
+  const [replaceReason, setReplaceReason] = useState("");
+  const [editTarget, setEditTarget] = useState<any | null>(null);
+  const [editSupervisorId, setEditSupervisorId] = useState("");
+  const [editSiteId, setEditSiteId] = useState("");
+  const [editStart, setEditStart] = useState("");
+  const [editEnd, setEditEnd] = useState("");
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin-client-detail", id],
@@ -218,31 +294,204 @@ export function ClientDetailPage() {
     enabled: Boolean(id),
   });
 
+  const activeContracts = (data?.contracts || []).filter((ctr: any) =>
+    ["approved", "active"].includes(String(ctr.status)),
+  );
+  const effectiveContractId = selectedContractId || activeContracts[0]?.id || data?.contracts?.[0]?.id || "";
+  const effectiveSiteId = selectedSiteId || (data?.sites?.length === 1 ? data.sites[0].id : data?.sites?.[0]?.id || "");
+
+  const replacementCandidates = useQuery({
+    queryKey: ["replacement-eligible", effectiveContractId, replaceTarget?.site_id],
+    enabled: Boolean(replaceTarget && effectiveContractId && replaceTarget?.site_id),
+    queryFn: () =>
+      api<{ employees: any[] }>(
+        `/deployments/wizard/eligible?contractId=${encodeURIComponent(effectiveContractId)}&siteId=${encodeURIComponent(replaceTarget.site_id)}&type=guard`,
+      ),
+  });
+
+  const supervisorCandidates = useQuery({
+    queryKey: ["edit-supervisors", effectiveContractId, editTarget?.site_id],
+    enabled: Boolean(editTarget && effectiveContractId && editTarget?.site_id),
+    queryFn: () =>
+      api<{ employees: any[] }>(
+        `/deployments/wizard/eligible?contractId=${encodeURIComponent(effectiveContractId)}&siteId=${encodeURIComponent(editTarget.site_id)}&type=supervisor`,
+      ),
+  });
+
+  const releaseMut = useMutation({
+    mutationFn: (depId: string) =>
+      api(`/deployments/assignments/${depId}/release`, { method: "POST", json: { reason: "Released from Client Details" } }),
+    onSuccess: () => {
+      toast.success("Assignment terminated (historical records preserved)");
+      void qc.invalidateQueries({ queryKey: ["admin-client-detail", id] });
+      void qc.invalidateQueries({ queryKey: ["roster-shifts"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const replaceMut = useMutation({
+    mutationFn: () =>
+      api(`/deployments/assignments/${replaceTarget.id}/replace`, {
+        method: "POST",
+        json: { newEmployeeId: replaceEmpId, reason: replaceReason || "Operational replacement" },
+      }),
+    onSuccess: () => {
+      toast.success("Employee replaced and shifts updated");
+      setReplaceTarget(null);
+      setReplaceEmpId("");
+      setReplaceReason("");
+      void qc.invalidateQueries({ queryKey: ["admin-client-detail", id] });
+      void qc.invalidateQueries({ queryKey: ["roster-shifts"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const editMut = useMutation({
+    mutationFn: () =>
+      api(`/deployments/assignments/${editTarget.id}`, {
+        method: "PATCH",
+        json: {
+          supervisorId: editSupervisorId || null,
+          siteId: editSiteId || undefined,
+          startDate: editStart || undefined,
+          endDate: editEnd || undefined,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Assignment updated");
+      setEditTarget(null);
+      void qc.invalidateQueries({ queryKey: ["admin-client-detail", id] });
+      void qc.invalidateQueries({ queryKey: ["roster-shifts"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   if (isLoading) return <ListSkeleton rows={5} />;
   if (error || !data?.client) return <Card className="border-rose-300 bg-rose-50 text-rose-700">Client not found.</Card>;
 
   const c = data.client;
+  const activeContract = (data.contracts || []).find((x: any) => x.id === effectiveContractId) || data.contracts?.[0];
+  const activeManpower =
+    (data.manpower || []).find((m: any) => m.contractId === effectiveContractId) || data.manpower?.[0];
+
   const tabs = [
-    { key: "overview", label: "Overview" },
-    { key: "contacts", label: `Contacts (${data.contacts.length})` },
+    { key: "workforce", label: `Assigned Manpower (${data.workforce.length})` },
     { key: "sites", label: `Sites (${data.sites.length})` },
     { key: "contracts", label: `Contracts (${data.contracts.length})` },
-    { key: "workforce", label: `Workforce (${data.workforce.length})` },
+    { key: "overview", label: "Client Info" },
+    { key: "contacts", label: `Contacts (${data.contacts.length})` },
     { key: "invoices", label: `Billing (${data.invoices.length})` },
     { key: "incidents", label: `Incidents (${data.incidents.length})` },
   ] as const;
+
+  const rosterUrl = `/app/admin/duty/roster?clientId=${encodeURIComponent(c.id)}${effectiveContractId ? `&contractId=${encodeURIComponent(effectiveContractId)}` : ""}${effectiveSiteId ? `&siteId=${encodeURIComponent(effectiveSiteId)}` : ""}`;
+  const attendanceUrl = `/app/admin/duty/attendance?clientId=${encodeURIComponent(c.id)}${effectiveSiteId ? `&siteId=${encodeURIComponent(effectiveSiteId)}` : ""}`;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={c.name}
-        description={`${c.industry || "Enterprise Client"} · GSTIN: ${c.gstin || "N/A"}`}
+        description={`Code: ${c.client_code || c.id} · ${c.industry || "Enterprise Client"} · GSTIN: ${c.gstin || "N/A"}`}
         breadcrumbs={[
           { label: "Client Management", to: "/app/admin/clients" },
           { label: c.name },
         ]}
-        actions={<StatusBadge status={c.status} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => setWizardOpen(true)} disabled={!activeContract}>
+              Assign Manpower
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setTab("workforce")}>
+              Manage Manpower
+            </Button>
+            <Link to={`${rosterUrl}&assign=1`}>
+              <Button size="sm" variant="outline">Manage Duty Shifts</Button>
+            </Link>
+            <Link to={rosterUrl}>
+              <Button size="sm" variant="outline">View Duty Roster</Button>
+            </Link>
+            <Link to={attendanceUrl}>
+              <Button size="sm" variant="outline">View Attendance</Button>
+            </Link>
+            <StatusBadge status={c.status} />
+          </div>
+        }
       />
+
+      {wizardOpen && (
+        <ManpowerWizard
+          clientId={c.id}
+          initialContractId={effectiveContractId}
+          initialSiteId={effectiveSiteId}
+          onClose={() => setWizardOpen(false)}
+        />
+      )}
+
+      {/* Active Contract & Site Context Selectors + Summary */}
+      <Card className="space-y-4 p-4">
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+          <label className="text-xs font-semibold text-navy">
+            Active Contract
+            <select
+              className="mt-1 h-9 w-full rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
+              value={effectiveContractId}
+              onChange={(e) => setSelectedContractId(e.target.value)}
+            >
+              {data.contracts.map((ctr: any) => (
+                <option key={ctr.id} value={ctr.id}>
+                  {ctr.contract_code} · {ctr.status} ({String(ctr.start_date).slice(0, 10)} → {String(ctr.end_date).slice(0, 10)})
+                </option>
+              ))}
+              {data.contracts.length === 0 && <option value="">No contracts found</option>}
+            </select>
+          </label>
+          <label className="text-xs font-semibold text-navy">
+            Site
+            <select
+              className="mt-1 h-9 w-full rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
+              value={effectiveSiteId}
+              onChange={(e) => setSelectedSiteId(e.target.value)}
+            >
+              {data.sites.map((s: any) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} — {s.city}
+                </option>
+              ))}
+              {data.sites.length === 0 && <option value="">No sites found</option>}
+            </select>
+          </label>
+          {activeContract && (
+            <>
+              <div>
+                <p className="text-xs text-slategray">Contract Status & Number</p>
+                <div className="mt-1 flex items-center gap-2">
+                  <span className="font-mono text-sm font-bold text-navy">{activeContract.contract_code}</span>
+                  <StatusBadge status={activeContract.status} />
+                </div>
+              </div>
+              <div>
+                <p className="text-xs text-slategray">Contract Period</p>
+                <p className="mt-1 text-sm font-semibold text-navy">
+                  {String(activeContract.start_date).slice(0, 10)} → {String(activeContract.end_date).slice(0, 10)}
+                </p>
+              </div>
+            </>
+          )}
+        </div>
+
+        {activeManpower && (
+          <div className="grid grid-cols-2 gap-3 border-t border-navy/10 pt-3 sm:grid-cols-4 lg:grid-cols-8">
+            <div><p className="text-[11px] text-slategray">Req. Guards</p><p className="text-lg font-bold text-navy">{activeManpower.requiredGuards}</p></div>
+            <div><p className="text-[11px] text-slategray">Assigned Guards</p><p className="text-lg font-bold text-navy">{activeManpower.assignedGuards}</p></div>
+            <div><p className="text-[11px] text-slategray">Guard Vacancies</p><p className="text-lg font-bold text-royal">{activeManpower.remainingGuardVacancies}</p></div>
+            <div><p className="text-[11px] text-slategray">Req. Supervisors</p><p className="text-lg font-bold text-navy">{activeManpower.requiredSupervisors}</p></div>
+            <div><p className="text-[11px] text-slategray">Assigned Sup.</p><p className="text-lg font-bold text-navy">{activeManpower.assignedSupervisors}</p></div>
+            <div><p className="text-[11px] text-slategray">Sup. Vacancies</p><p className="text-lg font-bold text-royal">{activeManpower.remainingSupervisorVacancies}</p></div>
+            <div><p className="text-[11px] text-slategray">Shifts Assigned</p><p className="text-lg font-bold text-emerald-700">{activeManpower.employeesWithShifts}</p></div>
+            <div><p className="text-[11px] text-slategray">Pending Shifts</p><p className="text-lg font-bold text-amber-600">{activeManpower.employeesPendingShiftAssignment}</p></div>
+          </div>
+        )}
+      </Card>
 
       <div className="flex flex-wrap gap-2 border-b border-navy/10 pb-2">
         {tabs.map((t) => (
@@ -251,6 +500,211 @@ export function ClientDetailPage() {
           </Button>
         ))}
       </div>
+
+      {tab === "workforce" && (
+        <div className="space-y-4">
+          {replaceTarget && (
+            <Card className="space-y-3 border-royal/30 bg-royal/5 p-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-navy">
+                  Replace Employee: {replaceTarget.full_name} ({replaceTarget.employee_code}) @ {replaceTarget.site_name}
+                </h3>
+                <Button size="sm" variant="ghost" onClick={() => setReplaceTarget(null)}>Close</Button>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2">
+                <select
+                  className="h-10 rounded-lg border border-navy/15 bg-white px-3 text-sm"
+                  value={replaceEmpId}
+                  onChange={(e) => setReplaceEmpId(e.target.value)}
+                >
+                  <option value="">Select eligible replacement guard *</option>
+                  {(replacementCandidates.data?.employees || [])
+                    .filter((e) => !e.already_assigned && e.id !== replaceTarget.employee_id)
+                    .map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.full_name} ({e.employee_code}) — {e.designation}
+                      </option>
+                    ))}
+                </select>
+                <Input
+                  placeholder="Replacement reason (optional)"
+                  value={replaceReason}
+                  onChange={(e) => setReplaceReason(e.target.value)}
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => setReplaceTarget(null)}>Cancel</Button>
+                <Button size="sm" disabled={!replaceEmpId || replaceMut.isPending} onClick={() => replaceMut.mutate()}>
+                  Confirm Replacement
+                </Button>
+              </div>
+            </Card>
+          )}
+
+          {editTarget && (
+            <Card className="space-y-3 border-navy/20 bg-slate-50 p-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-navy">
+                  Edit Assignment: {editTarget.full_name} ({editTarget.employee_code})
+                </h3>
+                <Button size="sm" variant="ghost" onClick={() => setEditTarget(null)}>Close</Button>
+              </div>
+              <div className="grid gap-3 md:grid-cols-4">
+                <label className="text-xs font-medium">
+                  Site
+                  <select
+                    className="mt-1 h-9 w-full rounded-lg border border-navy/15 bg-white px-2 text-sm"
+                    value={editSiteId}
+                    onChange={(e) => setEditSiteId(e.target.value)}
+                  >
+                    {data.sites.map((s: any) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs font-medium">
+                  Supervisor
+                  <select
+                    className="mt-1 h-9 w-full rounded-lg border border-navy/15 bg-white px-2 text-sm"
+                    value={editSupervisorId}
+                    onChange={(e) => setEditSupervisorId(e.target.value)}
+                  >
+                    <option value="">Admin-Managed (No Supervisor)</option>
+                    {(supervisorCandidates.data?.employees || []).map((s) => (
+                      <option key={s.id} value={s.id}>{s.full_name} ({s.employee_code})</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs font-medium">
+                  Start Date
+                  <Input type="date" className="mt-1 h-9 bg-white" value={editStart} onChange={(e) => setEditStart(e.target.value)} />
+                </label>
+                <label className="text-xs font-medium">
+                  End Date
+                  <Input type="date" className="mt-1 h-9 bg-white" value={editEnd} onChange={(e) => setEditEnd(e.target.value)} />
+                </label>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => setEditTarget(null)}>Cancel</Button>
+                <Button size="sm" disabled={editMut.isPending} onClick={() => editMut.mutate()}>Save Changes</Button>
+              </div>
+            </Card>
+          )}
+
+          <Card className="overflow-x-auto p-0">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-navy/10 bg-slate-50 text-xs uppercase text-slategray">
+                <tr>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Designation</th>
+                  <th className="px-4 py-3">Site</th>
+                  <th className="px-4 py-3">Supervisor</th>
+                  <th className="px-4 py-3">Assignment Dates</th>
+                  <th className="px-4 py-3">Shift</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-navy/10">
+                {data.workforce.map((w: any) => (
+                  <tr key={w.id} className="hover:bg-slate-50/60">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2.5">
+                        {w.photo_url ? (
+                          <img src={w.photo_url} alt="" className="h-9 w-9 rounded-full object-cover" />
+                        ) : (
+                          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-navy/10 text-xs font-bold text-navy">
+                            {String(w.full_name || "EM").slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div>
+                          <p className="font-semibold text-navy">{w.full_name}</p>
+                          <p className="font-mono text-xs text-slategray">{w.employee_code}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-xs">{w.employee_designation || w.designation}</td>
+                    <td className="px-4 py-3 text-xs font-medium">{w.site_name}</td>
+                    <td className="px-4 py-3 text-xs">
+                      {w.supervisor_name ? (
+                        <span>{w.supervisor_name}</span>
+                      ) : (
+                        <span className="text-slategray">Admin-managed</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs">
+                      {String(w.start_date || "").slice(0, 10)} → {w.end_date ? String(w.end_date).slice(0, 10) : "Ongoing"}
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      {w.pending_shift_assignment === 1 || !w.shift_timing ? (
+                        <StatusBadge status="warning" label="Pending Shift Assignment" />
+                      ) : (
+                        <div>
+                          <p className="font-medium text-navy">{w.shift_name || "Scheduled"}</p>
+                          <p className="font-mono text-slategray">{w.shift_timing}</p>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-col gap-1">
+                        <StatusBadge status={w.status} />
+                        {w.shift_status && <StatusBadge status={w.shift_status} />}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      {w.status === "active" ? (
+                        <div className="flex flex-wrap gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEditTarget(w);
+                              setEditSiteId(w.site_id);
+                              setEditSupervisorId(w.supervisor_id || "");
+                              setEditStart(String(w.start_date || "").slice(0, 10));
+                              setEditEnd(String(w.end_date || "").slice(0, 10));
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setReplaceTarget(w);
+                              setReplaceEmpId("");
+                            }}
+                          >
+                            Replace
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-rose-600"
+                            disabled={releaseMut.isPending}
+                            onClick={() => releaseMut.mutate(w.id)}
+                          >
+                            Terminate
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slategray">Historical</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {data.workforce.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-8 text-center text-sm text-slategray">
+                      No manpower assigned yet. Click <b>Assign Manpower</b> above to assign guards and supervisors.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </Card>
+        </div>
+      )}
 
       {tab === "overview" && (
         <Card>
@@ -276,7 +730,7 @@ export function ClientDetailPage() {
         <Card className="space-y-2">
           {data.sites.map((s: any) => (
             <div key={s.id} className="flex justify-between border-b border-navy/10 py-2 text-sm last:border-0">
-              <div><p className="font-medium">{s.name}</p><p className="text-xs text-slategray">{s.address}, {s.city}</p></div>
+              <div><p className="font-medium">{s.name}</p><p className="text-xs text-slategray">{s.address}, {s.city}, {s.state}</p></div>
               <span className="font-mono text-xs">{s.qr_token}</span>
             </div>
           ))}
@@ -286,18 +740,13 @@ export function ClientDetailPage() {
         <Card className="space-y-2">
           {data.contracts.map((ctr: any) => (
             <div key={ctr.id} className="flex justify-between border-b border-navy/10 py-2 text-sm last:border-0">
-              <div><p className="font-mono font-semibold">{ctr.contract_code}</p><p className="text-xs text-slategray">{ctr.start_date} → {ctr.end_date}</p></div>
+              <div>
+                <p className="font-mono font-semibold">{ctr.contract_code}</p>
+                <p className="text-xs text-slategray">
+                  {String(ctr.start_date).slice(0, 10)} → {String(ctr.end_date).slice(0, 10)} · {ctr.guards_count || 0} Guards / {ctr.supervisors_count || 0} Supervisors
+                </p>
+              </div>
               <div className="text-right"><p className="font-semibold">{formatINR(ctr.amount)}</p><StatusBadge status={ctr.status} /></div>
-            </div>
-          ))}
-        </Card>
-      )}
-      {tab === "workforce" && (
-        <Card className="space-y-2">
-          {data.workforce.map((w: any) => (
-            <div key={w.id} className="flex justify-between border-b border-navy/10 py-2 text-sm last:border-0">
-              <div><p className="font-medium">{w.full_name}</p><p className="text-xs text-slategray">{w.employee_code} · {w.site_name}</p></div>
-              <StatusBadge status={w.status} />
             </div>
           ))}
         </Card>

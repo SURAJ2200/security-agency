@@ -8,7 +8,7 @@ import {
   sqlInClause,
 } from "../../middleware/supervisor-scope.js";
 import { auditExtended } from "../../services/audit.js";
-import { notify, notifyRole } from "../../services/notifications.js";
+import { dispatchNotifications, notify, notifyRole, type NotifyInput } from "../../services/notifications.js";
 import { resolveSiteScopeIds } from "./helpers.js";
 
 export const supervisorAttendanceLeaveRoutes = new Hono();
@@ -18,34 +18,81 @@ export const supervisorAttendanceLeaveRoutes = new Hono();
 supervisorAttendanceLeaveRoutes.get("/attendance", requireSupervisorPerm("supervisor.attendance.read"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const siteId = c.req.query("siteId");
+  const tab = c.req.query("tab") || "today";
   const date = c.req.query("date") || new Date().toISOString().slice(0, 10);
   if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) {
     return c.json({ error: "Forbidden: site outside assigned scope" }, 403);
   }
   const scopedSites = resolveSiteScopeIds(ctx, siteId);
-  if (scopedSites.length === 0) return c.json({ date, records: [], summary: {} });
+  if (scopedSites.length === 0) return c.json({ date, records: [], sessions: [], summary: {} });
 
   const { clause, params } = sqlInClause(scopedSites);
+  const supGuardFilter = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId
+    ? ` AND (COALESCE(a.supervisor_id, sh.supervisor_id, d.supervisor_id) = ? OR e.reporting_manager_id = ?)`
+    : "";
+  const supGuardParams = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? [ctx.supervisorEmployeeId, ctx.user.id] : [];
 
   const records = await db
     .prepare(
       `SELECT a.id, a.employee_id, a.site_id, a.shift_id, a.type, a.recorded_at,
+              COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) as duty_date,
               a.server_validated, a.validation_status, a.latitude, a.longitude, a.accuracy_meters, a.qr_verified,
               a.late_minutes, a.overtime_minutes, a.notes, a.source, a.flagged,
               a.flag_reason, a.verified_by, a.verified_at, a.verification_remarks,
-              e.employee_code, e.full_name, e.designation,
-              s.name as site_name,
-              sh.start_time as scheduled_start, sh.end_time as scheduled_end,
-              verifier.full_name as verified_by_name
+              a.scheduled_work_minutes, a.actual_work_minutes, a.short_minutes, a.potential_overtime_minutes,
+              a.check_in_id, a.check_out_id,
+              e.employee_code, e.full_name, e.designation, e.photo_url,
+              s.name as site_name, cl.name as client_name,
+              COALESCE(a.scheduled_start_time, sh.start_time) as scheduled_start,
+              COALESCE(a.scheduled_end_time, sh.end_time) as scheduled_end,
+              sh.name as shift_name,
+              sup.full_name as supervisor_name,
+              verifier.full_name as verified_by_name,
+              ci.recorded_at as paired_check_in_at, ci.latitude as check_in_lat, ci.longitude as check_in_lng, ci.accuracy_meters as check_in_accuracy
        FROM attendance a
        JOIN employees e ON e.id = a.employee_id
        JOIN client_sites s ON s.id = a.site_id
+       JOIN clients cl ON cl.id = s.client_id
        LEFT JOIN shifts sh ON sh.id = a.shift_id
+       LEFT JOIN deployments d ON d.id = a.deployment_id
+       LEFT JOIN employees sup ON sup.id = COALESCE(a.supervisor_id, sh.supervisor_id, d.supervisor_id)
        LEFT JOIN users verifier ON verifier.id = a.verified_by
-       WHERE a.site_id IN ${clause} AND substr(a.recorded_at, 1, 10) = ?
-       ORDER BY a.recorded_at DESC`,
+       LEFT JOIN attendance ci ON ci.id = a.check_in_id
+       WHERE a.site_id IN ${clause}
+         ${tab === "today" || !["pending", "approved", "rejected", "incomplete", "all"].includes(tab) ? "AND COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) = ?" : ""}
+         ${tab === "pending" ? "AND a.validation_status IN ('pending', 'needs_review', 'pending_verification')" : ""}
+         ${tab === "approved" ? "AND a.validation_status = 'validated'" : ""}
+         ${tab === "rejected" ? "AND a.validation_status = 'rejected'" : ""}
+         ${tab === "incomplete" ? "AND a.type = 'check_in' AND a.check_out_id IS NULL" : ""}
+         ${supGuardFilter}
+       ORDER BY a.recorded_at DESC
+       LIMIT 250`,
     )
-    .all(...params, date) as any[];
+    .all(
+      ...params,
+      ...(tab === "today" || !["pending", "approved", "rejected", "incomplete", "all"].includes(tab) ? [date] : []),
+      ...supGuardParams,
+    ) as any[];
+
+  const sessions = records
+    .filter((r) => r.type === "check_out" || (r.type === "check_in" && !r.check_out_id))
+    .map((r) => {
+      const isCheckOut = r.type === "check_out";
+      return {
+        ...r,
+        check_in_id: isCheckOut ? r.check_in_id : r.id,
+        check_in_at: isCheckOut ? r.paired_check_in_at : r.recorded_at,
+        check_in_lat: isCheckOut ? r.check_in_lat : r.latitude,
+        check_in_lng: isCheckOut ? r.check_in_lng : r.longitude,
+        check_in_accuracy: isCheckOut ? r.check_in_accuracy : r.accuracy_meters,
+        check_out_id: isCheckOut ? r.id : null,
+        check_out_at: isCheckOut ? r.recorded_at : null,
+        check_out_lat: isCheckOut ? r.latitude : null,
+        check_out_lng: isCheckOut ? r.longitude : null,
+        check_out_accuracy: isCheckOut ? r.accuracy_meters : null,
+        is_incomplete: !isCheckOut && !r.check_out_id,
+      };
+    });
 
   const scheduledShifts = await db
     .prepare(
@@ -89,7 +136,7 @@ supervisorAttendanceLeaveRoutes.get("/attendance", requireSupervisorPerm("superv
     onLeave: onLeaveIds.size,
     absent: missingCheckins.length,
     late: records.filter((r) => r.type === "check_in" && (r.late_minutes || 0) > 0).length,
-    pendingVerification: records.filter((r) => ["pending", "needs_review"].includes(r.validation_status)).length,
+    pendingVerification: records.filter((r) => ["pending", "needs_review", "pending_verification"].includes(r.validation_status)).length,
     exceptions: records.filter((r) => r.flagged === 1 || ["flagged", "rejected"].includes(r.validation_status)).length,
     missingCheckouts: missingCheckouts.length,
   };
@@ -98,6 +145,7 @@ supervisorAttendanceLeaveRoutes.get("/attendance", requireSupervisorPerm("superv
     date,
     summary,
     records,
+    sessions,
     missingCheckins,
     missingCheckouts,
   });
@@ -193,6 +241,10 @@ supervisorAttendanceLeaveRoutes.post(
     const att = await db.prepare(`SELECT * FROM attendance WHERE id = ?`).get(attId) as any;
     if (!att) return c.json({ error: "Attendance record not found" }, 404);
 
+    if (ctx.supervisorEmployeeId && att.employee_id === ctx.supervisorEmployeeId) {
+      return c.json({ error: "Supervisors cannot approve or reject their own attendance" }, 403);
+    }
+
     if (!await employeeInSupervisorScope(ctx, att.employee_id, att.site_id)) {
       return c.json({
         error: "Employee is outside your reporting scope"
@@ -207,8 +259,15 @@ supervisorAttendanceLeaveRoutes.post(
       return c.json({ error: "Attendance record is already verified" }, 409);
     }
 
-    const date = new Date(att.recorded_at)
-      .toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    if (!rejected && att.type === "check_in" && !att.check_out_id) {
+      const pairedCo = await db.prepare(`SELECT id FROM attendance WHERE check_in_id = ? AND type = 'check_out' LIMIT 1`).get(att.id);
+      if (!pairedCo) {
+        return c.json({ error: "Cannot approve incomplete attendance: check-out is missing" }, 409);
+      }
+    }
+
+    const date = String(att.duty_date || new Date(att.recorded_at)
+      .toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })).slice(0, 10);
 
     const period = await db.prepare(`
       SELECT status FROM attendance_periods
@@ -227,7 +286,7 @@ supervisorAttendanceLeaveRoutes.post(
         WHERE d.employee_id = ?
           AND d.site_id = ?
           AND d.status = 'active'
-          AND ct.status = 'active'
+          AND ct.status IN ('active', 'approved')
           AND d.start_date <= ?
           AND ct.start_date <= ?
           AND ct.end_date >= ?
@@ -254,6 +313,17 @@ supervisorAttendanceLeaveRoutes.post(
 
       if (updated.changes !== 1) return false;
 
+      const pairedId = att.check_in_id || att.check_out_id;
+      if (pairedId) {
+        await db.prepare(
+          `UPDATE attendance
+           SET validation_status = ?, server_validated = ?, flagged = ?,
+               verified_by = ?, verified_at = ?, verification_remarks = ?
+           WHERE id = ?
+             AND validation_status IN ('pending', 'needs_review', 'pending_verification')`,
+        ).run(status, rejected ? 0 : 1, rejected ? 1 : 0, ctx.user.id, now, remarks || "Verified by field supervisor", pairedId);
+      }
+
       if (!rejected) await db.prepare(
         `INSERT INTO attendance_verifications (id, attendance_id, site_id, supervisor_user_id, decision, remarks)
          VALUES (?, ?, ?, ?, 'verified', ?)`,
@@ -269,13 +339,16 @@ supervisorAttendanceLeaveRoutes.post(
       | { user_id: string | null; full_name: string }
       | undefined;
     if (emp?.user_id) {
-      await notify({
-        userId: emp.user_id,
-        title: rejected ? "Attendance rejected" : "Attendance verified",
-        body: `Your ${att.type.replace("_", " ")} on ${att.recorded_at.slice(0, 10)} was ${rejected ? "rejected" : "verified"} by supervisor. ${remarks}`,
-        category: "attendance",
-        meta: { attendanceId: attId },
-      });
+      await dispatchNotifications([
+        {
+          userId: emp.user_id,
+          title: rejected ? "Attendance rejected" : "Attendance verified",
+          body: `Your ${att.type.replace("_", " ")} on ${date} was ${rejected ? "rejected" : "approved"} by supervisor.${remarks ? ` Reason: ${remarks}` : ""}`,
+          category: "attendance",
+          meta: { attendanceId: attId, path: "/app/employee/attendance" },
+          dedupeKey: `att_review:${attId}:${status}`,
+        },
+      ]);
     }
 
     await auditExtended({
@@ -289,6 +362,97 @@ supervisorAttendanceLeaveRoutes.post(
     });
 
     return c.json({ ok: true, validationStatus: status, verifiedAt: now });
+  },
+);
+
+supervisorAttendanceLeaveRoutes.post(
+  "/attendance/bulk-verify",
+  requireSupervisorPerm("supervisor.attendance.verify"),
+  async (c) => {
+    const ctx = c.get("supervisorCtx");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      ids?: string[];
+      decision?: "approved" | "rejected";
+      remarks?: string;
+    };
+    const ids = Array.from(new Set((body.ids || []).map(String).filter(Boolean)));
+    const rejected = body.decision === "rejected";
+    const status = rejected ? "rejected" : "validated";
+    const remarks = String(body.remarks || "").trim();
+    if (!ids.length) return c.json({ error: "Select at least one attendance record" }, 400);
+    if (rejected && !remarks) return c.json({ error: "Rejection reason required" }, 400);
+
+    const now = nowIso();
+    const notificationsToSend: NotifyInput[] = [];
+    const processed: string[] = [];
+    const skipped: Array<{ id: string; reason: string }> = [];
+
+    await db.transaction(async () => {
+      for (const attId of ids) {
+        const att = (await db.prepare(`SELECT * FROM attendance WHERE id = ? FOR UPDATE`).get(attId)) as any;
+        if (!att) {
+          skipped.push({ id: attId, reason: "Not found" });
+          continue;
+        }
+        if (ctx.supervisorEmployeeId && att.employee_id === ctx.supervisorEmployeeId) {
+          skipped.push({ id: attId, reason: "Self-approval prohibited" });
+          continue;
+        }
+        if (!assertSiteInScope(ctx, att.site_id) || !(await employeeInSupervisorScope(ctx, att.employee_id, att.site_id))) {
+          skipped.push({ id: attId, reason: "Outside supervisor scope" });
+          continue;
+        }
+        if (!["pending", "needs_review", "pending_verification"].includes(att.validation_status)) {
+          skipped.push({ id: attId, reason: "Already reviewed" });
+          continue;
+        }
+        if (!rejected && att.type === "check_in" && !att.check_out_id) {
+          const pairedCo = await db.prepare(`SELECT id FROM attendance WHERE check_in_id = ? AND type = 'check_out' LIMIT 1`).get(att.id);
+          if (!pairedCo) {
+            skipped.push({ id: attId, reason: "Incomplete: check-out missing" });
+            continue;
+          }
+        }
+        const date = String(att.duty_date || new Date(att.recorded_at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })).slice(0, 10);
+        const updated = await db
+          .prepare(
+            `UPDATE attendance
+             SET validation_status = ?, server_validated = ?, flagged = ?,
+                 verified_by = ?, verified_at = ?, verification_remarks = ?
+             WHERE id = ? AND validation_status IN ('pending', 'needs_review', 'pending_verification')`,
+          )
+          .run(status, rejected ? 0 : 1, rejected ? 1 : 0, ctx.user.id, now, remarks || "Bulk verified by supervisor", attId);
+
+        if (updated.changes === 1) {
+          const pairedId = att.check_in_id || att.check_out_id;
+          if (pairedId) {
+            await db
+              .prepare(
+                `UPDATE attendance
+                 SET validation_status = ?, server_validated = ?, flagged = ?,
+                     verified_by = ?, verified_at = ?, verification_remarks = ?
+                 WHERE id = ? AND validation_status IN ('pending', 'needs_review', 'pending_verification')`,
+              )
+              .run(status, rejected ? 0 : 1, rejected ? 1 : 0, ctx.user.id, now, remarks || "Bulk verified by supervisor", pairedId);
+          }
+          processed.push(attId);
+          const emp = (await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(att.employee_id)) as { user_id: string | null } | undefined;
+          if (emp?.user_id) {
+            notificationsToSend.push({
+              userId: emp.user_id,
+              title: rejected ? "Attendance rejected" : "Attendance verified",
+              body: `Your attendance on ${date} was ${rejected ? "rejected" : "approved"} by supervisor.${remarks ? ` Reason: ${remarks}` : ""}`,
+              category: "attendance",
+              meta: { attendanceId: attId, path: "/app/employee/attendance" },
+              dedupeKey: `att_review:${attId}:${status}`,
+            });
+          }
+        }
+      }
+    })();
+
+    const notificationDelivery = await dispatchNotifications(notificationsToSend);
+    return c.json({ ok: true, processed, skipped, notificationDelivery });
   },
 );
 

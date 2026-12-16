@@ -77,31 +77,32 @@ export function SimpleEmployeeHomePage() {
 
   const emp = homeData.employee;
   const duty = homeData.duty;
-  const state = homeData.dutyState as
-    | "not_started"
-    | "checked_in"
-    | "completed"
-    | "pending_verification"
-    | "no_duty"
-    | "on_leave";
+  const state = homeData.dutyState as string;
 
-  const stateLabel =
-    state === "checked_in"
-      ? t.endDuty
-      : state === "completed"
-        ? t.dutyCompleted
-        : state === "pending_verification"
-          ? t.underReview
-          : state === "on_leave"
-            ? t.leaveApproved
-            : state === "not_started"
-              ? t.startDuty
-              : t.noDutyToday;
+  const dutyStateLabels: Record<string, string> = {
+    no_assignment: "No Assignment",
+    pending_shift_assignment: "Pending Shift Assignment",
+    upcoming_duty: "Upcoming Duty",
+    ready_to_start: "Ready to Start",
+    on_duty: "On Duty",
+    duty_completed: "Duty Completed",
+    pending_verification: "Pending Verification",
+    approved: "Approved",
+    rejected: "Rejected",
+    weekly_off: "Weekly Off",
+    authorized_leave: "Authorized Leave",
+    checked_in: "On Duty",
+    completed: "Duty Completed",
+    not_started: "Ready to Start",
+    no_duty: "No Assignment",
+    on_leave: "Authorized Leave",
+  };
+  const stateLabel = dutyStateLabels[state] || state || t.noDutyToday;
 
   const dutyInstructionText = duty
     ? lang === "hi"
-      ? `आज की ड्यूटी ${duty.site_name} पर है। समय ${duty.start_time} से ${duty.end_time} तक। ${duty.security_instructions || ""}`
-      : `Today's duty is at ${duty.site_name}, from ${duty.start_time} to ${duty.end_time}. ${duty.security_instructions || ""}`
+      ? `आज की ड्यूटी ${duty.site_name} पर है। समय ${duty.start_time || ""} से ${duty.end_time || ""} तक। ${duty.instructions || duty.security_instructions || ""}`
+      : `Today's duty is at ${duty.site_name}, from ${duty.start_time || ""} to ${duty.end_time || ""}. ${duty.instructions || duty.security_instructions || ""}`
     : t.noDutyToday;
 
   const upcomingShifts = dutyData?.shifts || [];
@@ -165,20 +166,28 @@ export function SimpleEmployeeHomePage() {
           <Card className="space-y-4 p-4 md:p-6">
             {duty ? (
               <div className="space-y-1.5">
-                <p className="text-xs font-bold uppercase text-slate">{t.dutyLocation}</p>
-                <p className="text-lg font-bold text-navy md:text-xl">{duty.site_name}</p>
-                <p className="text-sm text-slate">
-                  {duty.start_time} – {duty.end_time} · {t.supervisor}: {duty.supervisor_name || t.operationsDesk}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold uppercase text-slate">{t.dutyLocation}</p>
+                  <span className="rounded-full bg-navy/10 px-2.5 py-0.5 text-xs font-bold text-navy">{stateLabel}</span>
+                </div>
+                <p className="text-lg font-bold text-navy md:text-xl">
+                  {duty.client_name ? `${duty.client_name} — ` : ""}{duty.site_name}
                 </p>
-                {duty.security_instructions && (
-                  <p className="rounded-lg bg-cloud p-3 text-sm text-navy">{duty.security_instructions}</p>
+                {duty.site_address && <p className="text-xs text-slate">{duty.site_address}</p>}
+                <p className="text-sm text-slate">
+                  {duty.shift_name ? `${duty.shift_name} · ` : ""}
+                  {duty.start_time && duty.end_time ? `${duty.start_time} – ${duty.end_time}` : "Shift pending"} ·{" "}
+                  {duty.is_admin_managed ? "Admin-Managed" : `${t.supervisor}: ${duty.supervisor_name || t.operationsDesk}`}
+                </p>
+                {(duty.instructions || duty.security_instructions) && (
+                  <p className="rounded-lg bg-cloud p-3 text-sm text-navy">{duty.instructions || duty.security_instructions}</p>
                 )}
               </div>
             ) : (
-              <p className="text-center text-base font-semibold text-slate">{t.noDutyToday}</p>
+              <p className="text-center text-base font-semibold text-slate">{stateLabel}</p>
             )}
 
-            {state === "not_started" && (
+            {(state === "ready_to_start" || state === "not_started") && homeData.canStartDuty !== false && (
               <Link to="/app/employee/attendance" className="block">
                 <Button className="min-h-[64px] w-full bg-emerald-600 text-lg font-bold text-white hover:bg-emerald-700">
                   <CheckCircle2 className="h-6 w-6" />
@@ -186,7 +195,7 @@ export function SimpleEmployeeHomePage() {
                 </Button>
               </Link>
             )}
-            {state === "checked_in" && (
+            {(state === "on_duty" || state === "checked_in") && (
               <Link to="/app/employee/attendance" className="block">
                 <Button className="min-h-[64px] w-full bg-amber-600 text-lg font-bold text-white hover:bg-amber-700">
                   <Clock className="h-6 w-6" />
@@ -194,26 +203,26 @@ export function SimpleEmployeeHomePage() {
                 </Button>
               </Link>
             )}
-            {state === "completed" && (
+            {(state === "approved" || state === "completed" || state === "duty_completed") && (
               <div className="flex min-h-[56px] items-center justify-center gap-2 rounded-lg bg-emerald-100 p-3 text-base font-bold text-emerald-800">
                 <CheckCircle2 className="h-6 w-6" />
-                {t.dutyCompleted}
+                {stateLabel}
               </div>
             )}
             {state === "pending_verification" && (
               <div className="flex min-h-[56px] items-center justify-center gap-2 rounded-lg bg-amber-100 p-3 text-base font-bold text-amber-900">
                 <Clock className="h-6 w-6" />
-                {t.underReview}
+                {stateLabel}
               </div>
             )}
-            {state === "on_leave" && (
-              <div className="flex min-h-[56px] items-center justify-center gap-2 rounded-lg bg-blue-100 p-3 text-base font-bold text-blue-900">
-                {t.leaveApproved}
+            {state === "rejected" && (
+              <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-center text-sm font-bold text-red-900">
+                Rejected{homeData.rejectionReason ? `: ${homeData.rejectionReason}` : ""}
               </div>
             )}
-            {state === "no_duty" && (
+            {(state === "authorized_leave" || state === "on_leave" || state === "weekly_off" || state === "pending_shift_assignment" || state === "upcoming_duty" || state === "no_assignment" || state === "no_duty") && (
               <div className="flex min-h-[56px] items-center justify-center rounded-lg bg-cloud p-3 text-base font-bold text-slate">
-                {t.noDutyToday}
+                {stateLabel}
               </div>
             )}
           </Card>
@@ -436,6 +445,7 @@ function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
         method: "POST",
         json: {
           siteId: duty.site_id,
+          shiftId: duty.shift_id || undefined,
           ...gps,
           qrToken: qrToken.trim() || undefined,
         },
@@ -524,12 +534,13 @@ function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
 
   const dutyState = queuedDuty
     ? queuedDuty.type === "check_in"
-      ? "checked_in"
-      : "completed"
+      ? "on_duty"
+      : "pending_verification"
     : homeData?.dutyState;
   const records = histData?.records || [];
   const corrections = histData?.corrections || [];
   const validatedCount = records.filter((r) => r.validation_status === "validated").length;
+  const formatMins = (m: number | null | undefined) => (m == null ? null : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`);
 
   return (
     <div className="space-y-6">
@@ -569,15 +580,19 @@ function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
               />
             </div>
 
-            {dutyState === "completed" ? (
+            {(dutyState === "approved" || dutyState === "completed" || dutyState === "duty_completed") ? (
               <div className="rounded-lg bg-emerald-100 p-4 text-center font-bold text-emerald-800">
-                {t.dutyCompleted}
+                {dutyState === "approved" ? "Attendance Approved" : t.dutyCompleted}
               </div>
-            ) : dutyState === "no_duty" || dutyState === "on_leave" || !dutyState ? (
-              <div className="rounded-lg bg-cloud p-4 text-center font-bold text-slate">
-                {t.noDutyToday}
+            ) : dutyState === "pending_verification" ? (
+              <div className="rounded-lg bg-amber-100 p-4 text-center font-bold text-amber-900">
+                Pending Verification
               </div>
-            ) : dutyState === "not_started" ? (
+            ) : dutyState === "rejected" ? (
+              <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-center text-sm font-bold text-red-900">
+                Attendance Rejected{homeData?.rejectionReason ? `: ${homeData.rejectionReason}` : ""}
+              </div>
+            ) : (dutyState === "ready_to_start" || dutyState === "not_started") && (queuedDuty || homeData?.canStartDuty !== false) ? (
               <Button
                 className="min-h-[60px] w-full bg-emerald-600 text-lg font-bold text-white hover:bg-emerald-700"
                 disabled={syncMut.isPending || attendanceBusy}
@@ -587,7 +602,7 @@ function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
                 <CheckCircle2 className="h-6 w-6" />
                 {t.startDuty}
               </Button>
-            ) : (
+            ) : (dutyState === "on_duty" || dutyState === "checked_in") ? (
               <Button
                 className="min-h-[60px] w-full bg-amber-600 text-lg font-bold text-white hover:bg-amber-700"
                 disabled={syncMut.isPending || attendanceBusy}
@@ -597,6 +612,18 @@ function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
                 <Clock className="h-6 w-6" />
                 {t.endDuty}
               </Button>
+            ) : (
+              <div className="rounded-lg bg-cloud p-4 text-center font-bold text-slate">
+                {dutyState === "pending_shift_assignment"
+                  ? "Pending Shift Assignment — Wait for shift timing before starting duty"
+                  : dutyState === "weekly_off"
+                    ? "Weekly Off Today"
+                    : dutyState === "authorized_leave" || dutyState === "on_leave"
+                      ? t.leaveApproved
+                      : dutyState === "upcoming_duty"
+                        ? "Upcoming Duty Scheduled"
+                        : t.noDutyToday}
+              </div>
             )}
 
             {statusMsg && (
@@ -677,6 +704,13 @@ function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
                         <tr key={r.id}>
                           <td className="px-3 py-2.5 font-semibold text-navy">
                             {r.type === "check_in" ? t.startDuty : t.endDuty}
+                            {r.actual_work_minutes != null && (
+                              <p className="text-[11px] font-normal text-slate">
+                                Worked: {formatMins(r.actual_work_minutes)}
+                                {r.short_minutes > 0 ? ` · Short: ${formatMins(r.short_minutes)}` : ""}
+                                {r.potential_overtime_minutes > 0 ? ` · OT: ${formatMins(r.potential_overtime_minutes)}` : ""}
+                              </p>
+                            )}
                           </td>
                           <td className="px-3 py-2.5 text-slate">{r.site_name}</td>
                           <td className="px-3 py-2.5 font-mono text-xs text-slate">{r.recorded_at}</td>
@@ -685,11 +719,16 @@ function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
                               className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
                                 r.validation_status === "validated"
                                   ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-amber-100 text-amber-800"
+                                  : r.validation_status === "rejected"
+                                    ? "bg-red-100 text-red-800"
+                                    : "bg-amber-100 text-amber-800"
                               }`}
                             >
                               {translateEmpStatus(r.validation_status, lang)}
                             </span>
+                            {r.verification_remarks && r.validation_status === "rejected" && (
+                              <p className="mt-0.5 text-[11px] text-red-700">{r.verification_remarks}</p>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -731,14 +770,14 @@ function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
 // ─── MODULE 03: DUTY SHIFTS ───────────────────────────────────────────────────
 
 export function SimpleEmployeeDutyPage() {
-  const { lang, t } = useSimpleEmployee();
+  const { lang, t, homeData } = useSimpleEmployee();
   const qc = useQueryClient();
   const [issueText, setIssueText] = useState("");
   const [showIssue, setShowIssue] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ["employee", "duty"],
-    queryFn: () => api<{ today: string; shifts: any[]; activeDeployment: any; tasks?: any[] }>("/employee/duty"),
+    queryFn: () => api<{ today: string; shifts: any[]; todayDuties?: any[]; activeDeployment: any; tasks?: any[] }>("/employee/duty"),
   });
 
   const completeTaskMut = useMutation({
@@ -768,26 +807,81 @@ export function SimpleEmployeeDutyPage() {
 
   if (isLoading) return <ListSkeleton rows={5} withAction />;
   const dep = data?.activeDeployment;
+  const duty = homeData?.duty || data?.todayDuties?.[0] || data?.shifts?.[0] || dep;
   const shifts = data?.shifts || [];
+  const todayDuties = data?.todayDuties || [];
+  const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const weeklyOffLabel = duty?.weekly_off_days?.length
+    ? duty.weekly_off_days.map((d: number) => dayNames[d]).join(", ")
+    : "None";
 
   const mapHref =
-    dep?.latitude && dep?.longitude
-      ? `https://www.google.com/maps/search/?api=1&query=${dep.latitude},${dep.longitude}`
-      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${dep?.site_name || ""} ${dep?.site_address || ""}`)}`;
+    duty?.latitude && duty?.longitude
+      ? `https://www.google.com/maps/search/?api=1&query=${duty.latitude},${duty.longitude}`
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${duty?.site_name || ""} ${duty?.site_address || ""}`)}`;
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">
       <div className="space-y-4 lg:col-span-5">
         <Card className="space-y-3 p-4 md:p-5">
-          <h1 className="text-lg font-bold text-navy">{t.duty}</h1>
-          {dep ? (
+          <div className="flex items-center justify-between">
+            <h1 className="text-lg font-bold text-navy">{t.duty}</h1>
+            {homeData?.dutyState && (
+              <span className="rounded-full bg-navy/10 px-2.5 py-0.5 text-xs font-bold uppercase text-navy">
+                {String(homeData.dutyState).replace(/_/g, " ")}
+              </span>
+            )}
+          </div>
+          {duty ? (
             <>
-              <div>
-                <p className="text-base font-bold text-navy md:text-lg">{dep.site_name}</p>
-                <p className="text-sm text-slate">{dep.site_address}</p>
-                <p className="mt-1 text-sm font-semibold text-royal">
-                  {dep.shift_start} – {dep.shift_end} ({dep.designation})
-                </p>
+              <div className="space-y-1">
+                {duty.client_name && <p className="text-xs font-semibold uppercase text-slate">{duty.client_name}</p>}
+                <p className="text-base font-bold text-navy md:text-lg">{duty.site_name}</p>
+                <p className="text-sm text-slate">{duty.site_address}{duty.site_city ? `, ${duty.site_city}` : ""}</p>
+                <div className="mt-2 grid grid-cols-2 gap-2 rounded-lg bg-cloud p-3 text-xs">
+                  <div>
+                    <span className="text-slate">Assignment Dates</span>
+                    <p className="font-semibold text-navy">
+                      {String(duty.assignment_start_date || dep?.start_date || "").slice(0, 10)} →{" "}
+                      {duty.assignment_end_date || dep?.end_date ? String(duty.assignment_end_date || dep?.end_date).slice(0, 10) : "Ongoing"}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate">Supervision</span>
+                    <p className="font-semibold text-navy">
+                      {duty.is_admin_managed || (!duty.supervisor_name && !dep?.supervisor_name)
+                        ? "Admin-Managed"
+                        : duty.supervisor_name || dep?.supervisor_name}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate">Shift Timing</span>
+                    <p className="font-semibold text-royal">
+                      {duty.start_time && duty.end_time ? `${duty.start_time} – ${duty.end_time}` : "Pending Shift Assignment"}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate">Duration &amp; Break</span>
+                    <p className="font-semibold text-navy">
+                      {duty.scheduled_duration_minutes ? `${Math.floor(duty.scheduled_duration_minutes / 60)}h ${duty.scheduled_duration_minutes % 60}m` : "—"}
+                      {` · ${duty.break_minutes ?? 0}m break`}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate">Shift Name</span>
+                    <p className="font-semibold text-navy">{duty.shift_name || "Pending"}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate">Weekly Off</span>
+                    <p className="font-semibold text-navy">{weeklyOffLabel}</p>
+                  </div>
+                </div>
+                {(duty.instructions || duty.security_instructions) && (
+                  <div className="rounded-lg border border-navy/10 p-2.5 text-xs text-navy">
+                    <span className="font-bold">Duty Instructions: </span>
+                    {duty.instructions || duty.security_instructions}
+                  </div>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <a
@@ -799,9 +893,9 @@ export function SimpleEmployeeDutyPage() {
                   <MapPin className="h-4 w-4" />
                   {t.openMap}
                 </a>
-                {dep.supervisor_phone ? (
+                {duty.supervisor_phone ? (
                   <a
-                    href={`tel:${dep.supervisor_phone}`}
+                    href={`tel:${duty.supervisor_phone}`}
                     className="flex min-h-[48px] items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 text-sm font-bold text-white"
                   >
                     <Phone className="h-4 w-4" />
@@ -809,18 +903,30 @@ export function SimpleEmployeeDutyPage() {
                   </a>
                 ) : (
                   <div className="flex min-h-[48px] items-center justify-center rounded-lg bg-cloud px-3 text-xs text-slate">
-                    {dep.supervisor_name || t.supervisor}
+                    {duty.is_admin_managed ? "Admin-Managed" : duty.supervisor_name || t.supervisor}
                   </div>
                 )}
               </div>
             </>
           ) : (
-            <p className="text-sm text-slate">{t.noDutyToday}</p>
+            <p className="text-sm text-slate">No active assignment found.</p>
           )}
           <Button variant="outline" className="min-h-[48px] w-full" onClick={() => setShowIssue((v) => !v)}>
             {t.reportDutyProblem}
           </Button>
         </Card>
+
+        {todayDuties.length > 1 && (
+          <Card className="space-y-2 p-4">
+            <p className="text-xs font-bold uppercase text-slate">Today's Scheduled Duties ({todayDuties.length})</p>
+            {todayDuties.map((td: any) => (
+              <div key={td.id} className="rounded-lg border border-navy/10 p-2.5 text-xs">
+                <p className="font-semibold text-navy">{td.shift_name || `${td.start_time}–${td.end_time}`}</p>
+                <p className="text-slate">{td.site_name} · {td.start_time}–{td.end_time}</p>
+              </div>
+            ))}
+          </Card>
+        )}
 
         {showIssue && (
           <Card className="space-y-3 p-4">

@@ -5,6 +5,7 @@ import { db, id, nowIso } from "../db/index.js";
 import { haversineMeters } from "../lib/geo.js";
 import { requireAuth } from "../middleware/auth.js";
 import { auditExtended } from "../services/audit.js";
+import { addDaysIso, computeShiftDurationMinutes, toMinutes } from "../services/shift-scheduler.js";
 
 export const employeeSelfServiceRoutes = new Hono();
 
@@ -15,6 +16,61 @@ function requireEmployeeIdentity(c: any): string | null {
   return user?.employee_id || null;
 }
 
+function getIstDate(d: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
+function getIstMinutes(d: Date = new Date()): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(d);
+  return toMinutes(parts);
+}
+
+function parseWorkingDays(raw: unknown): number[] {
+  if (!raw) return [1, 2, 3, 4, 5, 6, 0];
+  try {
+    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+    }
+  } catch {
+    // ignore
+  }
+  return [1, 2, 3, 4, 5, 6, 0];
+}
+
+function computeWeeklyOffDays(workingDays: number[]): number[] {
+  return [0, 1, 2, 3, 4, 5, 6].filter((d) => !workingDays.includes(d));
+}
+
+function enrichShiftDuty(row: Record<string, any> | undefined | null): Record<string, any> | null {
+  if (!row) return null;
+  const durationMinutes =
+    row.start_time && row.end_time ? computeShiftDurationMinutes(row.start_time, row.end_time) : null;
+  const breakMinutes = Number(row.break_minutes ?? 0);
+  const workingDays = parseWorkingDays(row.working_days);
+  return {
+    ...row,
+    shift_id: row.shift_id || row.id || null,
+    shift_name: row.shift_name || row.name || (row.start_time && row.end_time ? `${row.start_time}–${row.end_time}` : null),
+    scheduled_duration_minutes: durationMinutes,
+    scheduled_work_minutes: durationMinutes !== null ? Math.max(0, durationMinutes - breakMinutes) : null,
+    break_minutes: breakMinutes,
+    working_days: workingDays,
+    weekly_off_days: computeWeeklyOffDays(workingDays),
+    is_admin_managed: !row.supervisor_id && !row.supervisor_name,
+  };
+}
+
 // ─── Home, Preferences & Profile ────────────────────────────────────
 
 employeeSelfServiceRoutes.get("/home", async (c) => {
@@ -22,103 +78,231 @@ employeeSelfServiceRoutes.get("/home", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const today = getIstDate();
+  const yesterday = addDaysIso(today, -1);
 
-  const homeData = await db.prepare(`
-SELECT
-    (SELECT row_to_json(q) FROM (SELECT e.id, e.employee_code, e.full_name, e.designation, e.photo_url, e.phone, e.status,
+  const employee = (await db
+    .prepare(
+      `SELECT e.id, e.employee_code, e.full_name, e.designation, e.photo_url, e.phone, e.status,
               b.name as branch_name, b.phone as branch_phone
        FROM employees e
        LEFT JOIN branches b ON b.id = e.branch_id
-       WHERE e.id = ?) q) AS "employee",
-    (SELECT row_to_json(q) FROM (SELECT sh.id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
+       WHERE e.id = ?`,
+    )
+    .get(empId)) as Record<string, any> | undefined;
+  if (!employee) return c.json({ error: "Employee record not found" }, 404);
+
+  const todayShiftsRaw = (await db
+    .prepare(
+      `SELECT sh.id, sh.id as shift_id, sh.deployment_id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
+              sh.name as shift_name, sh.break_minutes, sh.working_days, sh.instructions,
+              d.start_date as assignment_start_date, d.end_date as assignment_end_date,
+              d.pending_shift_assignment, d.supervisor_id,
               s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
               s.latitude, s.longitude, s.geofence_radius_m, s.security_instructions,
+              cl.id as client_id, cl.name as client_name,
               sup.full_name as supervisor_name, sup.phone as supervisor_phone
        FROM shifts sh
        JOIN client_sites s ON s.id = sh.site_id
+       JOIN clients cl ON cl.id = s.client_id
        LEFT JOIN deployments d ON d.id = sh.deployment_id
-       LEFT JOIN employees sup ON sup.id = d.supervisor_id
-       WHERE sh.employee_id = ? AND sh.shift_date = ? AND sh.status != 'draft'
-       ORDER BY sh.start_time ASC LIMIT 1) q) AS "todayShift",
-    (SELECT row_to_json(q) FROM (SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ? LIMIT 1) q) AS "approvedLeaveToday",
-    (SELECT row_to_json(q) FROM (SELECT id, site_id, recorded_at, validation_status
+       LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
+       WHERE sh.employee_id = ? AND sh.shift_date = ? AND sh.status NOT IN ('draft', 'cancelled')
+       ORDER BY sh.start_time ASC`,
+    )
+    .all(empId, today)) as Array<Record<string, any>>;
+
+  const todayDuties = todayShiftsRaw.map((r) => enrichShiftDuty(r)!);
+
+  const approvedLeaveToday = await db
+    .prepare(`SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ? LIMIT 1`)
+    .get(empId, today, today);
+
+  // Open check-in within last 24h (handles overnight shifts)
+  const openCheckIn = (await db
+    .prepare(
+      `SELECT id, site_id, shift_id, duty_date, recorded_at, validation_status, verification_remarks
        FROM attendance
-       WHERE employee_id = ? AND type = 'check_in' AND NULLIF(recorded_at, '')::timestamptz >= CURRENT_TIMESTAMP - interval '20 hours'
-           AND NULLIF(recorded_at, '')::timestamptz <= CURRENT_TIMESTAMP
-       ORDER BY recorded_at DESC LIMIT 1) q) AS "recentCheckIn",
-    (SELECT COALESCE(json_agg(q), '[]'::json) FROM (SELECT id, title, body, category, read_at, acknowledged_at, created_at
-       FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 5) q) AS "messages",
-    (SELECT COUNT(*) as c FROM notifications WHERE user_id = ? AND read_at IS NULL) AS "unreadCount",
-    (SELECT COUNT(*) as c FROM employee_tasks WHERE employee_id = ? AND status != 'completed') AS "tasksCount"
-  `).get(empId, empId, today, empId, today, today, empId, user.id, user.id, empId);
+       WHERE employee_id = ? AND type = 'check_in'
+         AND NULLIF(recorded_at, '')::timestamptz >= CURRENT_TIMESTAMP - interval '24 hours'
+         AND NULLIF(recorded_at, '')::timestamptz <= CURRENT_TIMESTAMP
+         AND check_out_id IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM attendance co
+           WHERE co.employee_id = attendance.employee_id
+             AND co.site_id = attendance.site_id
+             AND co.type = 'check_out'
+             AND (co.check_in_id = attendance.id OR NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(attendance.recorded_at, '')::timestamptz)
+         )
+       ORDER BY recorded_at DESC LIMIT 1`,
+    )
+    .get(empId)) as Record<string, any> | undefined;
 
-  if (!homeData) throw new Error("Employee home unavailable");
+  const latestTodayCheckIn = (await db
+    .prepare(
+      `SELECT id, site_id, shift_id, duty_date, recorded_at, validation_status, verification_remarks, check_out_id
+       FROM attendance
+       WHERE employee_id = ? AND type = 'check_in' AND COALESCE(duty_date, substr(recorded_at, 1, 10)) IN (?, ?)
+       ORDER BY recorded_at DESC LIMIT 1`,
+    )
+    .get(empId, today, yesterday)) as Record<string, any> | undefined;
 
-  const employee = homeData.employee ?? undefined;
-  const todayShift = homeData.todayShift ?? undefined;
-  const approvedLeaveToday = homeData.approvedLeaveToday ?? undefined;
-  const recentCheckIn = homeData.recentCheckIn ?? undefined;
-  const messages = homeData.messages ?? [];
-  const unreadCount = Number(homeData.unreadCount ?? 0);
-  const tasksCount = Number(homeData.tasksCount ?? 0);
+  const activeCheckIn = openCheckIn || latestTodayCheckIn || null;
 
-  if (!employee) return c.json({ error: "Employee record not found" }, 404);
-
-  // Active shift today or active deployment
-
-  const activeDeployment =
-    todayShift ||
-    (await db
-      .prepare(
-        `SELECT d.id as deployment_id, d.shift_start as start_time, d.shift_end as end_time,
-                s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
-                s.latitude, s.longitude, s.geofence_radius_m, s.security_instructions,
-                sup.full_name as supervisor_name, sup.phone as supervisor_phone
-         FROM deployments d
-         JOIN client_sites s ON s.id = d.site_id
-         LEFT JOIN employees sup ON sup.id = d.supervisor_id
-         JOIN contracts ct ON ct.id = d.contract_id
-         WHERE d.employee_id = ? AND d.status = 'active' AND ct.status = 'active'
-           AND d.start_date <= ? AND (d.end_date IS NULL OR d.end_date >= ?)
-           AND ct.start_date <= ? AND ct.end_date >= ?
-         ORDER BY d.created_at DESC LIMIT 1`,
-      )
-      .get(empId, today, today, today, today) as any);
-
-  // Latest check-in / check-out within last 24h (supports overnight shifts)
-
-  const matchingCheckOut = recentCheckIn
-    ? (await db
+  const matchingCheckOut = activeCheckIn
+    ? ((await db
         .prepare(
-          `SELECT id, recorded_at, validation_status
+          `SELECT id, recorded_at, validation_status, verification_remarks, actual_work_minutes, short_minutes, potential_overtime_minutes
            FROM attendance
-           WHERE employee_id = ? AND site_id = ? AND type = 'check_out' AND NULLIF(recorded_at, '')::timestamptz >= NULLIF(?, '')::timestamptz
+           WHERE employee_id = ? AND site_id = ? AND type = 'check_out'
+             AND (check_in_id = ? OR NULLIF(recorded_at, '')::timestamptz >= NULLIF(?, '')::timestamptz)
            ORDER BY recorded_at DESC LIMIT 1`,
         )
-        .get(empId, recentCheckIn.site_id, recentCheckIn.recorded_at) as any)
+        .get(empId, activeCheckIn.site_id, activeCheckIn.id, activeCheckIn.recorded_at)) as Record<string, any> | undefined)
     : undefined;
 
-  let dutyState: "not_started" | "checked_in" | "completed" | "pending_verification" | "no_duty" | "on_leave" =
-    "no_duty";
-  if (approvedLeaveToday) {
-    dutyState = "on_leave";
-  } else if (!activeDeployment) {
-    dutyState = "no_duty";
-  } else if (recentCheckIn && !matchingCheckOut) {
-    dutyState = "checked_in";
-  } else if (recentCheckIn && matchingCheckOut) {
-    dutyState = "completed";
-  } else {
-    dutyState = "not_started";
+  const activeDeploymentRaw = (await db
+    .prepare(
+      `SELECT d.id as deployment_id, d.start_date as assignment_start_date, d.end_date as assignment_end_date,
+              d.pending_shift_assignment, d.supervisor_id, d.shift_start as start_time, d.shift_end as end_time,
+              s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
+              s.latitude, s.longitude, s.geofence_radius_m, s.security_instructions,
+              cl.id as client_id, cl.name as client_name,
+              sup.full_name as supervisor_name, sup.phone as supervisor_phone
+       FROM deployments d
+       JOIN client_sites s ON s.id = d.site_id
+       JOIN clients cl ON cl.id = s.client_id
+       LEFT JOIN employees sup ON sup.id = d.supervisor_id
+       JOIN contracts ct ON ct.id = d.contract_id
+       WHERE d.employee_id = ? AND d.status = 'active' AND ct.status IN ('active', 'approved')
+         AND d.start_date <= ? AND (d.end_date IS NULL OR d.end_date >= ?)
+         AND ct.start_date <= ? AND ct.end_date >= ?
+       ORDER BY d.created_at DESC LIMIT 1`,
+    )
+    .get(empId, today, today, today, today)) as Record<string, any> | undefined;
+
+  // Pick today's relevant shift: open check-in's shift first, then first non-completed shift today, else first today shift, else upcoming shift
+  let activeShiftDuty: Record<string, any> | null = null;
+  if (openCheckIn?.shift_id) {
+    const openShiftRow = (await db
+      .prepare(
+        `SELECT sh.id, sh.id as shift_id, sh.deployment_id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
+                sh.name as shift_name, sh.break_minutes, sh.working_days, sh.instructions,
+                d.start_date as assignment_start_date, d.end_date as assignment_end_date,
+                d.pending_shift_assignment, d.supervisor_id,
+                s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
+                s.latitude, s.longitude, s.geofence_radius_m, s.security_instructions,
+                cl.id as client_id, cl.name as client_name,
+                sup.full_name as supervisor_name, sup.phone as supervisor_phone
+         FROM shifts sh
+         JOIN client_sites s ON s.id = sh.site_id
+         JOIN clients cl ON cl.id = s.client_id
+         LEFT JOIN deployments d ON d.id = sh.deployment_id
+         LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
+         WHERE sh.id = ?`,
+      )
+      .get(openCheckIn.shift_id)) as Record<string, any> | undefined;
+    activeShiftDuty = enrichShiftDuty(openShiftRow);
+  }
+  if (!activeShiftDuty && todayDuties.length > 0) {
+    activeShiftDuty = todayDuties.find((s) => s.status === "scheduled") || todayDuties[0];
   }
 
-  const patrolCount = activeDeployment?.site_id
-    ? (
-        await db.prepare(`SELECT COUNT(*) as c FROM patrol_checkpoints WHERE site_id = ?`).get(activeDeployment.site_id) as {
-          c: number;
+  const upcomingShiftRaw = !activeShiftDuty
+    ? ((await db
+        .prepare(
+          `SELECT sh.id, sh.id as shift_id, sh.deployment_id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
+                  sh.name as shift_name, sh.break_minutes, sh.working_days, sh.instructions,
+                  d.start_date as assignment_start_date, d.end_date as assignment_end_date,
+                  d.pending_shift_assignment, d.supervisor_id,
+                  s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
+                  s.latitude, s.longitude, s.geofence_radius_m, s.security_instructions,
+                  cl.id as client_id, cl.name as client_name,
+                  sup.full_name as supervisor_name, sup.phone as supervisor_phone
+           FROM shifts sh
+           JOIN client_sites s ON s.id = sh.site_id
+           JOIN clients cl ON cl.id = s.client_id
+           LEFT JOIN deployments d ON d.id = sh.deployment_id
+           LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
+           WHERE sh.employee_id = ? AND sh.shift_date > ? AND sh.status NOT IN ('draft', 'cancelled')
+           ORDER BY sh.shift_date ASC, sh.start_time ASC LIMIT 1`,
+        )
+        .get(empId, today)) as Record<string, any> | undefined)
+    : undefined;
+
+  const duty =
+    activeShiftDuty ||
+    enrichShiftDuty(upcomingShiftRaw) ||
+    (activeDeploymentRaw
+      ? {
+          ...activeDeploymentRaw,
+          shift_id: null,
+          shift_name: null,
+          start_time: null,
+          end_time: null,
+          scheduled_duration_minutes: null,
+          break_minutes: 0,
+          working_days: [1, 2, 3, 4, 5, 6, 0],
+          weekly_off_days: [],
+          is_admin_managed: !activeDeploymentRaw.supervisor_id && !activeDeploymentRaw.supervisor_name,
         }
-      ).c
+      : null);
+
+  let dutyState:
+    | "no_assignment"
+    | "pending_shift_assignment"
+    | "upcoming_duty"
+    | "ready_to_start"
+    | "on_duty"
+    | "duty_completed"
+    | "pending_verification"
+    | "approved"
+    | "rejected"
+    | "weekly_off"
+    | "authorized_leave" = "no_assignment";
+
+  if (approvedLeaveToday) {
+    dutyState = "authorized_leave";
+  } else if (openCheckIn && !matchingCheckOut) {
+    dutyState = "on_duty";
+  } else if (activeCheckIn && matchingCheckOut && (!activeShiftDuty || activeCheckIn.duty_date === today || activeCheckIn.shift_id === activeShiftDuty?.shift_id)) {
+    const vStatus = String(matchingCheckOut.validation_status || activeCheckIn.validation_status || "");
+    if (vStatus === "validated" || vStatus === "approved") {
+      dutyState = "approved";
+    } else if (vStatus === "rejected") {
+      dutyState = "rejected";
+    } else if (["pending", "needs_review", "pending_verification"].includes(vStatus)) {
+      dutyState = "pending_verification";
+    } else {
+      dutyState = "duty_completed";
+    }
+  } else if (!activeDeploymentRaw && !activeShiftDuty && !upcomingShiftRaw) {
+    dutyState = "no_assignment";
+  } else if (activeShiftDuty) {
+    dutyState = "ready_to_start";
+  } else if (upcomingShiftRaw) {
+    const workingDays = parseWorkingDays(upcomingShiftRaw.working_days);
+    const todayWd = new Date(`${today}T00:00:00Z`).getUTCDay();
+    if (!workingDays.includes(todayWd) && upcomingShiftRaw.recurring !== 0) {
+      dutyState = "weekly_off";
+    } else {
+      dutyState = "upcoming_duty";
+    }
+  } else if (activeDeploymentRaw?.pending_shift_assignment === 1 || !activeShiftDuty) {
+    dutyState = "pending_shift_assignment";
+  }
+
+  const messages = await db
+    .prepare(`SELECT id, title, body, category, read_at, acknowledged_at, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 5`)
+    .all(user.id);
+  const unreadRow = (await db
+    .prepare(`SELECT COUNT(*) as c FROM notifications WHERE user_id = ? AND read_at IS NULL`)
+    .get(user.id)) as { c?: number } | undefined;
+  const tasksRow = (await db
+    .prepare(`SELECT COUNT(*) as c FROM employee_tasks WHERE employee_id = ? AND status != 'completed'`)
+    .get(empId)) as { c?: number } | undefined;
+  const patrolCount = duty?.site_id
+    ? Number(((await db.prepare(`SELECT COUNT(*) as c FROM patrol_checkpoints WHERE site_id = ?`).get(duty.site_id)) as { c?: number })?.c ?? 0)
     : 0;
 
   return c.json({
@@ -126,12 +310,16 @@ SELECT
     locale: user.locale || "hi",
     audioAssist: (user as any).audio_assist !== 0,
     employee,
-    duty: activeDeployment || null,
+    duty,
+    todayDuties,
     dutyState,
-    recentCheckIn: recentCheckIn || null,
+    canStartDuty: dutyState === "ready_to_start",
+    canEndDuty: dutyState === "on_duty",
+    recentCheckIn: activeCheckIn,
     recentCheckOut: matchingCheckOut || null,
-    hasAssignedTasks: tasksCount > 0 || patrolCount > 0,
-    unreadCount,
+    rejectionReason: dutyState === "rejected" ? (matchingCheckOut?.verification_remarks || activeCheckIn?.verification_remarks || null) : null,
+    hasAssignedTasks: Number(tasksRow?.c ?? 0) > 0 || patrolCount > 0,
+    unreadCount: Number(unreadRow?.c ?? 0),
     importantMessages: messages,
   });
 });
@@ -243,37 +431,52 @@ employeeSelfServiceRoutes.post("/profile/change-requests", async (c) => {
 employeeSelfServiceRoutes.get("/duty", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getIstDate();
 
-  const shifts = await db
+  const shiftsRaw = (await db
     .prepare(
-      `SELECT sh.id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
+      `SELECT sh.id, sh.id as shift_id, sh.deployment_id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
+              sh.name as shift_name, sh.break_minutes, sh.working_days, sh.instructions, sh.recurring,
+              d.start_date as assignment_start_date, d.end_date as assignment_end_date,
+              d.supervisor_id,
               s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
               s.latitude, s.longitude, s.security_instructions,
+              cl.id as client_id, cl.name as client_name,
               d.designation, sup.full_name as supervisor_name, sup.phone as supervisor_phone
        FROM shifts sh
        JOIN client_sites s ON s.id = sh.site_id
+       JOIN clients cl ON cl.id = s.client_id
        LEFT JOIN deployments d ON d.id = sh.deployment_id
-       LEFT JOIN employees sup ON sup.id = d.supervisor_id
-       WHERE sh.employee_id = ? AND sh.shift_date >= ? AND sh.status != 'draft'
+       LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
+       WHERE sh.employee_id = ? AND sh.shift_date >= ? AND sh.status NOT IN ('draft', 'cancelled')
        ORDER BY sh.shift_date ASC, sh.start_time ASC
-       LIMIT 30`,
+       LIMIT 60`,
     )
-    .all(empId, today) as any[];
+    .all(empId, today)) as Array<Record<string, any>>;
 
-  const deployment = await db
+  const shifts = shiftsRaw.map((s) => enrichShiftDuty(s)!);
+  const todayDuties = shifts.filter((s) => String(s.shift_date).slice(0, 10) === today);
+
+  const deploymentRaw = (await db
     .prepare(
-      `SELECT d.id, d.designation, d.shift_start, d.shift_end, d.start_date,
+      `SELECT d.id, d.designation, d.shift_start, d.shift_end, d.start_date, d.end_date,
+              d.pending_shift_assignment, d.supervisor_id,
               s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
               s.latitude, s.longitude, s.security_instructions,
+              cl.id as client_id, cl.name as client_name,
               sup.full_name as supervisor_name, sup.phone as supervisor_phone
        FROM deployments d
        JOIN client_sites s ON s.id = d.site_id
+       JOIN clients cl ON cl.id = s.client_id
        LEFT JOIN employees sup ON sup.id = d.supervisor_id
        WHERE d.employee_id = ? AND d.status = 'active'
        ORDER BY d.created_at DESC LIMIT 1`,
     )
-    .get(empId);
+    .get(empId)) as Record<string, any> | undefined;
+
+  const activeDeployment = deploymentRaw
+    ? { ...deploymentRaw, is_admin_managed: !deploymentRaw.supervisor_id && !deploymentRaw.supervisor_name }
+    : null;
 
   const tasks = await db
     .prepare(
@@ -285,7 +488,7 @@ employeeSelfServiceRoutes.get("/duty", async (c) => {
     )
     .all(empId);
 
-  return c.json({ today, shifts, activeDeployment: deployment || null, tasks });
+  return c.json({ today, shifts, todayDuties, activeDeployment, tasks });
 });
 
 employeeSelfServiceRoutes.post("/duty/issues", async (c) => {
@@ -317,6 +520,7 @@ employeeSelfServiceRoutes.post("/duty/issues", async (c) => {
 
 export const attendanceActionSchema = z.object({
   siteId: z.string().min(1),
+  shiftId: z.string().optional(),
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
   accuracyMeters: z.number().nonnegative().optional(),
@@ -325,9 +529,8 @@ export const attendanceActionSchema = z.object({
 
 export async function performAttendanceCheck(userId: string, empId: string, type: "check_in" | "check_out", data: z.infer<typeof attendanceActionSchema>) {
   await db.prepare(`SELECT id FROM employees WHERE id = ? FOR UPDATE`).get(empId);
-  const dutyDate = new Date().toLocaleDateString("en-CA", {
-    timeZone: "Asia/Kolkata"
-  });
+  const nowDate = new Date();
+  const dutyDate = getIstDate(nowDate);
 
   const period = await db.prepare(`
     SELECT status FROM attendance_periods
@@ -338,38 +541,47 @@ export async function performAttendanceCheck(userId: string, empId: string, type
     return { status: 409 as const, body: { error: "Attendance period is finalized" } };
   }
 
-  const site = await db.prepare(`
-    SELECT s.*,
-      EXISTS (
-        SELECT 1 FROM deployments d
-        JOIN contracts ct ON ct.id = d.contract_id
-        JOIN employees e ON e.id = d.employee_id
-        JOIN clients cl ON cl.id = s.client_id
-        WHERE d.employee_id = ?
-          AND d.site_id = s.id
-          AND d.status = 'active'
-          AND e.status = 'active'
-          AND e.organization_id = cl.organization_id
-          AND ct.client_id = s.client_id
-          AND ct.status = 'active'
-          AND d.start_date <= ?
-          AND ct.start_date <= ?
-          AND ct.end_date >= ?
-      ) AS has_assignment
+  const site = (await db.prepare(`
+    SELECT s.*, cl.organization_id
     FROM client_sites s
+    JOIN clients cl ON cl.id = s.client_id
     WHERE s.id = ?
-  `).get(empId, dutyDate, dutyDate, dutyDate, data.siteId) as any;
+  `).get(data.siteId)) as any;
 
   if (!site) return { status: 404 as const, body: { error: "Duty location not found" } };
 
-  if (!site.has_assignment) return { status: 403 as const, body: { error: "You are not assigned to this duty location" } };
+  const activeDeployment = (await db.prepare(`
+    SELECT d.id, d.client_id, d.supervisor_id, d.pending_shift_assignment
+    FROM deployments d
+    JOIN contracts ct ON ct.id = d.contract_id
+    JOIN employees e ON e.id = d.employee_id
+    WHERE d.employee_id = ?
+      AND d.site_id = ?
+      AND d.status = 'active'
+      AND e.status = 'active'
+      AND e.organization_id = ?
+      AND ct.client_id = ?
+      AND ct.status IN ('active', 'approved')
+      AND d.start_date <= ?
+      AND (d.end_date IS NULL OR d.end_date >= ?)
+      AND ct.start_date <= ?
+      AND ct.end_date >= ?
+    ORDER BY d.created_at DESC
+    LIMIT 1
+  `).get(empId, site.id, site.organization_id, site.client_id, dutyDate, dutyDate, dutyDate, dutyDate)) as any;
 
-  const openCheckIn = await db.prepare(`
-    SELECT a.id, a.recorded_at
+  if (!activeDeployment) {
+    return { status: 403 as const, body: { error: "You do not have an active assignment at this duty location" } };
+  }
+
+  // Prevent conflicting active duties across any site
+  const anyOpenCheckIn = (await db.prepare(`
+    SELECT a.id, a.site_id, a.shift_id, a.duty_date, a.recorded_at,
+           a.scheduled_start_time, a.scheduled_end_time, a.scheduled_work_minutes
     FROM attendance a
     WHERE a.employee_id = ?
-      AND a.site_id = ?
       AND a.type = 'check_in'
+      AND a.check_out_id IS NULL
       AND NULLIF(a.recorded_at, '')::timestamptz
           BETWEEN statement_timestamp() - interval '24 hours'
           AND statement_timestamp()
@@ -378,30 +590,59 @@ export async function performAttendanceCheck(userId: string, empId: string, type
         WHERE co.employee_id = a.employee_id
           AND co.site_id = a.site_id
           AND co.type = 'check_out'
-          AND NULLIF(co.recorded_at, '')::timestamptz
-              >= NULLIF(a.recorded_at, '')::timestamptz
-          AND NULLIF(co.recorded_at, '')::timestamptz
-              <= statement_timestamp()
+          AND (co.check_in_id = a.id OR NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(a.recorded_at, '')::timestamptz)
       )
     ORDER BY a.recorded_at DESC
     LIMIT 1
-  `).get(empId, site.id) as { id: string; recorded_at: string } | undefined;
+  `).get(empId)) as Record<string, any> | undefined;
 
-  if (type === "check_in" && openCheckIn) {
+  if (type === "check_in" && anyOpenCheckIn) {
     return {
       status: 409 as const,
-      body: { error: "Already checked in for this duty" }
+      body: { error: "Already checked in for an active duty" },
     };
   }
 
+  const openCheckIn = anyOpenCheckIn && anyOpenCheckIn.site_id === site.id ? anyOpenCheckIn : undefined;
   if (type === "check_out" && !openCheckIn) {
     return {
       status: 400 as const,
-      body: { error: "No active check-in found to end duty" }
+      body: { error: "No active check-in found to end duty" },
     };
   }
 
-  let validationStatus = "validated";
+  // Validate scheduled shift on check-in
+  let targetShift: Record<string, any> | undefined;
+  if (type === "check_in") {
+    targetShift = data.shiftId
+      ? ((await db.prepare(`
+          SELECT * FROM shifts
+          WHERE id = ? AND employee_id = ? AND site_id = ? AND shift_date = ? AND status NOT IN ('draft', 'cancelled')
+        `).get(data.shiftId, empId, site.id, dutyDate)) as Record<string, any> | undefined)
+      : ((await db.prepare(`
+          SELECT * FROM shifts
+          WHERE employee_id = ? AND site_id = ? AND shift_date = ? AND status = 'scheduled'
+          ORDER BY start_time ASC LIMIT 1
+        `).get(empId, site.id, dutyDate)) as Record<string, any> | undefined);
+
+    if (!targetShift) {
+      return {
+        status: 403 as const,
+        body: { error: "No scheduled duty shift found for today; cannot start duty without an assigned shift" },
+      };
+    }
+
+    const approvedLeave = await db.prepare(
+      `SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ? LIMIT 1`,
+    ).get(empId, dutyDate, dutyDate);
+    if (approvedLeave) {
+      return { status: 409 as const, body: { error: "Cannot start duty while on approved leave" } };
+    }
+  } else if (openCheckIn?.shift_id) {
+    targetShift = (await db.prepare(`SELECT * FROM shifts WHERE id = ?`).get(openCheckIn.shift_id)) as Record<string, any> | undefined;
+  }
+
+  let validationStatus = "pending_verification";
   const notes: string[] = [];
   let qrVerified = 0;
 
@@ -432,38 +673,165 @@ export async function performAttendanceCheck(userId: string, empId: string, type
 
   const recordedAt = nowIso();
   const attId = id("att_");
+
+  if (type === "check_in" && targetShift) {
+    const rawShiftDur = computeShiftDurationMinutes(targetShift.start_time, targetShift.end_time);
+    const breakMin = Number(targetShift.break_minutes ?? 0);
+    const scheduledWorkMin = Math.max(1, rawShiftDur - breakMin);
+    const nowMin = getIstMinutes(nowDate);
+    const startMin = toMinutes(targetShift.start_time);
+    const lateMinutes = nowMin > startMin ? nowMin - startMin : 0;
+
+    await db.prepare(
+      `INSERT INTO attendance (
+         id, employee_id, site_id, shift_id, deployment_id, client_id, supervisor_id,
+         type, recorded_at, duty_date, scheduled_start_time, scheduled_end_time, scheduled_work_minutes,
+         server_validated, validation_status, latitude, longitude, accuracy_meters, qr_verified, late_minutes, notes
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'check_in', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      attId,
+      empId,
+      site.id,
+      targetShift.id,
+      activeDeployment.id,
+      activeDeployment.client_id,
+      targetShift.supervisor_id ?? activeDeployment.supervisor_id ?? null,
+      recordedAt,
+      String(targetShift.shift_date).slice(0, 10),
+      targetShift.start_time,
+      targetShift.end_time,
+      scheduledWorkMin,
+      validationStatus,
+      data.latitude ?? null,
+      data.longitude ?? null,
+      data.accuracyMeters ?? null,
+      qrVerified,
+      lateMinutes,
+      notes.join("; ") || null,
+    );
+
+    await auditExtended({
+      actorUserId: userId,
+      action: "employee_attendance_check_in",
+      entityType: "attendance",
+      entityId: attId,
+      newValue: { siteId: site.id, shiftId: targetShift.id, validationStatus, recordedAt },
+    });
+
+    return {
+      status: 201 as const,
+      body: {
+        id: attId,
+        type,
+        recordedAt,
+        validationStatus,
+        dutyState: "on_duty",
+        siteName: site.name,
+        shiftId: targetShift.id,
+      },
+    };
+  }
+
+  // Check-out: compute actual elapsed, short, and potential overtime preserving actual timestamps
+  const checkInMs = Date.parse(openCheckIn!.recorded_at);
+  const checkOutMs = Date.parse(recordedAt);
+  if (!Number.isFinite(checkInMs) || checkOutMs <= checkInMs) {
+    return { status: 400 as const, body: { error: "Invalid chronological check-out timestamp" } };
+  }
+
+  const elapsedMinutes = Math.max(0, Math.round((checkOutMs - checkInMs) / 60000));
+  const breakMin = Number(targetShift?.break_minutes ?? 0);
+  const scheduledWorkMin =
+    Number(openCheckIn?.scheduled_work_minutes) ||
+    (targetShift ? Math.max(1, computeShiftDurationMinutes(targetShift.start_time, targetShift.end_time) - breakMin) : 480);
+  const effectiveBreak = breakMin > 0 && elapsedMinutes > breakMin + 60 ? breakMin : 0;
+  const actualWorkMinutes = Math.max(0, elapsedMinutes - effectiveBreak);
+  const shortMinutes = Math.max(0, scheduledWorkMin - actualWorkMinutes);
+  const potentialOvertimeMinutes = Math.max(0, actualWorkMinutes - scheduledWorkMin);
+  const origDutyDate = openCheckIn?.duty_date || (targetShift ? String(targetShift.shift_date).slice(0, 10) : dutyDate);
+
   await db.prepare(
     `INSERT INTO attendance (
-       id, employee_id, site_id, type, recorded_at, server_validated, validation_status,
-       latitude, longitude, accuracy_meters, qr_verified, notes, check_in_id
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       id, employee_id, site_id, shift_id, deployment_id, client_id, supervisor_id,
+       type, recorded_at, duty_date, scheduled_start_time, scheduled_end_time, scheduled_work_minutes,
+       actual_work_minutes, short_minutes, potential_overtime_minutes, overtime_minutes,
+       server_validated, validation_status, latitude, longitude, accuracy_meters, qr_verified, notes, check_in_id
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'check_out', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     attId,
     empId,
     site.id,
-    type,
+    openCheckIn?.shift_id ?? null,
+    activeDeployment.id,
+    activeDeployment.client_id,
+    targetShift?.supervisor_id ?? activeDeployment.supervisor_id ?? null,
     recordedAt,
-    validationStatus === "validated" ? 1 : 0,
+    origDutyDate,
+    openCheckIn?.scheduled_start_time ?? targetShift?.start_time ?? null,
+    openCheckIn?.scheduled_end_time ?? targetShift?.end_time ?? null,
+    scheduledWorkMin,
+    actualWorkMinutes,
+    shortMinutes,
+    potentialOvertimeMinutes,
+    potentialOvertimeMinutes,
     validationStatus,
     data.latitude ?? null,
     data.longitude ?? null,
     data.accuracyMeters ?? null,
     qrVerified,
     notes.join("; ") || null,
-    type === "check_out" ? openCheckIn?.id ?? null : null,
+    openCheckIn!.id,
   );
+
+  // Pair check-in with check-out and propagate duration + pending verification status
+  await db.prepare(
+    `UPDATE attendance
+     SET check_out_id = ?, actual_work_minutes = ?, short_minutes = ?,
+         potential_overtime_minutes = ?, overtime_minutes = ?, validation_status = ?
+     WHERE id = ?`,
+  ).run(
+    attId,
+    actualWorkMinutes,
+    shortMinutes,
+    potentialOvertimeMinutes,
+    potentialOvertimeMinutes,
+    validationStatus,
+    openCheckIn!.id,
+  );
+
+  if (openCheckIn?.shift_id) {
+    await db.prepare(`UPDATE shifts SET status = 'completed', updated_at = ? WHERE id = ?`).run(recordedAt, openCheckIn.shift_id);
+  }
 
   await auditExtended({
     actorUserId: userId,
-    action: `employee_attendance_${type}`,
+    action: "employee_attendance_check_out",
     entityType: "attendance",
     entityId: attId,
-    newValue: { siteId: site.id, validationStatus, recordedAt },
+    newValue: {
+      siteId: site.id,
+      checkInId: openCheckIn!.id,
+      actualWorkMinutes,
+      shortMinutes,
+      potentialOvertimeMinutes,
+      validationStatus,
+      recordedAt,
+    },
   });
 
   return {
     status: 201 as const,
-    body: { id: attId, type, recordedAt, validationStatus, siteName: site.name },
+    body: {
+      id: attId,
+      type,
+      recordedAt,
+      validationStatus,
+      dutyState: "pending_verification",
+      siteName: site.name,
+      actualWorkMinutes,
+      shortMinutes,
+      potentialOvertimeMinutes,
+    },
   };
 }
 
@@ -537,8 +905,8 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
       return c.json({ error: "Attendance period is finalized" }, 409);
     }
 
-    const deployment = await db.prepare(`
-      SELECT d.id
+    const deployment = (await db.prepare(`
+      SELECT d.id, d.client_id, d.supervisor_id
       FROM deployments d
       JOIN contracts ct ON ct.id = d.contract_id
       JOIN employees e ON e.id = d.employee_id
@@ -550,16 +918,17 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
         AND e.status = 'active'
         AND e.organization_id = cl.organization_id
         AND ct.client_id = s.client_id
-        AND ct.status = 'active'
+        AND ct.status IN ('active', 'approved')
         AND d.start_date <= ?
+        AND (d.end_date IS NULL OR d.end_date >= ?)
         AND ct.start_date <= ?
         AND ct.end_date >= ?
       LIMIT 1
-    `).get(empId, d.siteId, dutyDate, dutyDate, dutyDate);
+    `).get(empId, d.siteId, dutyDate, dutyDate, dutyDate, dutyDate)) as { id: string; client_id: string; supervisor_id: string | null } | undefined;
     if (!deployment) return c.json({ error: "You are not assigned to this duty location" }, 403);
 
     const latest = await db.prepare(`
-      SELECT id, type, recorded_at
+      SELECT id, type, recorded_at, shift_id, duty_date, scheduled_start_time, scheduled_end_time, scheduled_work_minutes
       FROM attendance
       WHERE employee_id = ?
         AND site_id = ?
@@ -570,6 +939,11 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
       id: string;
       type: string;
       recorded_at: string;
+      shift_id?: string | null;
+      duty_date?: string | null;
+      scheduled_start_time?: string | null;
+      scheduled_end_time?: string | null;
+      scheduled_work_minutes?: number | null;
     } | undefined;
 
     if (latest &&
@@ -596,15 +970,76 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
       return c.json({ error: "Duty exceeds 24 hours; correction required" }, 409);
     }
 
+    const shiftForDate = d.type === "check_in"
+      ? ((await db.prepare(
+          `SELECT * FROM shifts WHERE employee_id = ? AND site_id = ? AND shift_date = ? AND status NOT IN ('draft', 'cancelled') ORDER BY start_time ASC LIMIT 1`,
+        ).get(empId, d.siteId, dutyDate)) as Record<string, any> | undefined)
+      : latest?.shift_id
+        ? ((await db.prepare(`SELECT * FROM shifts WHERE id = ?`).get(latest.shift_id)) as Record<string, any> | undefined)
+        : undefined;
+
+    if (d.type === "check_in" && !shiftForDate) {
+      return c.json({ error: "No scheduled shift found for offline attendance date" }, 403);
+    }
+
+    const shiftBreak = Number(shiftForDate?.break_minutes ?? 0);
+    const scheduledWorkMin =
+      Number(latest?.scheduled_work_minutes) ||
+      (shiftForDate ? Math.max(1, computeShiftDurationMinutes(shiftForDate.start_time, shiftForDate.end_time) - shiftBreak) : null);
+
+    let actualWorkMinutes: number | null = null;
+    let shortMinutes: number | null = null;
+    let potentialOvertimeMinutes: number | null = null;
+    if (d.type === "check_out" && latest) {
+      const elapsed = Math.max(0, Math.round((recordedTime.getTime() - Date.parse(latest.recorded_at)) / 60000));
+      const effBreak = shiftBreak > 0 && elapsed > shiftBreak + 60 ? shiftBreak : 0;
+      actualWorkMinutes = Math.max(0, elapsed - effBreak);
+      const targetMin = scheduledWorkMin ?? 480;
+      shortMinutes = Math.max(0, targetMin - actualWorkMinutes);
+      potentialOvertimeMinutes = Math.max(0, actualWorkMinutes - targetMin);
+    }
+
     const attId = id("att_");
     await db.prepare(
       `INSERT INTO attendance (
-         id, employee_id, site_id, type, recorded_at, server_validated, validation_status,
+         id, employee_id, site_id, shift_id, deployment_id, client_id, supervisor_id,
+         type, recorded_at, duty_date, scheduled_start_time, scheduled_end_time, scheduled_work_minutes,
+         actual_work_minutes, short_minutes, potential_overtime_minutes, overtime_minutes,
+         server_validated, validation_status, flagged, flag_reason,
          latitude, longitude, accuracy_meters, source, notes, check_in_id
-       ) VALUES (?, ?, ?, ?, ?, 0, 'needs_review', ?, ?, ?, 'offline_sync', ?, ?)`,
-    ).run(attId, empId, d.siteId, d.type, recordedAt, d.latitude ?? null, d.longitude ?? null, d.accuracyMeters ?? null,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'needs_review', 1, 'Offline sync pending review', ?, ?, ?, 'offline_sync', ?, ?)`,
+    ).run(
+      attId,
+      empId,
+      d.siteId,
+      shiftForDate?.id ?? latest?.shift_id ?? null,
+      deployment.id,
+      deployment.client_id,
+      shiftForDate?.supervisor_id ?? deployment.supervisor_id ?? null,
+      recordedAt,
+      latest?.duty_date ?? dutyDate,
+      latest?.scheduled_start_time ?? shiftForDate?.start_time ?? null,
+      latest?.scheduled_end_time ?? shiftForDate?.end_time ?? null,
+      scheduledWorkMin,
+      actualWorkMinutes,
+      shortMinutes,
+      potentialOvertimeMinutes,
+      potentialOvertimeMinutes ?? 0,
+      d.latitude ?? null,
+      d.longitude ?? null,
+      d.accuracyMeters ?? null,
       `Offline attempt at ${d.offlineRecordedAt} — pending verification`,
-      d.type === "check_out" ? latest?.id ?? null : null);
+      d.type === "check_out" ? latest?.id ?? null : null,
+    );
+
+    if (d.type === "check_out" && latest) {
+      await db.prepare(
+        `UPDATE attendance
+         SET check_out_id = ?, actual_work_minutes = ?, short_minutes = ?,
+             potential_overtime_minutes = ?, overtime_minutes = ?, validation_status = 'needs_review', flagged = 1
+         WHERE id = ?`,
+      ).run(attId, actualWorkMinutes, shortMinutes, potentialOvertimeMinutes, potentialOvertimeMinutes ?? 0, latest.id);
+    }
 
     const syncId = id("eas_");
     await db.prepare(
@@ -625,11 +1060,15 @@ employeeSelfServiceRoutes.get("/attendance/history", async (c) => {
       (
         SELECT COALESCE(json_agg(q ORDER BY q.recorded_at DESC), '[]'::json)
         FROM (
-          SELECT a.id, a.type, a.recorded_at, a.validation_status,
-                 a.late_minutes, a.overtime_minutes, a.notes,
-                 s.name as site_name
+          SELECT a.id, a.type, a.recorded_at, a.duty_date, a.validation_status, a.verification_remarks, a.verified_at,
+                 a.scheduled_start_time, a.scheduled_end_time, a.scheduled_work_minutes,
+                 a.actual_work_minutes, a.short_minutes, a.potential_overtime_minutes,
+                 a.late_minutes, a.overtime_minutes, a.notes, a.source,
+                 s.name as site_name, cl.name as client_name, sh.name as shift_name
           FROM attendance a
           JOIN client_sites s ON s.id = a.site_id
+          LEFT JOIN clients cl ON cl.id = s.client_id
+          LEFT JOIN shifts sh ON sh.id = a.shift_id
           WHERE a.employee_id = ?
           ORDER BY a.recorded_at DESC
           LIMIT 60

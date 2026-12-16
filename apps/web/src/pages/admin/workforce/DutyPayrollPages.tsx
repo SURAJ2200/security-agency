@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import {
   AttendanceCorrectionsPage,
   AttendanceFinalizationPage,
+  ConsolidatedAttendancePage,
   DailyAttendancePage,
   LiveAttendancePage,
   MonthlyAttendancePage,
@@ -93,23 +94,25 @@ export function ShiftRosterPage() {
 }
 
 export function AttendanceMonitorPage() {
-  const [sub, setSub] = useState<"live" | "daily">("live");
+  const [sub, setSub] = useState<"consolidated" | "live" | "daily">("consolidated");
   return (
     <div className="space-y-5">
       <PageHeader
         title="Attendance"
-        description="Monitor live check-ins, GPS verification, approvals, rejections and daily manual attendance."
+        description="Consolidated attendance verification, GPS evidence, actual/short/overtime hours, rejections and manual overrides."
         breadcrumbs={[{ label: "Duty & Payroll" }, { label: "Attendance" }]}
       />
       <SubTabBar
         active={sub}
         onChange={setSub}
         tabs={[
-          { id: "live", label: "Live Attendance & Verification" },
-          { id: "daily", label: "Daily Attendance & Manual Entry" },
+          { id: "consolidated", label: "Attendance Verification" },
+          { id: "live", label: "Live Stream" },
+          { id: "daily", label: "Daily & Manual Entry" },
         ]}
       />
       <EmbeddedSection>
+        {sub === "consolidated" && <ConsolidatedAttendancePage />}
         {sub === "live" && <LiveAttendancePage />}
         {sub === "daily" && <DailyAttendancePage />}
       </EmbeddedSection>

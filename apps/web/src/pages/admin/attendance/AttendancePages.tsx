@@ -1,17 +1,422 @@
 import { AttendanceLocation } from "@/components/admin/AttendanceLocation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Lock, Plus, Unlock } from "lucide-react";
-import { useState } from "react";
+import { CheckCircle2, Lock, MapPin, Plus, Unlock, XCircle } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { DataTable } from "@/components/admin/DataTable";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+
+function formatHoursFromMinutes(mins: number | null | undefined): string {
+  if (mins === null || mins === undefined) return "—";
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${h}h ${String(m).padStart(2, "0")}m`;
+}
+
+function GpsMapLink({ lat, lng, accuracy, label }: { lat?: number | null; lng?: number | null; accuracy?: number | null; label: string }) {
+  if (lat == null || lng == null) return <span className="text-[11px] text-slategray">{label}: No GPS</span>;
+  return (
+    <a
+      href={`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 text-[11px] font-medium text-royal hover:underline"
+    >
+      <MapPin className="h-3 w-3" />
+      {label}: {Number(lat).toFixed(4)}, {Number(lng).toFixed(4)}
+      {accuracy != null ? ` (±${Math.round(accuracy)}m)` : ""}
+    </a>
+  );
+}
+
+export function ConsolidatedAttendancePage() {
+  const { can } = useAuth();
+  const qc = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<"today" | "pending" | "approved" | "rejected" | "incomplete" | "corrections" | "historical">("today");
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [clientId, setClientId] = useState(searchParams.get("clientId") || "");
+  const [siteId, setSiteId] = useState(searchParams.get("siteId") || "");
+  const [supervisorId, setSupervisorId] = useState("");
+  const [employeeSearch, setEmployeeSearch] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [rejectModal, setRejectModal] = useState<{ ids: string[]; label: string } | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+
+  const { data: clientsData } = useQuery({
+    queryKey: ["att-clients-filter"],
+    queryFn: () => api<{ clients: any[] }>("/clients/admin"),
+  });
+  const { data: sitesData } = useQuery({
+    queryKey: ["att-sites-filter"],
+    queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites"),
+  });
+
+  const effectiveApiTab = tab === "historical" ? "all" : tab;
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["attendance-consolidated", effectiveApiTab, date, clientId, siteId, supervisorId],
+    enabled: tab !== "corrections",
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      qs.set("tab", effectiveApiTab);
+      if (tab === "today") qs.set("date", date);
+      if (clientId) qs.set("clientId", clientId);
+      if (siteId) qs.set("siteId", siteId);
+      if (supervisorId) qs.set("supervisorId", supervisorId);
+      return api<{ sessions: any[]; today: string }>(`/attendance/admin/consolidated?${qs.toString()}`);
+    },
+  });
+
+  const invalidateAtt = async () => {
+    await qc.invalidateQueries({
+      predicate: ({ queryKey }) => {
+        const k = String(queryKey[0] ?? "");
+        return k.startsWith("attendance-") || k.includes("dashboard") || k.includes("supervisor");
+      },
+    });
+  };
+
+  const singleReviewMut = useMutation({
+    mutationFn: ({ id, decision, remarks }: { id: string; decision: "approved" | "rejected"; remarks?: string }) =>
+      api(`/attendance/admin/records/${id}/review`, { method: "POST", json: { decision, remarks } }),
+    onSuccess: () => {
+      toast.success("Attendance decision saved");
+      setRejectModal(null);
+      setRejectReason("");
+      void invalidateAtt();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const bulkReviewMut = useMutation({
+    mutationFn: ({ ids, decision, remarks }: { ids: string[]; decision: "approved" | "rejected"; remarks?: string }) =>
+      api<any>(`/attendance/admin/records/bulk-review`, { method: "POST", json: { ids, decision, remarks } }),
+    onSuccess: (res) => {
+      toast.success(`Processed ${res?.processed?.length ?? 0} record(s)${res?.skipped?.length ? ` (${res.skipped.length} skipped)` : ""}`);
+      setSelectedIds([]);
+      setRejectModal(null);
+      setRejectReason("");
+      void invalidateAtt();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const sessions = useMemo(() => {
+    const raw = data?.sessions || [];
+    const q = employeeSearch.trim().toLowerCase();
+    if (!q) return raw;
+    return raw.filter(
+      (r) =>
+        String(r.full_name || "").toLowerCase().includes(q) ||
+        String(r.employee_code || "").toLowerCase().includes(q),
+    );
+  }, [data?.sessions, employeeSearch]);
+
+  const supervisorOptions = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const s of data?.sessions || []) {
+      if (s.supervisor_id && s.supervisor_name) m.set(s.supervisor_id, s.supervisor_name);
+    }
+    return Array.from(m.entries());
+  }, [data?.sessions]);
+
+  const eligibleForBulk = useMemo(
+    () =>
+      sessions
+        .filter(
+          (s) =>
+            !s.is_incomplete &&
+            ["pending", "needs_review", "pending_verification"].includes(s.validation_status),
+        )
+        .map((s) => s.id),
+    [sessions],
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-1.5 border-b border-navy/10 pb-2">
+        {(
+          [
+            { id: "today", label: "Today's Attendance" },
+            { id: "pending", label: "Pending Verification" },
+            { id: "approved", label: "Approved" },
+            { id: "rejected", label: "Rejected" },
+            { id: "incomplete", label: "Incomplete (Missing Out)" },
+            { id: "corrections", label: "Corrections" },
+            { id: "historical", label: "Historical" },
+          ] as const
+        ).map((t) => (
+          <Button
+            key={t.id}
+            size="sm"
+            variant={tab === t.id ? "default" : "outline"}
+            onClick={() => {
+              setTab(t.id);
+              setSelectedIds([]);
+            }}
+          >
+            {t.label}
+          </Button>
+        ))}
+      </div>
+
+      {tab === "corrections" ? (
+        <AttendanceCorrectionsPage />
+      ) : (
+        <>
+          <Card className="grid gap-2 p-3 md:grid-cols-5">
+            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-9" />
+            <select
+              className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
+              value={clientId}
+              onChange={(e) => {
+                setClientId(e.target.value);
+                setSiteId("");
+              }}
+            >
+              <option value="">All Clients</option>
+              {(clientsData?.clients || []).map((cl) => (
+                <option key={cl.id} value={cl.id}>{cl.name}</option>
+              ))}
+            </select>
+            <select
+              className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
+              value={siteId}
+              onChange={(e) => setSiteId(e.target.value)}
+            >
+              <option value="">All Sites</option>
+              {(sitesData?.sites || [])
+                .filter((s) => !clientId || s.client_id === clientId)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+            </select>
+            <select
+              className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
+              value={supervisorId}
+              onChange={(e) => setSupervisorId(e.target.value)}
+            >
+              <option value="">All Supervisors</option>
+              {supervisorOptions.map(([id, name]) => (
+                <option key={id} value={id}>{name}</option>
+              ))}
+            </select>
+            <Input
+              placeholder="Search guard name or ID..."
+              value={employeeSearch}
+              onChange={(e) => setEmployeeSearch(e.target.value)}
+              className="h-9"
+            />
+          </Card>
+
+          {can("attendance", "approve") && eligibleForBulk.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-navy/10 bg-slate-50 px-3 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.length > 0 && selectedIds.length === eligibleForBulk.length}
+                  onChange={(e) => setSelectedIds(e.target.checked ? eligibleForBulk : [])}
+                />
+                <span>
+                  {selectedIds.length} selected of {eligibleForBulk.length} eligible record(s)
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  className="bg-emerald-700 text-white hover:bg-emerald-800"
+                  disabled={!selectedIds.length || bulkReviewMut.isPending}
+                  onClick={() => bulkReviewMut.mutate({ ids: selectedIds, decision: "approved" })}
+                >
+                  Approve Selected ({selectedIds.length})
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={!selectedIds.length || bulkReviewMut.isPending}
+                  onClick={() => setRejectModal({ ids: selectedIds, label: `${selectedIds.length} selected record(s)` })}
+                >
+                  Reject Selected ({selectedIds.length})
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {rejectModal && (
+            <Card className="space-y-3 border-rose-300 bg-rose-50 p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-bold text-rose-900">Reject Attendance: {rejectModal.label}</p>
+                <Button size="sm" variant="ghost" onClick={() => setRejectModal(null)}>Cancel</Button>
+              </div>
+              <Input
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Enter mandatory rejection reason (shown to employee) *"
+                className="bg-white"
+              />
+              <div className="flex justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={!rejectReason.trim() || singleReviewMut.isPending || bulkReviewMut.isPending}
+                  onClick={() => {
+                    if (rejectModal.ids.length === 1) {
+                      singleReviewMut.mutate({ id: rejectModal.ids[0], decision: "rejected", remarks: rejectReason.trim() });
+                    } else {
+                      bulkReviewMut.mutate({ ids: rejectModal.ids, decision: "rejected", remarks: rejectReason.trim() });
+                    }
+                  }}
+                >
+                  Confirm Rejection
+                </Button>
+              </div>
+            </Card>
+          )}
+
+          {isLoading ? (
+            <ListSkeleton rows={5} />
+          ) : error ? (
+            <Card className="border-rose-300 bg-rose-50 p-4 text-rose-700">{(error as Error).message}</Card>
+          ) : sessions.length === 0 ? (
+            <Card className="p-8 text-center text-sm text-slategray">
+              No attendance records found for the current tab and filters.
+            </Card>
+          ) : (
+            <Card className="overflow-x-auto p-0">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-navy/10 bg-slate-50 uppercase text-slategray">
+                  <tr>
+                    <th className="px-3 py-3 w-8"></th>
+                    <th className="px-3 py-3">Employee</th>
+                    <th className="px-3 py-3">Client / Site / Supervisor</th>
+                    <th className="px-3 py-3">Scheduled Shift</th>
+                    <th className="px-3 py-3">Check-In &amp; Check-Out</th>
+                    <th className="px-3 py-3">GPS Evidence</th>
+                    <th className="px-3 py-3">Worked / Short / OT</th>
+                    <th className="px-3 py-3">Verification</th>
+                    <th className="px-3 py-3">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-navy/10">
+                  {sessions.map((s) => {
+                    const isPending = ["pending", "needs_review", "pending_verification"].includes(s.validation_status);
+                    const canSelect = isPending && !s.is_incomplete;
+                    return (
+                      <tr key={s.id} className="hover:bg-slate-50/60">
+                        <td className="px-3 py-3">
+                          {canSelect && (
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(s.id)}
+                              onChange={(e) =>
+                                setSelectedIds((prev) =>
+                                  e.target.checked ? [...prev, s.id] : prev.filter((x) => x !== s.id),
+                                )
+                              }
+                            />
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex items-center gap-2">
+                            {s.photo_url ? (
+                              <img src={s.photo_url} alt="" className="h-8 w-8 rounded-full object-cover" />
+                            ) : (
+                              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-navy/10 font-bold text-navy">
+                                {String(s.full_name || "EM").slice(0, 2).toUpperCase()}
+                              </div>
+                            )}
+                            <div>
+                              <p className="font-semibold text-navy">{s.full_name}</p>
+                              <p className="font-mono text-[11px] text-slategray">{s.employee_code}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <p className="font-semibold text-navy">{s.client_name}</p>
+                          <p className="text-slategray">{s.site_name}</p>
+                          <p className="text-[11px] text-slategray">Sup: {s.supervisor_name || "Admin-managed"}</p>
+                        </td>
+                        <td className="px-3 py-3">
+                          <p className="font-medium text-navy">{s.shift_name || "Duty"}</p>
+                          <p className="font-mono">{s.scheduled_start_time && s.scheduled_end_time ? `${s.scheduled_start_time}–${s.scheduled_end_time}` : "—"}</p>
+                          <p className="text-[11px] text-slategray">Plan: {formatHoursFromMinutes(s.scheduled_work_minutes)}</p>
+                        </td>
+                        <td className="px-3 py-3 font-mono text-[11px]">
+                          <p>In: {s.check_in_at ? new Date(s.check_in_at).toLocaleString() : "—"}</p>
+                          <p>
+                            Out:{" "}
+                            {s.check_out_at ? (
+                              new Date(s.check_out_at).toLocaleString()
+                            ) : (
+                              <span className="font-sans font-semibold text-rose-600">Missing Check-out</span>
+                            )}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3 space-y-1">
+                          <div><GpsMapLink lat={s.check_in_lat} lng={s.check_in_lng} accuracy={s.check_in_accuracy} label="In" /></div>
+                          {s.check_out_id && (
+                            <div><GpsMapLink lat={s.check_out_lat} lng={s.check_out_lng} accuracy={s.check_out_accuracy} label="Out" /></div>
+                          )}
+                        </td>
+                        <td className="px-3 py-3 font-mono">
+                          <p className="font-semibold text-navy">Worked: {formatHoursFromMinutes(s.actual_work_minutes)}</p>
+                          <p className="text-amber-700">Short: {formatHoursFromMinutes(s.short_minutes)}</p>
+                          <p className="text-emerald-700">OT: {formatHoursFromMinutes(s.potential_overtime_minutes)}</p>
+                        </td>
+                        <td className="px-3 py-3 space-y-1">
+                          <StatusBadge status={s.is_incomplete ? "warning" : s.validation_status} label={s.is_incomplete ? "Incomplete" : s.validation_status} />
+                          {s.source === "offline_sync" && <Badge variant="warning">Offline Sync</Badge>}
+                          {s.verification_remarks && <p className="max-w-[160px] truncate text-[11px] text-slategray" title={s.verification_remarks}>{s.verification_remarks}</p>}
+                          {s.verified_by_name && <p className="text-[10px] text-slategray">By: {s.verified_by_name}</p>}
+                        </td>
+                        <td className="px-3 py-3">
+                          {can("attendance", "approve") && isPending ? (
+                            <div className="flex flex-col gap-1">
+                              <Button
+                                size="sm"
+                                className="h-7 bg-emerald-700 px-2 text-xs text-white hover:bg-emerald-800"
+                                disabled={s.is_incomplete || singleReviewMut.isPending}
+                                title={s.is_incomplete ? "Cannot approve when check-out is missing" : "Approve attendance"}
+                                onClick={() => singleReviewMut.mutate({ id: s.id, decision: "approved" })}
+                              >
+                                <CheckCircle2 className="mr-1 h-3 w-3" /> Approve
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 border-rose-300 px-2 text-xs text-rose-700 hover:bg-rose-50"
+                                disabled={singleReviewMut.isPending}
+                                onClick={() => setRejectModal({ ids: [s.id], label: `${s.full_name} (${s.duty_date})` })}
+                              >
+                                <XCircle className="mr-1 h-3 w-3" /> Reject
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slategray">Reviewed</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </Card>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 export function LiveAttendancePage() {
   const { can } = useAuth();

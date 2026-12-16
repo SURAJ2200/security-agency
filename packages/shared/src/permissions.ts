@@ -191,7 +191,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     label: "Duty & Payroll",
     icon: "CalendarCheck",
     pages: [
-      { label: "Shift & Roster", to: "/app/admin/duty/roster", module: "rosters" },
+      { label: "Duty Shifts", to: "/app/admin/duty/roster", module: "rosters" },
       { label: "Attendance", to: "/app/admin/duty/attendance", module: "attendance" },
       { label: "Timesheets", to: "/app/admin/duty/timesheets", module: "attendance" },
       { label: "Attendance Finalization", to: "/app/admin/duty/finalization", module: "attendance" },
@@ -574,6 +574,8 @@ export const SUPERVISOR_PERMISSIONS = [
   "supervisor.workforce.read",
   "supervisor.workforce.observe",
   "supervisor.rosters.read",
+  "supervisor.rosters.create",
+  "supervisor.rosters.edit",
   "supervisor.rosters.request_change",
   "supervisor.attendance.read",
   "supervisor.attendance.verify",
@@ -614,6 +616,8 @@ export const FIELD_SUPERVISOR_DEFAULT_PERMISSIONS: readonly SupervisorPermission
   "supervisor.workforce.read",
   "supervisor.workforce.observe",
   "supervisor.rosters.read",
+  "supervisor.rosters.create",
+  "supervisor.rosters.edit",
   "supervisor.rosters.request_change",
   "supervisor.attendance.read",
   "supervisor.attendance.verify",
@@ -669,8 +673,8 @@ export type SupervisorNavItem = {
 
 export const SUPERVISOR_NAV_ITEMS: SupervisorNavItem[] = [
   { id: "dashboard", label: "Dashboard", labelHi: "डैशबोर्ड", to: "/app/supervisor/dashboard", icon: "LayoutDashboard", permission: "supervisor.dashboard.read" },
-  { id: "sites", label: "Assigned Sites", labelHi: "आवंटित साइटें", to: "/app/supervisor/sites", icon: "MapPin", permission: "supervisor.sites.read" },
-  { id: "workforce", label: "My Workforce", labelHi: "मेरा स्टाफ", to: "/app/supervisor/workforce", icon: "Users", permission: "supervisor.workforce.read" },
+  { id: "sites", label: "My Sites", labelHi: "मेरी साइटें", to: "/app/supervisor/sites", icon: "MapPin", permission: "supervisor.sites.read" },
+  { id: "workforce", label: "My Guards", labelHi: "मेरे गार्ड", to: "/app/supervisor/workforce", icon: "Users", permission: "supervisor.workforce.read" },
   { id: "duty-shifts", label: "Duty Shifts", labelHi: "ड्यूटी शिफ्ट", to: "/app/supervisor/duty-shifts", icon: "CalendarDays", permission: "supervisor.rosters.read" },
   { id: "attendance", label: "Attendance", labelHi: "हाजिरी", to: "/app/supervisor/attendance", icon: "Clock", permission: "supervisor.attendance.read" },
   { id: "leave", label: "Leave Requests", labelHi: "छुट्टी अनुरोध", to: "/app/supervisor/leave", icon: "CalendarOff", permission: "supervisor.leave.review" },

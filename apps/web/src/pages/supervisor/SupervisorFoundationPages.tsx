@@ -81,21 +81,13 @@ export function SupervisorDashboardPage() {
   const m = data.metrics;
   const kpis = [
     { label: lang === "hi" ? "आवंटित साइटें" : "Assigned Sites", val: m.assignedSites, to: "/app/supervisor/sites", tone: "text-navy" },
-    { label: lang === "hi" ? "आवंटित स्टाफ" : "Assigned Workforce", val: m.assignedWorkforce, to: "/app/supervisor/workforce", tone: "text-navy" },
-    { label: lang === "hi" ? "आज निर्धारित गार्ड" : "Scheduled Today", val: m.scheduledGuardsToday, to: "/app/supervisor/duty-shifts", tone: "text-royal" },
+    { label: lang === "hi" ? "कुल आवंटित गार्ड" : "Total Assigned Guards", val: m.assignedWorkforce, to: "/app/supervisor/workforce", tone: "text-navy" },
+    { label: lang === "hi" ? "शिफ्ट लंबित गार्ड" : "Pending Shift Assignment", val: m.pendingShiftAssignment ?? 0, to: "/app/supervisor/duty-shifts?assign=1", tone: "text-amber-600" },
+    { label: lang === "hi" ? "आज निर्धारित गार्ड" : "Scheduled Guards", val: m.scheduledGuardsToday, to: "/app/supervisor/duty-shifts", tone: "text-royal" },
     { label: lang === "hi" ? "ड्यूटी पर मौजूद" : "Currently On Duty", val: m.onDutyGuards, to: "/app/supervisor/attendance", tone: "text-emerald-700" },
-    { label: lang === "hi" ? "चेक-आउट पूर्ण" : "Checked Out", val: m.checkedOutGuards, to: "/app/supervisor/attendance", tone: "text-slate" },
-    { label: lang === "hi" ? "विलंब से आए" : "Late Arrivals", val: m.lateEmployees, to: "/app/supervisor/attendance", tone: "text-amber-600" },
+    { label: lang === "hi" ? "पूर्ण ड्यूटी" : "Completed Duties", val: m.checkedOutGuards, to: "/app/supervisor/attendance", tone: "text-slate" },
+    { label: lang === "hi" ? "हाजिरी सत्यापन बाकी" : "Attendance Pending Verification", val: m.pendingAttendanceVerification, to: "/app/supervisor/attendance", tone: "text-amber-700" },
     { label: lang === "hi" ? "अनुपस्थित" : "Absent Today", val: m.absentEmployees, to: "/app/supervisor/attendance", tone: "text-red-600" },
-    { label: lang === "hi" ? "स्वीकृत छुट्टी पर" : "Approved Leave", val: m.employeesOnLeave, to: "/app/supervisor/leave", tone: "text-blue-600" },
-    { label: lang === "hi" ? "हाजिरी सत्यापन बाकी" : "Pending Verification", val: m.pendingAttendanceVerification, to: "/app/supervisor/attendance", tone: "text-amber-700" },
-    { label: lang === "hi" ? "खाली शिफ्ट" : "Uncovered Shifts", val: m.uncoveredShifts, to: "/app/supervisor/replacements", tone: "text-red-600" },
-    { label: lang === "hi" ? "लंबित छुट्टी" : "Pending Leave", val: m.pendingLeaveRequests, to: "/app/supervisor/leave", tone: "text-amber-600" },
-    { label: lang === "hi" ? "लंबित रिप्लेसमेंट" : "Pending Replacements", val: m.pendingReplacementRequests, to: "/app/supervisor/replacements", tone: "text-amber-600" },
-    { label: lang === "hi" ? "छूटी गश्त" : "Missed Patrols", val: m.missedPatrols, to: "/app/supervisor/operations?tab=patrols", tone: "text-red-600" },
-    { label: lang === "hi" ? "लंबित निरीक्षण" : "Pending Inspections", val: m.pendingInspections, to: "/app/supervisor/operations?tab=inspections", tone: "text-amber-600" },
-    { label: lang === "hi" ? "खुली घटनाएं" : "Open Incidents", val: m.openIncidents, to: "/app/supervisor/incidents", tone: "text-red-600" },
-    { label: lang === "hi" ? "आपातकालीन अलर्ट" : "Unack. Emergencies", val: m.unacknowledgedEmergencies, to: "/app/supervisor/incidents", tone: "text-red-700" },
   ];
 
   const chartData = data.sites.map((s) => ({
@@ -118,51 +110,29 @@ export function SupervisorDashboardPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <Link to="/app/supervisor/workforce">
+            <Button size="sm" variant="outline">
+              {lang === "hi" ? "मेरे गार्ड" : "My Guards"}
+            </Button>
+          </Link>
+          {canSup("supervisor.rosters.create") && (
+            <Link to="/app/supervisor/duty-shifts?assign=1">
+              <Button size="sm">
+                <CalendarCheck className="h-3.5 w-3.5" />
+                {lang === "hi" ? "ड्यूटी शिफ्ट असाइन करें" : "Assign Duty Shifts"}
+              </Button>
+            </Link>
+          )}
+          <Link to="/app/supervisor/duty-shifts">
+            <Button size="sm" variant="outline">
+              {lang === "hi" ? "ड्यूटी रोस्टर" : "Duty Roster"}
+            </Button>
+          </Link>
           {canSup("supervisor.attendance.verify") && (
             <Link to="/app/supervisor/attendance">
               <Button size="sm" variant="outline">
                 <Clock className="h-3.5 w-3.5" />
                 {lang === "hi" ? "हाजिरी सत्यापित करें" : "Verify Attendance"}
-              </Button>
-            </Link>
-          )}
-          {canSup("supervisor.leave.review") && (
-            <Link to="/app/supervisor/leave">
-              <Button size="sm" variant="outline">
-                <CalendarCheck className="h-3.5 w-3.5" />
-                {lang === "hi" ? "छुट्टी समीक्षा" : "Review Leave"}
-              </Button>
-            </Link>
-          )}
-          {canSup("supervisor.replacements.request") && (
-            <Link to="/app/supervisor/replacements">
-              <Button size="sm" variant="outline">
-                <RefreshCw className="h-3.5 w-3.5" />
-                {lang === "hi" ? "रिप्लेसमेंट अनुरोध" : "Request Replacement"}
-              </Button>
-            </Link>
-          )}
-          {canSup("supervisor.inspections.create") && (
-            <Link to="/app/supervisor/operations?tab=inspections">
-              <Button size="sm" variant="outline">
-                <ClipboardCheck className="h-3.5 w-3.5" />
-                {lang === "hi" ? "निरीक्षण करें" : "Conduct Inspection"}
-              </Button>
-            </Link>
-          )}
-          {canSup("supervisor.incidents.create") && (
-            <Link to="/app/supervisor/incidents">
-              <Button size="sm" variant="danger">
-                <AlertOctagon className="h-3.5 w-3.5" />
-                {lang === "hi" ? "घटना रिपोर्ट" : "Report Incident"}
-              </Button>
-            </Link>
-          )}
-          {canSup("supervisor.reports.submit") && (
-            <Link to="/app/supervisor/reports">
-              <Button size="sm">
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                {lang === "hi" ? "दैनिक रिपोर्ट" : "Submit Daily Report"}
               </Button>
             </Link>
           )}

@@ -34,7 +34,21 @@ clientAdminRoutes.get("/", requirePermission("clients", "view"), async (c) => {
     : [user.organization_id, user.branch_id];
 
   const search = (c.req.query("search") || "").trim().slice(0, 150);
+  const statusFilter = (c.req.query("status") || "").trim();
+  const contractStatusFilter = (c.req.query("contractStatus") || "").trim();
   const searchParams = search ? [search, search, search] : [];
+  const filterParams: unknown[] = [...scopeParams];
+  const filterClauses: string[] = [];
+  if (statusFilter && statusFilter !== "all") {
+    filterClauses.push("c.status = ?");
+    filterParams.push(statusFilter);
+  }
+  if (contractStatusFilter === "active") {
+    filterClauses.push(`EXISTS (SELECT 1 FROM contracts ctr WHERE ctr.client_id = c.id AND ctr.status IN ('approved','active'))`);
+  } else if (contractStatusFilter === "none") {
+    filterClauses.push(`NOT EXISTS (SELECT 1 FROM contracts ctr WHERE ctr.client_id = c.id AND ctr.status IN ('approved','active'))`);
+  }
+  const extraWhereSql = filterClauses.length ? " AND " + filterClauses.join(" AND ") : "";
   const rawPage = c.req.query("page");
   const page = rawPage === undefined ? null : Number(rawPage);
   const pageSize = 50;
@@ -51,11 +65,31 @@ clientAdminRoutes.get("/", requirePermission("clients", "view"), async (c) => {
          (SELECT COUNT(*) FROM client_sites s WHERE s.client_id = c.id) as active_sites,
          (SELECT COUNT(*) FROM deployments d WHERE d.client_id = c.id AND d.status = 'active') as deployed_workforce,
          (SELECT COUNT(*) FROM contracts ctr WHERE ctr.client_id = c.id AND ctr.status IN ('approved','active')) as active_contracts,
+         (SELECT ctr.status FROM contracts ctr WHERE ctr.client_id = c.id ORDER BY CASE WHEN ctr.status IN ('active','approved') THEN 0 ELSE 1 END, ctr.created_at DESC LIMIT 1) as active_contract_status,
+         (SELECT COALESCE(SUM(COALESCE(NULLIF(ctr.guards_count, 0), dr.guards_required, 0)), 0)
+          FROM contracts ctr
+          LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
+          WHERE ctr.client_id = c.id AND ctr.status IN ('approved','active')) as required_guards,
+         (SELECT COUNT(*)
+          FROM deployments d
+          JOIN employees e ON e.id = d.employee_id
+          WHERE d.client_id = c.id AND d.status = 'active'
+            AND UPPER(COALESCE(e.designation, d.designation, '')) NOT LIKE '%SUPERVISOR%') as assigned_guards,
+         (SELECT COALESCE(SUM(COALESCE(NULLIF(ctr.supervisors_count, 0), dr.supervisors_required, 0)), 0)
+          FROM contracts ctr
+          LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
+          WHERE ctr.client_id = c.id AND ctr.status IN ('approved','active')) as required_supervisors,
+         (SELECT COUNT(*)
+          FROM deployments d
+          JOIN employees e ON e.id = d.employee_id
+          WHERE d.client_id = c.id AND d.status = 'active'
+            AND UPPER(COALESCE(e.designation, d.designation, '')) LIKE '%SUPERVISOR%') as assigned_supervisors,
          (SELECT COALESCE(SUM(inv.amount + inv.gst_amount), 0) FROM invoices inv WHERE inv.client_id = c.id AND inv.status != 'paid') as outstanding_balance
        FROM clients c
        LEFT JOIN branches b ON b.id = c.branch_id
        WHERE c.organization_id = ?
        ${orgWide ? "" : "AND c.branch_id = ?"}
+       ${extraWhereSql}
        ${search ? `AND (
          STRPOS(LOWER(COALESCE(c.name, '')), LOWER(?)) > 0
          OR STRPOS(LOWER(COALESCE(c.client_code, '')), LOWER(?)) > 0
@@ -64,11 +98,28 @@ clientAdminRoutes.get("/", requirePermission("clients", "view"), async (c) => {
        ORDER BY c.created_at DESC, c.id DESC
        ${page === null ? "" : "LIMIT ? OFFSET ?"}`,
     )
-    .all(...scopeParams, ...searchParams, ...(page === null
-      ? [] : [pageSize + 1, (page - 1) * pageSize]));
+    .all(...filterParams, ...searchParams, ...(page === null
+      ? [] : [pageSize + 1, (page - 1) * pageSize])) as Array<Record<string, any>>;
+
+  const enriched = (page === null ? rows : rows.slice(0, pageSize)).map((r) => {
+    const reqG = Number(r.required_guards || 0);
+    const asgG = Number(r.assigned_guards || 0);
+    const reqS = Number(r.required_supervisors || 0);
+    const asgS = Number(r.assigned_supervisors || 0);
+    const remainingVacancies = Math.max(0, reqG - asgG) + Math.max(0, reqS - asgS);
+    return {
+      ...r,
+      required_guards: reqG,
+      assigned_guards: asgG,
+      required_supervisors: reqS,
+      assigned_supervisors: asgS,
+      remaining_vacancies: remainingVacancies,
+      active_contract_status: r.active_contract_status || "none",
+    };
+  });
 
   return c.json({
-    clients: page === null ? rows : rows.slice(0, pageSize),
+    clients: enriched,
     page,
     pageSize,
     hasMore: page !== null && rows.length > pageSize
@@ -910,7 +961,7 @@ clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "
             OR EXISTS (
               SELECT 1 FROM leads l
               WHERE (l.id = sr.lead_id OR l.service_request_id = sr.id)
-                AND l.converted_request_id = ?
+                AND l.converted_request_id = sr.id
             )
           )
       )
@@ -1181,13 +1232,22 @@ clientAdminRoutes.get("/detail/:id", requirePermission("clients", "view"), async
   const contracts = await db.prepare(`SELECT * FROM contracts WHERE client_id = ? ORDER BY created_at DESC`).all(cid);
   const workforce = await db
     .prepare(
-      `SELECT d.*, e.full_name, e.employee_code, s.name as site_name
+      `SELECT d.*, e.full_name, e.employee_code, e.photo_url, e.designation as employee_designation,
+              s.name as site_name, s.address as site_address,
+              sup.full_name as supervisor_name, sup.employee_code as supervisor_code,
+              ctr.contract_code,
+              (SELECT sh.name FROM shifts sh WHERE sh.deployment_id = d.id AND sh.status != 'cancelled' ORDER BY CASE WHEN sh.shift_date >= ? THEN 0 ELSE 1 END, sh.shift_date ASC LIMIT 1) as shift_name,
+              (SELECT sh.start_time || ' - ' || sh.end_time FROM shifts sh WHERE sh.deployment_id = d.id AND sh.status != 'cancelled' ORDER BY CASE WHEN sh.shift_date >= ? THEN 0 ELSE 1 END, sh.shift_date ASC LIMIT 1) as shift_timing,
+              (SELECT sh.status FROM shifts sh WHERE sh.deployment_id = d.id AND sh.status != 'cancelled' ORDER BY CASE WHEN sh.shift_date >= ? THEN 0 ELSE 1 END, sh.shift_date ASC LIMIT 1) as shift_status
        FROM deployments d
        JOIN employees e ON e.id = d.employee_id
        JOIN client_sites s ON s.id = d.site_id
-       WHERE d.client_id = ?`,
+       LEFT JOIN employees sup ON sup.id = d.supervisor_id
+       LEFT JOIN contracts ctr ON ctr.id = d.contract_id
+       WHERE d.client_id = ?
+       ORDER BY CASE WHEN d.status = 'active' THEN 0 ELSE 1 END, e.full_name ASC`,
     )
-    .all(cid);
+    .all(new Date().toISOString().slice(0, 10), new Date().toISOString().slice(0, 10), new Date().toISOString().slice(0, 10), cid);
   const invoices = await db.prepare(`SELECT * FROM invoices WHERE client_id = ? ORDER BY created_at DESC`).all(cid);
   const incidents = await db
     .prepare(
@@ -1200,7 +1260,35 @@ clientAdminRoutes.get("/detail/:id", requirePermission("clients", "view"), async
     .prepare(`SELECT * FROM service_requests WHERE client_id = ? ORDER BY created_at DESC`)
     .all(cid);
 
-  return c.json({ client, contacts, sites, contracts, workforce, invoices, incidents, serviceRequests });
+  const activeContractsForManpower = contracts.filter((ctr: any) => ["approved", "active"].includes(String(ctr.status)) && String(ctr.end_date).slice(0, 10) >= new Date().toISOString().slice(0, 10));
+  const manpowerByContract = await Promise.all(activeContractsForManpower.map(async (ctr: any) => {
+    const req = ctr.deployment_request_id
+      ? await db.prepare(`SELECT guards_required, supervisors_required FROM deployment_requests WHERE id = ?`).get(ctr.deployment_request_id) as { guards_required: number; supervisors_required: number } | undefined
+      : undefined;
+    const requiredGuards = Number(ctr.guards_count || req?.guards_required || 0);
+    const requiredSupervisors = Number(ctr.supervisors_count || req?.supervisors_required || 0);
+    const deployed = await db.prepare(`SELECT d.*, e.designation FROM deployments d JOIN employees e ON e.id = d.employee_id WHERE d.contract_id = ? AND d.status = 'active'`).all(ctr.id) as Array<any>;
+    const assignedGuards = deployed.filter((d) => !String(d.designation || "").toUpperCase().includes("SUPERVISOR")).length;
+    const assignedSupervisors = deployed.filter((d) => String(d.designation || "").toUpperCase().includes("SUPERVISOR")).length;
+    const employeesPendingShiftAssignment = deployed.filter((d) => d.pending_shift_assignment === 1).length;
+    return {
+      contractId: ctr.id,
+      contractCode: ctr.contract_code,
+      contractStatus: ctr.status,
+      startDate: ctr.start_date,
+      endDate: ctr.end_date,
+      requiredGuards,
+      assignedGuards,
+      remainingGuardVacancies: Math.max(0, requiredGuards - assignedGuards),
+      requiredSupervisors,
+      assignedSupervisors,
+      remainingSupervisorVacancies: Math.max(0, requiredSupervisors - assignedSupervisors),
+      employeesWithShifts: deployed.length - employeesPendingShiftAssignment,
+      employeesPendingShiftAssignment,
+    };
+  }));
+
+  return c.json({ client, contacts, sites, contracts, workforce, invoices, incidents, serviceRequests, manpower: manpowerByContract });
 });
 
 clientAdminRoutes.get("/site-requests", requirePermission("clients", "view"), async (c) => {

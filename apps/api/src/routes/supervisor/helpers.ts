@@ -4,6 +4,7 @@ import { sqlInClause, type SupervisorContext } from "../../middleware/supervisor
 export type OperationalMetrics = {
   assignedSites: number;
   assignedWorkforce: number;
+  pendingShiftAssignment: number;
   scheduledGuardsToday: number;
   onDutyGuards: number;
   checkedOutGuards: number;
@@ -25,11 +26,16 @@ export type OperationalMetrics = {
   pendingCorrectiveActions: number;
 };
 
-export async function computeSiteOperationalMetrics(siteIds: string[], targetDate: string): Promise<OperationalMetrics> {
+export async function computeSiteOperationalMetrics(
+  siteIds: string[],
+  targetDate: string,
+  supervisorEmployeeId?: string | null,
+): Promise<OperationalMetrics> {
   if (siteIds.length === 0) {
     return {
       assignedSites: 0,
       assignedWorkforce: 0,
+      pendingShiftAssignment: 0,
       scheduledGuardsToday: 0,
       onDutyGuards: 0,
       checkedOutGuards: 0,
@@ -53,24 +59,28 @@ export async function computeSiteOperationalMetrics(siteIds: string[], targetDat
   }
 
   const { clause, params } = sqlInClause(siteIds);
+  const supFilter = supervisorEmployeeId ? ` AND supervisor_id = ?` : "";
+  const supDepFilter = supervisorEmployeeId ? ` AND d.supervisor_id = ?` : "";
+  const supParams = supervisorEmployeeId ? [supervisorEmployeeId] : [];
 
   const metrics = await db.prepare(`
   SELECT
-    (SELECT COUNT(DISTINCT employee_id) as c FROM deployments WHERE site_id IN ${clause} AND status = 'active') AS "assignedWorkforce",
-    (SELECT COUNT(DISTINCT employee_id) as c FROM shifts WHERE site_id IN ${clause} AND shift_date = ? AND status != 'cancelled' AND employee_id IS NOT NULL) AS "scheduledGuardsToday",
-    (SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE site_id IN ${clause} AND substr(recorded_at, 1, 10) = ? AND type = 'check_in') AS "checkedInToday",
-    (SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE site_id IN ${clause} AND substr(recorded_at, 1, 10) = ? AND type = 'check_out') AS "checkedOutToday",
+    (SELECT COUNT(DISTINCT employee_id) as c FROM deployments WHERE site_id IN ${clause} AND status = 'active'${supFilter}) AS "assignedWorkforce",
+    (SELECT COUNT(DISTINCT employee_id) as c FROM deployments WHERE site_id IN ${clause} AND status = 'active' AND pending_shift_assignment = 1${supFilter}) AS "pendingShiftAssignment",
+    (SELECT COUNT(DISTINCT sh.employee_id) as c FROM shifts sh LEFT JOIN deployments d ON d.id = sh.deployment_id WHERE sh.site_id IN ${clause} AND sh.shift_date = ? AND sh.status != 'cancelled' AND sh.employee_id IS NOT NULL${supDepFilter}) AS "scheduledGuardsToday",
+    (SELECT COUNT(DISTINCT a.employee_id) as c FROM attendance a WHERE a.site_id IN ${clause} AND substr(a.recorded_at, 1, 10) = ? AND a.type = 'check_in'${supervisorEmployeeId ? " AND a.employee_id IN (SELECT employee_id FROM deployments WHERE site_id IN " + clause + " AND status = 'active' AND supervisor_id = ?)" : ""}) AS "checkedInToday",
+    (SELECT COUNT(DISTINCT a.employee_id) as c FROM attendance a WHERE a.site_id IN ${clause} AND substr(a.recorded_at, 1, 10) = ? AND a.type = 'check_out'${supervisorEmployeeId ? " AND a.employee_id IN (SELECT employee_id FROM deployments WHERE site_id IN " + clause + " AND status = 'active' AND supervisor_id = ?)" : ""}) AS "checkedOutToday",
     (SELECT COUNT(DISTINCT employee_id) as c FROM attendance WHERE site_id IN ${clause} AND substr(recorded_at, 1, 10) = ? AND type = 'check_in' AND late_minutes > 0) AS "lateEmployees",
     (SELECT COUNT(DISTINCT lr.employee_id) as c
          FROM leave_requests lr
          JOIN deployments d ON d.employee_id = lr.employee_id AND d.status = 'active'
-         WHERE d.site_id IN ${clause} AND lr.status = 'approved' AND lr.start_date <= ? AND lr.end_date >= ?) AS "employeesOnLeave",
-    (SELECT COUNT(*) as c FROM attendance WHERE site_id IN ${clause} AND validation_status IN ('pending', 'needs_review')) AS "pendingAttendanceVerification",
+         WHERE d.site_id IN ${clause} AND lr.status = 'approved' AND lr.start_date <= ? AND lr.end_date >= ?${supDepFilter}) AS "employeesOnLeave",
+    (SELECT COUNT(*) as c FROM attendance a WHERE a.site_id IN ${clause} AND a.validation_status IN ('pending', 'needs_review', 'pending_verification')${supervisorEmployeeId ? " AND a.employee_id IN (SELECT employee_id FROM deployments WHERE site_id IN " + clause + " AND status = 'active' AND supervisor_id = ?)" : ""}) AS "pendingAttendanceVerification",
     (SELECT COUNT(*) as c FROM shifts WHERE site_id IN ${clause} AND shift_date >= ? AND uncovered = 1) AS "uncoveredShifts",
     (SELECT COUNT(DISTINCT lr.id) as c
          FROM leave_requests lr
          JOIN deployments d ON d.employee_id = lr.employee_id AND d.status = 'active'
-         WHERE d.site_id IN ${clause} AND lr.status = 'pending') AS "pendingLeaveRequests",
+         WHERE d.site_id IN ${clause} AND lr.status = 'pending'${supDepFilter}) AS "pendingLeaveRequests",
     (SELECT COUNT(*) as c FROM replacement_requests
          WHERE site_id IN ${clause} AND status IN ('open', 'submitted', 'under_review', 'candidate_identified', 'approved')) AS "pendingReplacementRequests",
     (SELECT COUNT(*) as c FROM patrol_checkpoints WHERE site_id IN ${clause}) AS "scheduledPatrols",
@@ -85,11 +95,27 @@ export async function computeSiteOperationalMetrics(siteIds: string[], targetDat
     (SELECT COUNT(*) as c FROM incidents
          WHERE site_id IN ${clause} AND is_emergency = 1 AND status NOT IN ('resolved', 'closed') AND acknowledged_at IS NULL) AS "unacknowledgedEmergencies",
     (SELECT COUNT(*) as c FROM corrective_actions WHERE site_id IN ${clause} AND status NOT IN ('verified_closed', 'closed')) AS "pendingCorrectiveActions"
-  `).get(...params, ...params, targetDate, ...params, targetDate, ...params, targetDate, ...params, targetDate, ...params, targetDate, targetDate, ...params, ...params, targetDate, ...params, ...params, ...params, ...params, targetDate, ...params, ...params, targetDate, ...params, ...params, targetDate, ...params, ...params);
+  `).get(
+    ...params, ...supParams,
+    ...params, ...supParams,
+    ...params, targetDate, ...supParams,
+    ...params, targetDate, ...(supervisorEmployeeId ? [...params, supervisorEmployeeId] : []),
+    ...params, targetDate, ...(supervisorEmployeeId ? [...params, supervisorEmployeeId] : []),
+    ...params, targetDate,
+    ...params, targetDate, targetDate, ...supParams,
+    ...params, ...(supervisorEmployeeId ? [...params, supervisorEmployeeId] : []),
+    ...params, targetDate,
+    ...params, ...supParams,
+    ...params, ...params, ...params, targetDate,
+    ...params, ...params, targetDate,
+    ...params, ...params, targetDate,
+    ...params, ...params,
+  );
 
   if (!metrics) throw new Error("Metrics unavailable");
 
   const assignedWorkforce = Number(metrics.assignedWorkforce ?? 0);
+  const pendingShiftAssignment = Number(metrics.pendingShiftAssignment ?? 0);
   const scheduledGuardsToday = Number(metrics.scheduledGuardsToday ?? 0);
   const checkedInToday = Number(metrics.checkedInToday ?? 0);
   const checkedOutToday = Number(metrics.checkedOutToday ?? 0);
@@ -115,6 +141,7 @@ export async function computeSiteOperationalMetrics(siteIds: string[], targetDat
   return {
     assignedSites: siteIds.length,
     assignedWorkforce,
+    pendingShiftAssignment,
     scheduledGuardsToday,
     onDutyGuards,
     checkedOutGuards: checkedOutToday,

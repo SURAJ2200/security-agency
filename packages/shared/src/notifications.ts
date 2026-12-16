@@ -67,7 +67,7 @@ export function getNotificationNavigationPath(
   const portal = resolvePortalKey(user);
   const routes: Record<string, Record<string, string>> = {
     admin: {
-      attendance: "/app/admin/attendance",
+      attendance: "/app/admin/duty/attendance",
       leave: "/app/admin/hr",
       replacement: "/app/admin/replacements",
       incident: "/app/admin/incidents",
@@ -81,8 +81,9 @@ export function getNotificationNavigationPath(
       "enquiry-response": "/app/admin/crm/enquiries",
       enquiry_response: "/app/admin/crm/enquiries",
       deployment_request: "/app/admin/crm/deployment-requests",
-      deployment: "/app/admin/deployments",
-      roster: "/app/admin/rosters",
+      deployment: "/app/admin/clients",
+      roster: "/app/admin/duty/roster",
+      shift: "/app/admin/duty/roster",
       payroll: "/app/admin/payroll",
       announcement: "/app/admin/communications/announcements",
       communication: "/app/admin/communications",
@@ -126,6 +127,8 @@ export function getNotificationNavigationPath(
       operations: "/app/supervisor/operations",
       task: "/app/supervisor/operations",
       roster: "/app/supervisor/duty-shifts",
+      shift: "/app/supervisor/duty-shifts",
+      deployment: "/app/supervisor/workforce",
       report: "/app/supervisor/reports",
       workforce: "/app/supervisor/workforce",
       site: "/app/supervisor/sites",
@@ -133,6 +136,7 @@ export function getNotificationNavigationPath(
     employee: {
       attendance: "/app/employee/attendance",
       duty: "/app/employee/duty",
+      shift: "/app/employee/duty",
       leave: "/app/employee/leave",
       payroll: "/app/employee/salary",
       salary: "/app/employee/salary",

@@ -107,7 +107,11 @@ supervisorFoundationRoutes.get("/dashboard", async (c) => {
   ]);
 
   const result = await coalesceDashboard(cacheKey, async () => {
-  const metrics = await computeSiteOperationalMetrics(scopedSiteIds, today);
+  const metrics = await computeSiteOperationalMetrics(
+    scopedSiteIds,
+    today,
+    ctx.isOpsOrAdmin ? null : ctx.supervisorEmployeeId,
+  );
   const { clause, params } = sqlInClause(scopedSiteIds);
 
   const sitesSql = scopedSiteIds.length > 0

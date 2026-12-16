@@ -2,28 +2,23 @@ import { Hono } from "hono";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAdmin, requireAuth, requirePermission } from "../middleware/auth.js";
 import { auditExtended } from "../services/audit.js";
-import { notify } from "../services/notifications.js";
+import { dispatchNotifications, notify, type NotifyInput } from "../services/notifications.js";
+import {
+  absoluteIntervalsOverlap,
+  addDaysIso,
+  computeShiftDurationMinutes,
+  intervalsOverlap,
+  isOvernightShift,
+  toMinutes,
+  validateAndCreateShiftGroups,
+  type ShiftGroupInput,
+} from "../services/shift-scheduler.js";
 
 export const deploymentRoutes = new Hono();
 export const rosterRoutes = new Hono();
 
 deploymentRoutes.use("*", requireAuth, requireAdmin);
 rosterRoutes.use("*", requireAuth, requireAdmin);
-
-function toMinutes(hhmm: string): number {
-  const [h, m] = hhmm.split(":").map(Number);
-  return (h || 0) * 60 + (m || 0);
-}
-
-function intervalsOverlap(s1: string, e1: string, s2: string, e2: string): boolean {
-  const start1 = toMinutes(s1);
-  let end1 = toMinutes(e1);
-  if (end1 <= start1) end1 += 1440; // overnight
-  const start2 = toMinutes(s2);
-  let end2 = toMinutes(e2);
-  if (end2 <= start2) end2 += 1440;
-  return start1 < end2 && start2 < end1;
-}
 
 // --- Deployment Plans ---
 deploymentRoutes.get("/plans", requirePermission("deployments", "view"), async (c) => {
@@ -216,12 +211,331 @@ deploymentRoutes.post("/assignments", requirePermission("deployments", "assign")
 });
 
 deploymentRoutes.post("/assignments/:id/release", requirePermission("deployments", "edit"), async (c) => {
+  const user = c.get("user");
   const depId = c.req.param("id");
-  await db.prepare(`UPDATE deployments SET status = 'released', end_date = ? WHERE id = ?`).run(
-    new Date().toISOString().slice(0, 10),
-    depId,
-  );
+  const body = (await c.req.json().catch(() => ({}))) as { reason?: string };
+  const today = new Date().toISOString().slice(0, 10);
+
+  const dep = (await db
+    .prepare(
+      `SELECT d.*, cl.organization_id, e.user_id as employee_user_id, e.full_name as employee_name, s.name as site_name
+       FROM deployments d
+       JOIN clients cl ON cl.id = d.client_id
+       JOIN employees e ON e.id = d.employee_id
+       JOIN client_sites s ON s.id = d.site_id
+       WHERE d.id = ? AND cl.organization_id = ?`,
+    )
+    .get(depId, user.organization_id)) as Record<string, any> | undefined;
+
+  if (!dep) return c.json({ error: "Assignment not found" }, 404);
+  if (dep.status !== "active") return c.json({ error: "Assignment is already closed" }, 409);
+
+  await db.transaction(async () => {
+    await db
+      .prepare(
+        `UPDATE deployments
+         SET status = 'released', end_date = ?, termination_reason = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(today, String(body.reason || "").trim() || null, nowIso(), depId);
+
+    // Cancel only future scheduled shifts; preserve historical/past shifts and attendance
+    await db
+      .prepare(
+        `UPDATE shifts
+         SET status = 'cancelled', updated_at = ?
+         WHERE deployment_id = ? AND shift_date >= ? AND status = 'scheduled'`,
+      )
+      .run(nowIso(), depId, today);
+  })();
+
+  await auditExtended({
+    actorUserId: user.id,
+    action: "deployment_released",
+    entityType: "deployment",
+    entityId: depId,
+    organizationId: user.organization_id,
+    reason: body.reason,
+  });
+
+  if (dep.employee_user_id) {
+    await dispatchNotifications([
+      {
+        userId: dep.employee_user_id,
+        title: "Site assignment ended",
+        body: `Your deployment at ${dep.site_name} ended effective ${today}.`,
+        category: "deployment",
+        meta: { depId, siteId: dep.site_id, path: "/app/employee/duty" },
+        dedupeKey: `dep_release:${depId}`,
+      },
+    ]);
+  }
+
   return c.json({ ok: true });
+});
+
+deploymentRoutes.patch("/assignments/:id", requirePermission("deployments", "edit"), async (c) => {
+  const user = c.get("user");
+  const depId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as {
+    supervisorId?: string | null;
+    siteId?: string;
+    startDate?: string;
+    endDate?: string;
+  };
+
+  const dep = (await db
+    .prepare(
+      `SELECT d.*, cl.organization_id, ctr.start_date as contract_start, ctr.end_date as contract_end,
+              e.user_id as employee_user_id, e.full_name as employee_name
+       FROM deployments d
+       JOIN clients cl ON cl.id = d.client_id
+       JOIN employees e ON e.id = d.employee_id
+       LEFT JOIN contracts ctr ON ctr.id = d.contract_id
+       WHERE d.id = ? AND cl.organization_id = ?`,
+    )
+    .get(depId, user.organization_id)) as Record<string, any> | undefined;
+  if (!dep) return c.json({ error: "Assignment not found" }, 404);
+  if (dep.status !== "active") return c.json({ error: "Only active assignments can be modified" }, 409);
+
+  const nextSiteId = body.siteId || dep.site_id;
+  if (body.siteId) {
+    const validSite = await db
+      .prepare(`SELECT id FROM client_sites WHERE id = ? AND client_id = ?`)
+      .get(body.siteId, dep.client_id);
+    if (!validSite) return c.json({ error: "Site does not belong to this client" }, 400);
+  }
+
+  const nextStart = String(body.startDate || dep.start_date).slice(0, 10);
+  const nextEnd = String(body.endDate || dep.end_date || dep.contract_end || "").slice(0, 10) || null;
+  if (dep.contract_start && nextStart < String(dep.contract_start).slice(0, 10)) {
+    return c.json({ error: "Start date cannot precede contract start date" }, 400);
+  }
+  if (dep.contract_end && nextEnd && nextEnd > String(dep.contract_end).slice(0, 10)) {
+    return c.json({ error: "End date cannot exceed contract end date" }, 400);
+  }
+  if (nextEnd && nextStart > nextEnd) {
+    return c.json({ error: "Start date cannot be after end date" }, 400);
+  }
+
+  let nextSupervisorId: string | null = dep.supervisor_id ?? null;
+  if (body.supervisorId !== undefined) {
+    if (!body.supervisorId) {
+      nextSupervisorId = null;
+    } else {
+      const sup = (await db
+        .prepare(`SELECT id, user_id, full_name, status FROM employees WHERE id = ? AND organization_id = ?`)
+        .get(body.supervisorId, user.organization_id)) as { id: string; user_id: string | null; full_name: string; status: string } | undefined;
+      if (!sup || sup.status !== "active") return c.json({ error: "Selected supervisor is not active" }, 400);
+      nextSupervisorId = sup.id;
+    }
+  }
+
+  await db
+    .prepare(
+      `UPDATE deployments
+       SET site_id = ?, supervisor_id = ?, start_date = ?, end_date = ?, updated_at = ?
+       WHERE id = ?`,
+    )
+    .run(nextSiteId, nextSupervisorId, nextStart, nextEnd, nowIso(), depId);
+
+  if (nextSupervisorId !== dep.supervisor_id) {
+    const today = new Date().toISOString().slice(0, 10);
+    await db
+      .prepare(`UPDATE shifts SET supervisor_id = ?, updated_at = ? WHERE deployment_id = ? AND shift_date >= ? AND status = 'scheduled'`)
+      .run(nextSupervisorId, nowIso(), depId, today);
+  }
+
+  await auditExtended({
+    actorUserId: user.id,
+    action: "deployment_updated",
+    entityType: "deployment",
+    entityId: depId,
+    organizationId: user.organization_id,
+    newValue: { siteId: nextSiteId, supervisorId: nextSupervisorId, startDate: nextStart, endDate: nextEnd },
+  });
+
+  return c.json({ ok: true });
+});
+
+deploymentRoutes.post("/assignments/:id/replace", requirePermission("deployments", "edit"), async (c) => {
+  const user = c.get("user");
+  const depId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as {
+    newEmployeeId?: string;
+    effectiveDate?: string;
+    reason?: string;
+    transferFutureShifts?: boolean;
+  };
+
+  if (!body.newEmployeeId) return c.json({ error: "newEmployeeId is required" }, 400);
+  const effectiveDate = String(body.effectiveDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const transferShifts = body.transferFutureShifts !== false;
+
+  const notificationsToSend: NotifyInput[] = [];
+  const result = await db.transaction(async () => {
+    const oldDep = (await db
+      .prepare(
+        `SELECT d.*, cl.organization_id, s.name as site_name,
+                e.full_name as old_name, e.user_id as old_user_id
+         FROM deployments d
+         JOIN clients cl ON cl.id = d.client_id
+         JOIN client_sites s ON s.id = d.site_id
+         JOIN employees e ON e.id = d.employee_id
+         WHERE d.id = ? AND cl.organization_id = ?
+         FOR UPDATE OF d`,
+      )
+      .get(depId, user.organization_id)) as Record<string, any> | undefined;
+    if (!oldDep) return { status: 404 as const, body: { error: "Deployment not found" } };
+    if (oldDep.status !== "active") return { status: 409 as const, body: { error: "Only active deployments can be replaced" } };
+    if (oldDep.employee_id === body.newEmployeeId) {
+      return { status: 400 as const, body: { error: "Replacement employee must differ from current employee" } };
+    }
+
+    const newEmp = (await db
+      .prepare(
+        `SELECT id, full_name, designation, status, verification_status, training_status, user_id
+         FROM employees
+         WHERE id = ? AND organization_id = ?`,
+      )
+      .get(body.newEmployeeId, user.organization_id)) as Record<string, any> | undefined;
+    if (!newEmp) return { status: 404 as const, body: { error: "Replacement employee not found" } };
+    if (newEmp.status !== "active" || newEmp.verification_status !== "verified" || newEmp.training_status !== "completed") {
+      return { status: 400 as const, body: { error: `${newEmp.full_name} is not eligible for deployment` } };
+    }
+
+    const dup = await db
+      .prepare(`SELECT id FROM deployments WHERE employee_id = ? AND contract_id = ? AND site_id = ? AND status = 'active'`)
+      .get(newEmp.id, oldDep.contract_id, oldDep.site_id);
+    if (dup) {
+      return { status: 409 as const, body: { error: `${newEmp.full_name} already has an active assignment at this site` } };
+    }
+
+    const futureShifts = transferShifts
+      ? ((await db
+          .prepare(
+            `SELECT * FROM shifts
+             WHERE deployment_id = ? AND shift_date >= ? AND status = 'scheduled'`,
+          )
+          .all(depId, effectiveDate)) as Array<Record<string, any>>)
+      : [];
+
+    for (const fs of futureShifts) {
+      const leave = await db
+        .prepare(`SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ?`)
+        .get(newEmp.id, fs.shift_date, fs.shift_date);
+      if (leave) {
+        return { status: 409 as const, body: { error: `${newEmp.full_name} has approved leave on ${fs.shift_date}` } };
+      }
+      const prevDate = addDaysIso(String(fs.shift_date).slice(0, 10), -1);
+      const nextDate = addDaysIso(String(fs.shift_date).slice(0, 10), 1);
+      const existing = (await db
+        .prepare(
+          `SELECT shift_date, start_time, end_time FROM shifts
+           WHERE employee_id = ? AND status != 'cancelled' AND shift_date >= ? AND shift_date <= ?`,
+        )
+        .all(newEmp.id, prevDate, nextDate)) as Array<{ shift_date: string; start_time: string; end_time: string }>;
+      for (const ex of existing) {
+        if (absoluteIntervalsOverlap(String(fs.shift_date).slice(0, 10), fs.start_time, fs.end_time, String(ex.shift_date).slice(0, 10), ex.start_time, ex.end_time)) {
+          return { status: 409 as const, body: { error: `Shift overlap conflict for ${newEmp.full_name} on ${fs.shift_date}` } };
+        }
+      }
+    }
+
+    const newDepId = id("dep_");
+    const hasTransferredShifts = futureShifts.length > 0;
+    await db
+      .prepare(
+        `INSERT INTO deployments (
+           id, contract_id, client_id, site_id, employee_id, supervisor_id, designation,
+           shift_start, shift_end, start_date, end_date, status, organization_id, assignment_source, pending_shift_assignment
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 'replacement', ?)`,
+      )
+      .run(
+        newDepId,
+        oldDep.contract_id,
+        oldDep.client_id,
+        oldDep.site_id,
+        newEmp.id,
+        oldDep.supervisor_id ?? null,
+        newEmp.designation,
+        oldDep.shift_start || "08:00",
+        oldDep.shift_end || "20:00",
+        effectiveDate,
+        oldDep.end_date ?? null,
+        user.organization_id,
+        hasTransferredShifts ? 0 : 1,
+      );
+
+    await db
+      .prepare(
+        `UPDATE deployments
+         SET status = 'replaced', end_date = ?, replaced_by_deployment_id = ?, termination_reason = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(effectiveDate, newDepId, String(body.reason || "Employee replaced").trim(), nowIso(), depId);
+
+    if (hasTransferredShifts) {
+      await db
+        .prepare(
+          `UPDATE shifts
+           SET employee_id = ?, deployment_id = ?, updated_at = ?
+           WHERE deployment_id = ? AND shift_date >= ? AND status = 'scheduled'`,
+        )
+        .run(newEmp.id, newDepId, nowIso(), depId, effectiveDate);
+    }
+
+    if (oldDep.old_user_id) {
+      notificationsToSend.push({
+        userId: oldDep.old_user_id,
+        title: "Assignment replaced",
+        body: `Your assignment at ${oldDep.site_name} has been replaced effective ${effectiveDate}.`,
+        category: "replacement",
+        meta: { depId, newDepId, siteId: oldDep.site_id, path: "/app/employee/duty" },
+        dedupeKey: `dep_replaced_old:${depId}:${newDepId}`,
+      });
+    }
+    if (newEmp.user_id) {
+      notificationsToSend.push({
+        userId: newEmp.user_id,
+        title: "New replacement assignment",
+        body: `You have been assigned to ${oldDep.site_name} effective ${effectiveDate}.`,
+        category: "deployment",
+        meta: { depId: newDepId, siteId: oldDep.site_id, path: "/app/employee/duty" },
+        dedupeKey: `dep_replaced_new:${newDepId}`,
+      });
+    }
+    if (oldDep.supervisor_id) {
+      const supUser = (await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(oldDep.supervisor_id)) as { user_id: string | null } | undefined;
+      if (supUser?.user_id) {
+        notificationsToSend.push({
+          userId: supUser.user_id,
+          title: "Guard replacement updated",
+          body: `${newEmp.full_name} replaced ${oldDep.old_name} at ${oldDep.site_name} (${effectiveDate}).`,
+          category: "replacement",
+          meta: { siteId: oldDep.site_id, path: "/app/supervisor/workforce" },
+          dedupeKey: `dep_replaced_sup:${depId}:${newDepId}`,
+        });
+      }
+    }
+
+    await auditExtended({
+      actorUserId: user.id,
+      action: "deployment_employee_replaced",
+      entityType: "deployment",
+      entityId: newDepId,
+      organizationId: user.organization_id,
+      previousValue: { deploymentId: depId, employeeId: oldDep.employee_id },
+      newValue: { deploymentId: newDepId, employeeId: newEmp.id, transferredShifts: futureShifts.length },
+      reason: body.reason,
+    });
+
+    return { status: 201 as const, body: { ok: true, newDeploymentId: newDepId, transferredShifts: futureShifts.length } };
+  })();
+
+  if (result.status !== 201) return c.json(result.body, result.status);
+  const notificationDelivery = await dispatchNotifications(notificationsToSend);
+  return c.json({ ...result.body, notificationDelivery }, 201);
 });
 
 deploymentRoutes.get("/availability", requirePermission("deployments", "view"), async (c) => {
@@ -289,21 +603,181 @@ rosterRoutes.post("/templates", requirePermission("rosters", "create"), async (c
 });
 
 rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
+  const user = c.get("user");
   const date = c.req.query("date");
+  const from = c.req.query("from");
+  const to = c.req.query("to");
+  const clientId = c.req.query("clientId");
+  const siteId = c.req.query("siteId");
+  const supervisorId = c.req.query("supervisorId");
+  const employeeId = c.req.query("employeeId");
+  const statusFilter = c.req.query("status");
+
   let sql = `
-    SELECT sh.*, e.full_name as employee_name, e.employee_code, s.name as site_name
+    SELECT sh.*,
+           e.full_name as employee_name, e.employee_code, e.designation, e.photo_url as employee_photo_url,
+           s.name as site_name, s.address as site_address, s.client_id,
+           cl.name as client_name,
+           d.contract_id, ctr.contract_code,
+           COALESCE(sh.supervisor_id, d.supervisor_id) as supervisor_id,
+           sup.full_name as supervisor_name, sup.employee_code as supervisor_code
     FROM shifts sh
     LEFT JOIN employees e ON e.id = sh.employee_id
     JOIN client_sites s ON s.id = sh.site_id
-    WHERE 1=1
+    JOIN clients cl ON cl.id = s.client_id
+    LEFT JOIN deployments d ON d.id = sh.deployment_id
+    LEFT JOIN contracts ctr ON ctr.id = d.contract_id
+    LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
+    WHERE cl.organization_id = ?
   `;
-  const params: unknown[] = [];
+  const params: unknown[] = [user.organization_id];
   if (date) {
     sql += ` AND sh.shift_date = ?`;
     params.push(date);
   }
-  sql += ` ORDER BY sh.shift_date DESC, sh.start_time ASC LIMIT 200`;
-  return c.json({ shifts: await db.prepare(sql).all(...params) });
+  if (from) {
+    sql += ` AND sh.shift_date >= ?`;
+    params.push(from);
+  }
+  if (to) {
+    sql += ` AND sh.shift_date <= ?`;
+    params.push(to);
+  }
+  if (clientId) {
+    sql += ` AND s.client_id = ?`;
+    params.push(clientId);
+  }
+  if (siteId) {
+    sql += ` AND sh.site_id = ?`;
+    params.push(siteId);
+  }
+  if (supervisorId) {
+    if (supervisorId === "admin_managed") {
+      sql += ` AND COALESCE(sh.supervisor_id, d.supervisor_id) IS NULL`;
+    } else {
+      sql += ` AND COALESCE(sh.supervisor_id, d.supervisor_id) = ?`;
+      params.push(supervisorId);
+    }
+  }
+  if (employeeId) {
+    sql += ` AND sh.employee_id = ?`;
+    params.push(employeeId);
+  }
+  if (statusFilter && statusFilter !== "all") {
+    sql += ` AND sh.status = ?`;
+    params.push(statusFilter);
+  }
+  sql += ` ORDER BY sh.shift_date ASC, sh.start_time ASC, s.name ASC LIMIT 500`;
+  const rawShifts = (await db.prepare(sql).all(...params)) as Array<Record<string, any>>;
+  const shifts = rawShifts.map((sh) => ({
+    ...sh,
+    duration_minutes: computeShiftDurationMinutes(sh.start_time, sh.end_time),
+    is_overnight: isOvernightShift(sh.start_time, sh.end_time),
+  }));
+
+  let pendingSql = `
+    SELECT d.id, d.contract_id, d.client_id, d.site_id, d.employee_id, d.supervisor_id,
+           d.start_date, d.end_date, d.shift_delegated_to_supervisor, d.assignment_source,
+           e.full_name, e.employee_code, e.designation, e.photo_url,
+           s.name as site_name, cl.name as client_name, ctr.contract_code,
+           sup.full_name as supervisor_name
+    FROM deployments d
+    JOIN employees e ON e.id = d.employee_id
+    JOIN client_sites s ON s.id = d.site_id
+    JOIN clients cl ON cl.id = s.client_id
+    LEFT JOIN contracts ctr ON ctr.id = d.contract_id
+    LEFT JOIN employees sup ON sup.id = d.supervisor_id
+    WHERE cl.organization_id = ? AND d.status = 'active' AND d.pending_shift_assignment = 1
+  `;
+  const pendingParams: unknown[] = [user.organization_id];
+  if (clientId) {
+    pendingSql += ` AND d.client_id = ?`;
+    pendingParams.push(clientId);
+  }
+  if (siteId) {
+    pendingSql += ` AND d.site_id = ?`;
+    pendingParams.push(siteId);
+  }
+  if (supervisorId && supervisorId !== "admin_managed") {
+    pendingSql += ` AND d.supervisor_id = ?`;
+    pendingParams.push(supervisorId);
+  }
+  if (employeeId) {
+    pendingSql += ` AND d.employee_id = ?`;
+    pendingParams.push(employeeId);
+  }
+  pendingSql += ` ORDER BY cl.name ASC, s.name ASC, e.full_name ASC`;
+  const pendingDeployments = await db.prepare(pendingSql).all(...pendingParams);
+
+  return c.json({ shifts, pendingDeployments });
+});
+
+rosterRoutes.get("/eligible-employees", requirePermission("rosters", "view"), async (c) => {
+  const user = c.get("user");
+  const contractId = c.req.query("contractId") || "";
+  const siteId = c.req.query("siteId") || "";
+  const clientId = c.req.query("clientId") || "";
+  const effectiveStart = (c.req.query("effectiveStart") || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const effectiveEnd = (c.req.query("effectiveEnd") || effectiveStart).slice(0, 10);
+
+  if (!siteId && !contractId && !clientId) {
+    return c.json({ error: "siteId, contractId, or clientId is required" }, 400);
+  }
+
+  let sql = `
+    SELECT d.id as deployment_id, d.contract_id, d.site_id, d.supervisor_id, d.pending_shift_assignment,
+           d.start_date as dep_start, d.end_date as dep_end,
+           e.id, e.employee_code, e.full_name, e.designation, e.photo_url, e.status,
+           s.name as site_name, sup.full_name as supervisor_name
+    FROM deployments d
+    JOIN employees e ON e.id = d.employee_id
+    JOIN client_sites s ON s.id = d.site_id
+    JOIN clients cl ON cl.id = s.client_id
+    LEFT JOIN employees sup ON sup.id = d.supervisor_id
+    WHERE cl.organization_id = ? AND d.status = 'active' AND e.status = 'active'
+  `;
+  const params: unknown[] = [user.organization_id];
+  if (contractId) {
+    sql += ` AND d.contract_id = ?`;
+    params.push(contractId);
+  }
+  if (siteId) {
+    sql += ` AND d.site_id = ?`;
+    params.push(siteId);
+  }
+  if (clientId) {
+    sql += ` AND d.client_id = ?`;
+    params.push(clientId);
+  }
+  sql += ` ORDER BY e.full_name ASC`;
+  const assigned = (await db.prepare(sql).all(...params)) as Array<Record<string, any>>;
+
+  const prevDate = addDaysIso(effectiveStart, -1);
+  const nextDate = addDaysIso(effectiveEnd, 1);
+
+  const enriched = await Promise.all(
+    assigned.map(async (row) => {
+      const existingShifts = (await db
+        .prepare(
+          `SELECT id, shift_date, start_time, end_time, name, site_id
+           FROM shifts
+           WHERE employee_id = ? AND status != 'cancelled' AND shift_date >= ? AND shift_date <= ?
+           ORDER BY shift_date ASC, start_time ASC
+           LIMIT 30`,
+        )
+        .all(row.id, prevDate, nextDate)) as Array<Record<string, any>>;
+      const isSupervisor = String(row.designation || "").toUpperCase().includes("SUPERVISOR");
+      const firstShift = existingShifts[0];
+      return {
+        ...row,
+        is_supervisor: isSupervisor,
+        existing_shifts: existingShifts,
+        existing_duty_timing: firstShift ? `${firstShift.shift_date} ${firstShift.start_time}–${firstShift.end_time}` : null,
+      };
+    }),
+  );
+
+  return c.json({ employees: enriched });
 });
 
 rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) => {
@@ -314,13 +788,19 @@ rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) =
     shiftDate: string;
     startTime: string;
     endTime: string;
+    name?: string;
+    breakMinutes?: number;
+    instructions?: string;
   };
   if (!body.deploymentId || !body.siteId || !body.shiftDate || !body.startTime || !body.endTime) {
     return c.json({ error: "deploymentId, siteId, shiftDate, startTime, and endTime are required" }, 400);
   }
+  if (toMinutes(body.startTime) === toMinutes(body.endTime)) {
+    return c.json({ error: "Shift cannot have zero duration" }, 400);
+  }
 
   if (body.employeeId) {
-    const emp = await db.prepare(`SELECT status FROM employees WHERE id = ?`).get(body.employeeId) as
+    const emp = (await db.prepare(`SELECT status FROM employees WHERE id = ?`).get(body.employeeId)) as
       | { status: string }
       | undefined;
     if (!emp || emp.status !== "active") {
@@ -336,12 +816,16 @@ rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) =
       return c.json({ error: "Employee is on approved leave on this date" }, 409);
     }
 
-    const existingShifts = await db
-      .prepare(`SELECT start_time, end_time FROM shifts WHERE employee_id = ? AND shift_date = ? AND status != 'cancelled'`)
-      .all(body.employeeId, body.shiftDate) as Array<{ start_time: string; end_time: string }>;
+    const prevDate = addDaysIso(body.shiftDate, -1);
+    const nextDate = addDaysIso(body.shiftDate, 1);
+    const existingShifts = (await db
+      .prepare(
+        `SELECT shift_date, start_time, end_time FROM shifts WHERE employee_id = ? AND shift_date >= ? AND shift_date <= ? AND status != 'cancelled'`,
+      )
+      .all(body.employeeId, prevDate, nextDate)) as Array<{ shift_date: string; start_time: string; end_time: string }>;
 
     for (const s of existingShifts) {
-      if (intervalsOverlap(body.startTime, body.endTime, s.start_time, s.end_time)) {
+      if (absoluteIntervalsOverlap(body.shiftDate, body.startTime, body.endTime, String(s.shift_date).slice(0, 10), s.start_time, s.end_time)) {
         return c.json({ error: "Overlapping shift conflict detected for employee" }, 409);
       }
     }
@@ -349,20 +833,270 @@ rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) =
 
   const shiftId = id("sh_");
   const uncovered = body.employeeId ? 0 : 1;
-  await db.prepare(
-    `INSERT INTO shifts (id, deployment_id, site_id, employee_id, shift_date, start_time, end_time, status, uncovered)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)`,
-  ).run(
-    shiftId,
-    body.deploymentId,
-    body.siteId,
-    body.employeeId ?? null,
-    body.shiftDate,
-    body.startTime,
-    body.endTime,
-    uncovered,
-  );
+  await db
+    .prepare(
+      `INSERT INTO shifts (id, deployment_id, site_id, employee_id, shift_date, start_time, end_time, status, uncovered, name, break_minutes, instructions)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?)`,
+    )
+    .run(
+      shiftId,
+      body.deploymentId,
+      body.siteId,
+      body.employeeId ?? null,
+      body.shiftDate,
+      body.startTime,
+      body.endTime,
+      uncovered,
+      body.name || `${body.startTime}–${body.endTime}`,
+      Number(body.breakMinutes ?? 0),
+      body.instructions || null,
+    );
   return c.json({ id: shiftId, uncovered: uncovered === 1 }, 201);
+});
+
+rosterRoutes.patch("/shifts/:id", requirePermission("rosters", "edit"), async (c) => {
+  const user = c.get("user");
+  const shiftId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as {
+    name?: string;
+    startTime?: string;
+    endTime?: string;
+    breakMinutes?: number;
+    instructions?: string | null;
+    employeeId?: string | null;
+  };
+
+  const existing = (await db
+    .prepare(
+      `SELECT sh.*, s.name as site_name, cl.organization_id, e.user_id as employee_user_id
+       FROM shifts sh
+       JOIN client_sites s ON s.id = sh.site_id
+       JOIN clients cl ON cl.id = s.client_id
+       LEFT JOIN employees e ON e.id = sh.employee_id
+       WHERE sh.id = ? AND cl.organization_id = ?`,
+    )
+    .get(shiftId, user.organization_id)) as Record<string, any> | undefined;
+  if (!existing) return c.json({ error: "Shift not found" }, 404);
+
+  const today = new Date().toISOString().slice(0, 10);
+  if (String(existing.shift_date).slice(0, 10) < today || ["completed", "cancelled"].includes(String(existing.status))) {
+    return c.json({ error: "Completed, cancelled, or historical shifts cannot be modified" }, 409);
+  }
+  const hasAtt = await db.prepare(`SELECT id FROM attendance WHERE shift_id = ? LIMIT 1`).get(shiftId);
+  if (hasAtt) {
+    return c.json({ error: "Shift already has recorded attendance and cannot be silently rewritten" }, 409);
+  }
+
+  const nextStart = String(body.startTime || existing.start_time).trim();
+  const nextEnd = String(body.endTime || existing.end_time).trim();
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(nextStart) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(nextEnd)) {
+    return c.json({ error: "Invalid start or end time" }, 400);
+  }
+  const dur = computeShiftDurationMinutes(nextStart, nextEnd);
+  if (dur <= 0 || dur > 960) return c.json({ error: "Shift duration must be between 1 minute and 16 hours" }, 400);
+
+  const nextBreak = body.breakMinutes !== undefined ? Number(body.breakMinutes) : Number(existing.break_minutes || 0);
+  if (!Number.isInteger(nextBreak) || nextBreak < 0 || nextBreak >= dur) {
+    return c.json({ error: "Invalid break duration" }, 400);
+  }
+
+  const targetEmpId = body.employeeId !== undefined ? body.employeeId : existing.employee_id;
+  if (targetEmpId) {
+    const prevDate = addDaysIso(String(existing.shift_date).slice(0, 10), -1);
+    const nextDate = addDaysIso(String(existing.shift_date).slice(0, 10), 1);
+    const others = (await db
+      .prepare(
+        `SELECT id, shift_date, start_time, end_time FROM shifts
+         WHERE employee_id = ? AND id != ? AND status != 'cancelled' AND shift_date >= ? AND shift_date <= ?`,
+      )
+      .all(targetEmpId, shiftId, prevDate, nextDate)) as Array<{ id: string; shift_date: string; start_time: string; end_time: string }>;
+    for (const o of others) {
+      if (absoluteIntervalsOverlap(String(existing.shift_date).slice(0, 10), nextStart, nextEnd, String(o.shift_date).slice(0, 10), o.start_time, o.end_time)) {
+        return c.json({ error: "Updated timing conflicts with another scheduled shift" }, 409);
+      }
+    }
+  }
+
+  const nextName = String(body.name ?? existing.name ?? `${nextStart}–${nextEnd}`).trim().slice(0, 100);
+  await db
+    .prepare(
+      `UPDATE shifts
+       SET name = ?, start_time = ?, end_time = ?, break_minutes = ?, instructions = ?,
+           employee_id = ?, uncovered = ?, updated_at = ?
+       WHERE id = ?`,
+    )
+    .run(
+      nextName,
+      nextStart,
+      nextEnd,
+      nextBreak,
+      body.instructions !== undefined ? body.instructions : existing.instructions,
+      targetEmpId ?? null,
+      targetEmpId ? 0 : 1,
+      nowIso(),
+      shiftId,
+    );
+
+  await auditExtended({
+    actorUserId: user.id,
+    action: "shift_updated",
+    entityType: "shift",
+    entityId: shiftId,
+    organizationId: user.organization_id,
+    newValue: { startTime: nextStart, endTime: nextEnd, name: nextName, employeeId: targetEmpId },
+  });
+
+  if (targetEmpId) {
+    const empRow = (await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(targetEmpId)) as { user_id: string | null } | undefined;
+    if (empRow?.user_id) {
+      await dispatchNotifications([
+        {
+          userId: empRow.user_id,
+          title: "Shift timing updated",
+          body: `${existing.site_name} (${existing.shift_date}): ${nextName} ${nextStart}–${nextEnd}`,
+          category: "shift",
+          meta: { shiftId, siteId: existing.site_id, path: "/app/employee/duty" },
+          dedupeKey: `shift_edit:${shiftId}:${nextStart}:${nextEnd}:${targetEmpId}`,
+        },
+      ]);
+    }
+  }
+
+  return c.json({ ok: true });
+});
+
+rosterRoutes.post("/shifts/:id/cancel", requirePermission("rosters", "edit"), async (c) => {
+  const user = c.get("user");
+  const shiftId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { reason?: string };
+
+  const existing = (await db
+    .prepare(
+      `SELECT sh.*, s.name as site_name, cl.organization_id, e.user_id as employee_user_id
+       FROM shifts sh
+       JOIN client_sites s ON s.id = sh.site_id
+       JOIN clients cl ON cl.id = s.client_id
+       LEFT JOIN employees e ON e.id = sh.employee_id
+       WHERE sh.id = ? AND cl.organization_id = ?`,
+    )
+    .get(shiftId, user.organization_id)) as Record<string, any> | undefined;
+  if (!existing) return c.json({ error: "Shift not found" }, 404);
+
+  const today = new Date().toISOString().slice(0, 10);
+  if (String(existing.shift_date).slice(0, 10) < today || existing.status === "completed") {
+    return c.json({ error: "Historical or completed shifts cannot be cancelled" }, 409);
+  }
+  const hasAtt = await db.prepare(`SELECT id FROM attendance WHERE shift_id = ? LIMIT 1`).get(shiftId);
+  if (hasAtt) {
+    return c.json({ error: "Cannot cancel a shift with recorded attendance" }, 409);
+  }
+
+  await db.prepare(`UPDATE shifts SET status = 'cancelled', updated_at = ? WHERE id = ?`).run(nowIso(), shiftId);
+  await auditExtended({
+    actorUserId: user.id,
+    action: "shift_cancelled",
+    entityType: "shift",
+    entityId: shiftId,
+    organizationId: user.organization_id,
+    reason: body.reason,
+  });
+
+  if (existing.employee_user_id) {
+    await dispatchNotifications([
+      {
+        userId: existing.employee_user_id,
+        title: "Duty shift cancelled",
+        body: `Your shift at ${existing.site_name} on ${existing.shift_date} (${existing.start_time}–${existing.end_time}) has been cancelled.`,
+        category: "shift",
+        meta: { shiftId, siteId: existing.site_id, path: "/app/employee/duty" },
+        dedupeKey: `shift_cancel:${shiftId}`,
+      },
+    ]);
+  }
+  return c.json({ ok: true });
+});
+
+rosterRoutes.post("/shifts/:id/replace-guard", requirePermission("rosters", "edit"), async (c) => {
+  const user = c.get("user");
+  const shiftId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { employeeId?: string };
+  if (!body.employeeId) return c.json({ error: "employeeId is required" }, 400);
+
+  const shift = (await db
+    .prepare(
+      `SELECT sh.*, s.name as site_name, cl.organization_id, old_e.user_id as old_user_id, old_e.full_name as old_name
+       FROM shifts sh
+       JOIN client_sites s ON s.id = sh.site_id
+       JOIN clients cl ON cl.id = s.client_id
+       LEFT JOIN employees old_e ON old_e.id = sh.employee_id
+       WHERE sh.id = ? AND cl.organization_id = ?`,
+    )
+    .get(shiftId, user.organization_id)) as Record<string, any> | undefined;
+  if (!shift) return c.json({ error: "Shift not found" }, 404);
+  if (shift.status !== "scheduled") return c.json({ error: "Only scheduled shifts can replace guards" }, 409);
+
+  const newDep = (await db
+    .prepare(
+      `SELECT d.id as deployment_id, e.id, e.full_name, e.user_id, e.status
+       FROM deployments d
+       JOIN employees e ON e.id = d.employee_id
+       WHERE d.employee_id = ? AND d.site_id = ? AND d.status = 'active' AND e.organization_id = ? AND e.status = 'active'
+       LIMIT 1`,
+    )
+    .get(body.employeeId, shift.site_id, user.organization_id)) as Record<string, any> | undefined;
+  if (!newDep) return c.json({ error: "Replacement guard must have an active deployment at this site" }, 400);
+
+  const leave = await db
+    .prepare(`SELECT id FROM leave_requests WHERE employee_id = ? AND status = 'approved' AND start_date <= ? AND end_date >= ?`)
+    .get(newDep.id, shift.shift_date, shift.shift_date);
+  if (leave) return c.json({ error: `${newDep.full_name} is on approved leave on ${shift.shift_date}` }, 409);
+
+  const prevDate = addDaysIso(String(shift.shift_date).slice(0, 10), -1);
+  const nextDate = addDaysIso(String(shift.shift_date).slice(0, 10), 1);
+  const others = (await db
+    .prepare(
+      `SELECT shift_date, start_time, end_time FROM shifts
+       WHERE employee_id = ? AND id != ? AND status != 'cancelled' AND shift_date >= ? AND shift_date <= ?`,
+    )
+    .all(newDep.id, shiftId, prevDate, nextDate)) as Array<{ shift_date: string; start_time: string; end_time: string }>;
+  for (const o of others) {
+    if (absoluteIntervalsOverlap(String(shift.shift_date).slice(0, 10), shift.start_time, shift.end_time, String(o.shift_date).slice(0, 10), o.start_time, o.end_time)) {
+      return c.json({ error: `${newDep.full_name} has an overlapping shift conflict` }, 409);
+    }
+  }
+
+  await db
+    .prepare(
+      `UPDATE shifts SET employee_id = ?, deployment_id = ?, uncovered = 0, updated_at = ? WHERE id = ?`,
+    )
+    .run(newDep.id, newDep.deployment_id, nowIso(), shiftId);
+  await db
+    .prepare(`UPDATE deployments SET pending_shift_assignment = 0, updated_at = ? WHERE id = ?`)
+    .run(nowIso(), newDep.deployment_id);
+
+  const notifications: NotifyInput[] = [];
+  if (shift.old_user_id) {
+    notifications.push({
+      userId: shift.old_user_id,
+      title: "Shift reassigned",
+      body: `Your shift at ${shift.site_name} on ${shift.shift_date} (${shift.start_time}–${shift.end_time}) was reassigned.`,
+      category: "shift",
+      meta: { shiftId, siteId: shift.site_id, path: "/app/employee/duty" },
+      dedupeKey: `shift_replace_old:${shiftId}:${newDep.id}`,
+    });
+  }
+  if (newDep.user_id) {
+    notifications.push({
+      userId: newDep.user_id,
+      title: "New duty shift assigned",
+      body: `${shift.site_name} on ${shift.shift_date} (${shift.start_time}–${shift.end_time}).`,
+      category: "shift",
+      meta: { shiftId, siteId: shift.site_id, path: "/app/employee/duty" },
+      dedupeKey: `shift_replace_new:${shiftId}:${newDep.id}`,
+    });
+  }
+  const notificationDelivery = await dispatchNotifications(notifications);
+  return c.json({ ok: true, notificationDelivery });
 });
 
 rosterRoutes.get("/uncovered", requirePermission("rosters", "view"), async (c) => {
@@ -389,4 +1123,530 @@ rosterRoutes.get("/changes", requirePermission("rosters", "view"), async (c) => 
     )
     .all();
   return c.json({ changes });
+});
+
+deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign"), async (c) => {
+  const user = c.get("user");
+  const body = (await c.req.json().catch(() => ({}))) as {
+    contractId?: string;
+    siteId?: string;
+    guardIds?: string[];
+    supervisorIds?: string[];
+    withSupervisor?: boolean;
+    supervisorAssignments?: Record<string, string | null>;
+    startDate?: string;
+    endDate?: string;
+    idempotencyKey?: string;
+    assignmentMode?: "now" | "delegate" | "later";
+    groups?: ShiftGroupInput[];
+  };
+
+  const contractId = String(body.contractId || "").trim();
+  const siteId = String(body.siteId || "").trim();
+  const guardIds = [...new Set((body.guardIds || []).map(String).filter(Boolean))];
+  const supervisorIds = [...new Set((body.supervisorIds || []).map(String).filter(Boolean))];
+  const assignmentMode = body.assignmentMode === "delegate" || body.assignmentMode === "later" ? body.assignmentMode : "now";
+  if (!contractId || !siteId) return c.json({ error: "contractId and siteId are required" }, 400);
+  if (!guardIds.length && !supervisorIds.length) return c.json({ error: "Select at least one guard or supervisor" }, 400);
+
+  const key = String(body.idempotencyKey || "").trim();
+  if (key) {
+    const prior = (await db
+      .prepare(`SELECT response_json FROM operational_idempotency WHERE scope = 'manpower_assignment' AND idempotency_key = ? AND actor_user_id = ?`)
+      .get(key, user.id)) as { response_json: string } | undefined;
+    if (prior) return c.json(JSON.parse(prior.response_json));
+  }
+
+  const notificationsQueue: NotifyInput[] = [];
+  const result = await db.transaction(async () => {
+    const ctr = (await db
+      .prepare(
+        `SELECT ctr.*, cl.name as client_name, dr.guards_required, dr.supervisors_required
+         FROM contracts ctr
+         LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
+         JOIN clients cl ON cl.id = ctr.client_id
+         WHERE ctr.id = ? AND cl.organization_id = ?
+         FOR UPDATE OF ctr`,
+      )
+      .get(contractId, user.organization_id)) as Record<string, any> | undefined;
+    if (!ctr) return { status: 404 as const, body: { error: "Contract not found in your organization" } };
+    if (!["approved", "active"].includes(String(ctr.status))) return { status: 400 as const, body: { error: "Contract is not active" } };
+
+    const site = (await db
+      .prepare(`SELECT id, client_id, name FROM client_sites WHERE id = ? AND client_id = ?`)
+      .get(siteId, ctr.client_id)) as { id: string; client_id: string; name: string } | undefined;
+    if (!site) return { status: 400 as const, body: { error: "Site does not belong to this contract" } };
+
+    const contractStart = String(ctr.start_date).slice(0, 10);
+    const contractEnd = String(ctr.end_date).slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
+    const startDate = String(body.startDate || (today >= contractStart ? today : contractStart)).slice(0, 10);
+    const endDate = String(body.endDate || contractEnd).slice(0, 10);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(endDate) ||
+      startDate < contractStart ||
+      endDate > contractEnd ||
+      startDate > endDate
+    ) {
+      return { status: 400 as const, body: { error: "Assignment dates must remain within the active contract period" } };
+    }
+
+    const requiredGuards = Math.max(0, Number(ctr.guards_count || ctr.guards_required || 0));
+    const requiredSupervisors = Math.max(0, Number(ctr.supervisors_count || ctr.supervisors_required || 0));
+
+    const existingGuardRow = (await db
+      .prepare(
+        `SELECT COUNT(*)::int as c FROM deployments d
+         JOIN employees e ON e.id = d.employee_id
+         WHERE d.contract_id = ? AND d.status = 'active'
+           AND UPPER(COALESCE(e.designation, d.designation, '')) NOT LIKE '%SUPERVISOR%'`,
+      )
+      .get(contractId)) as { c: number };
+    const existingSupRow = (await db
+      .prepare(
+        `SELECT COUNT(*)::int as c FROM deployments d
+         JOIN employees e ON e.id = d.employee_id
+         WHERE d.contract_id = ? AND d.status = 'active'
+           AND UPPER(COALESCE(e.designation, d.designation, '')) LIKE '%SUPERVISOR%'`,
+      )
+      .get(contractId)) as { c: number };
+    const existingGuards = Number(existingGuardRow?.c ?? 0);
+    const existingSupervisors = Number(existingSupRow?.c ?? 0);
+
+    if (requiredGuards > 0 && guardIds.length + existingGuards > requiredGuards) {
+      return { status: 409 as const, body: { error: `Guard manpower limit exceeded (${existingGuards} already assigned of ${requiredGuards} required)` } };
+    }
+    if (requiredSupervisors > 0 && supervisorIds.length + existingSupervisors > requiredSupervisors) {
+      return { status: 409 as const, body: { error: `Supervisor manpower limit exceeded (${existingSupervisors} already assigned of ${requiredSupervisors} required)` } };
+    }
+    if (requiredSupervisors > 0 && supervisorIds.length === 0 && existingSupervisors === 0) {
+      return { status: 400 as const, body: { error: "This contract requires at least one supervisor assignment" } };
+    }
+
+    // Load active supervisors already on this contract+site so guards can also be grouped under them
+    const existingSiteSups = (await db
+      .prepare(
+        `SELECT d.employee_id FROM deployments d
+         JOIN employees e ON e.id = d.employee_id
+         WHERE d.contract_id = ? AND d.site_id = ? AND d.status = 'active'
+           AND UPPER(COALESCE(e.designation, '')) LIKE '%SUPERVISOR%'`,
+      )
+      .all(contractId, siteId)) as Array<{ employee_id: string }>;
+    const validSupervisorPool = new Set([...supervisorIds, ...existingSiteSups.map((s) => s.employee_id)]);
+
+    if (assignmentMode === "delegate" && validSupervisorPool.size === 0) {
+      return { status: 400 as const, body: { error: "Select at least one supervisor to delegate shift assignment" } };
+    }
+
+    const deploymentIds: string[] = [];
+    const guardsPerSupervisor = new Map<string, string[]>();
+    const empRecords = new Map<string, Record<string, any>>();
+
+    // Validate and create supervisor deployments first, then guard deployments
+    const orderedIds = [...supervisorIds, ...guardIds];
+    for (const employeeId of orderedIds) {
+      const emp = (await db
+        .prepare(
+          `SELECT id, employee_code, full_name, designation, status, verification_status, training_status, organization_id, user_id
+           FROM employees WHERE id = ? AND organization_id = ?`,
+        )
+        .get(employeeId, user.organization_id)) as Record<string, any> | undefined;
+      if (!emp) return { status: 404 as const, body: { error: `Employee ${employeeId} not found` } };
+      if (emp.status !== "active") return { status: 400 as const, body: { error: `${emp.full_name} is not active` } };
+      if (emp.verification_status !== "verified" || emp.training_status !== "completed") {
+        return { status: 400 as const, body: { error: `${emp.full_name} is not eligible for deployment (verification/training incomplete)` } };
+      }
+
+      const dup = await db
+        .prepare(`SELECT id FROM deployments WHERE employee_id = ? AND contract_id = ? AND site_id = ? AND status = 'active'`)
+        .get(employeeId, contractId, siteId);
+      if (dup) {
+        return { status: 409 as const, body: { error: `${emp.full_name} already has an active assignment for this contract and site` } };
+      }
+
+      empRecords.set(employeeId, emp);
+      const isSupervisor = supervisorIds.includes(employeeId);
+
+      let assignedSupervisorId: string | null = null;
+      if (!isSupervisor) {
+        const mappedSup = body.supervisorAssignments?.[employeeId];
+        if (mappedSup) {
+          if (!validSupervisorPool.has(mappedSup)) {
+            return { status: 400 as const, body: { error: `Assigned supervisor for ${emp.full_name} is not assigned to this contract and site` } };
+          }
+          assignedSupervisorId = mappedSup;
+        } else if (body.withSupervisor !== false && supervisorIds.length === 1) {
+          assignedSupervisorId = supervisorIds[0];
+        }
+        if (assignedSupervisorId) {
+          const arr = guardsPerSupervisor.get(assignedSupervisorId) || [];
+          arr.push(emp.full_name);
+          guardsPerSupervisor.set(assignedSupervisorId, arr);
+        }
+      }
+
+      const depId = id("dep_");
+      await db
+        .prepare(
+          `INSERT INTO deployments (
+             id, contract_id, client_id, site_id, employee_id, supervisor_id, designation,
+             shift_start, shift_end, start_date, end_date, status, organization_id,
+             assignment_source, pending_shift_assignment, shift_delegated_to_supervisor, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, '08:00', '20:00', ?, ?, 'active', ?, 'wizard', 1, ?, ?)`,
+        )
+        .run(
+          depId,
+          contractId,
+          ctr.client_id,
+          siteId,
+          employeeId,
+          assignedSupervisorId,
+          emp.designation,
+          startDate,
+          endDate,
+          user.organization_id,
+          !isSupervisor && assignmentMode === "delegate" && assignedSupervisorId ? 1 : 0,
+          nowIso(),
+        );
+      deploymentIds.push(depId);
+
+      if (emp.user_id) {
+        notificationsQueue.push({
+          userId: emp.user_id,
+          title: isSupervisor ? "New supervisor site assignment" : "New site assignment",
+          body: `You have been assigned to ${ctr.client_name} — ${site.name} (${startDate} to ${endDate}).`,
+          category: "deployment",
+          meta: {
+            depId,
+            siteId,
+            contractId,
+            path: isSupervisor ? "/app/supervisor/workforce" : "/app/employee/duty",
+          },
+          dedupeKey: `dep_assign:${depId}`,
+        });
+      }
+      await auditExtended({
+        actorUserId: user.id,
+        action: "workforce_assigned",
+        entityType: "deployment",
+        entityId: depId,
+        organizationId: user.organization_id,
+        newValue: { employeeId: emp.id, siteId, supervisorId: assignedSupervisorId },
+      });
+    }
+
+    // Notify supervisors about guards assigned under them (and delegated shift action if applicable)
+    for (const [supEmpId, guardNames] of guardsPerSupervisor.entries()) {
+      const supUser =
+        empRecords.get(supEmpId)?.user_id ||
+        ((await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(supEmpId)) as { user_id: string | null } | undefined)?.user_id;
+      if (supUser) {
+        notificationsQueue.push({
+          userId: supUser,
+          title: assignmentMode === "delegate" ? "Guards assigned — shifts pending" : "New guards assigned under your supervision",
+          body: `${site.name}: ${guardNames.length} guard(s) assigned (${guardNames.slice(0, 4).join(", ")}${guardNames.length > 4 ? ` +${guardNames.length - 4}` : ""}).`,
+          category: assignmentMode === "delegate" ? "roster" : "workforce",
+          meta: {
+            siteId,
+            contractId,
+            path: assignmentMode === "delegate" ? "/app/supervisor/duty-shifts" : "/app/supervisor/workforce",
+          },
+          dedupeKey: `sup_guards:${contractId}:${siteId}:${supEmpId}:${key || deploymentIds[0]}`,
+        });
+      }
+    }
+
+    let shiftIds: string[] = [];
+    let scheduledEmployeeIds: string[] = [];
+    if (assignmentMode === "now" && (body.groups || []).length > 0) {
+      const shiftRes = await validateAndCreateShiftGroups(
+        {
+          organizationId: user.organization_id!,
+          contractId,
+          clientId: ctr.client_id,
+          siteId,
+          siteName: site.name,
+          contractStart,
+          contractEnd,
+          actorUserId: user.id,
+          actorRole: user.role,
+          allowSupervisorScheduling: true,
+        },
+        body.groups!,
+      );
+      if (shiftRes.status !== 201) {
+        return shiftRes;
+      }
+      shiftIds = shiftRes.body.shiftIds;
+      scheduledEmployeeIds = shiftRes.body.scheduledEmployeeIds;
+      notificationsQueue.push(...shiftRes.notifications);
+    }
+
+    // Notify employees left pending shift assignment (for 'later' or partial assignment)
+    const scheduledSet = new Set(scheduledEmployeeIds);
+    const pendingEmployeeIds = orderedIds.filter((eid) => !scheduledSet.has(eid));
+    for (const empId of pendingEmployeeIds) {
+      const emp = empRecords.get(empId);
+      if (emp?.user_id && assignmentMode !== "delegate") {
+        notificationsQueue.push({
+          userId: emp.user_id,
+          title: "Pending shift assignment",
+          body: `You are assigned to ${site.name}. Your duty shift timing will be published shortly.`,
+          category: "shift",
+          meta: { siteId, contractId, path: "/app/employee/duty" },
+          dedupeKey: `pending_shift:${contractId}:${siteId}:${empId}:${key || deploymentIds[0]}`,
+        });
+      }
+    }
+
+    const plan = (await db
+      .prepare(`SELECT id, required_guards FROM deployment_plans WHERE contract_id = ? AND site_id = ?`)
+      .get(contractId, siteId)) as { id: string; required_guards: number } | undefined;
+    if (plan) {
+      const cnt = (
+        await db
+          .prepare(`SELECT COUNT(*)::int as c FROM deployments WHERE contract_id = ? AND site_id = ? AND status = 'active'`)
+          .get(contractId, siteId)
+      ) as { c: number };
+      await db
+        .prepare(`UPDATE deployment_plans SET status = ? WHERE id = ?`)
+        .run(Number(cnt?.c ?? 0) >= plan.required_guards ? "active" : "partial_staffing", plan.id);
+    }
+
+    const responseBody = {
+      ok: true,
+      ids: deploymentIds,
+      shiftIds,
+      scheduledEmployeeIds,
+      pendingEmployeeIds,
+      assignmentMode,
+    };
+
+    if (key) {
+      await db
+        .prepare(
+          `INSERT INTO operational_idempotency (id, scope, idempotency_key, actor_user_id, response_json)
+           VALUES (?, 'manpower_assignment', ?, ?, ?)
+           ON CONFLICT (scope, idempotency_key) DO NOTHING`,
+        )
+        .run(id("idem_"), key, user.id, JSON.stringify(responseBody));
+    }
+
+    return { status: 201 as const, body: responseBody };
+  })();
+
+  if (result.status !== 201) return c.json(result.body, result.status);
+
+  // Dispatch notifications only AFTER atomic transaction commit
+  const notificationDelivery = await dispatchNotifications(notificationsQueue);
+  return c.json({ ...result.body, notificationDelivery }, 201);
+});
+
+deploymentRoutes.get("/wizard/context", requirePermission("deployments", "view"), async (c) => {
+  const user = c.get("user");
+  const contractId = c.req.query("contractId") || "";
+  const siteId = c.req.query("siteId") || "";
+  const clientId = c.req.query("clientId") || "";
+
+  if (!contractId && !clientId) return c.json({ error: "contractId or clientId is required" }, 400);
+
+  const resolvedClientId = clientId || ((await db.prepare(`SELECT client_id FROM contracts WHERE id = ?`).get(contractId)) as { client_id: string } | undefined)?.client_id || "";
+  const contracts = resolvedClientId
+    ? ((await db
+        .prepare(
+          `SELECT ctr.*, cl.name as client_name, cl.client_code, dr.guards_required, dr.supervisors_required
+           FROM contracts ctr
+           JOIN clients cl ON cl.id = ctr.client_id
+           LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
+           WHERE cl.id = ? AND cl.organization_id = ? AND ctr.status IN ('approved','active')
+           ORDER BY ctr.start_date DESC`,
+        )
+        .all(resolvedClientId, user.organization_id)) as Array<Record<string, any>>)
+    : [];
+
+  const ctr = contractId
+    ? contracts.find((x) => x.id === contractId) ||
+      (await db
+        .prepare(
+          `SELECT ctr.*, cl.name as client_name, cl.client_code, dr.guards_required, dr.supervisors_required
+           FROM contracts ctr
+           JOIN clients cl ON cl.id = ctr.client_id
+           LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
+           WHERE ctr.id = ? AND cl.organization_id = ?`,
+        )
+        .get(contractId, user.organization_id))
+    : contracts[0];
+  if (!ctr) return c.json({ error: "Eligible contract not found" }, 404);
+
+  const clientContract = ctr as Record<string, any>;
+  const sites = (await db
+    .prepare(`SELECT * FROM client_sites WHERE client_id = ? ORDER BY name`)
+    .all(clientContract.client_id)) as Array<Record<string, any>>;
+  const selectedSiteId = siteId && sites.some((s) => s.id === siteId) ? siteId : sites.length === 1 ? String(sites[0].id) : String(sites[0]?.id || "");
+  const active = (await db
+    .prepare(
+      `SELECT d.*, e.full_name, e.employee_code, e.designation, e.photo_url, sup.full_name as supervisor_name
+       FROM deployments d
+       JOIN employees e ON e.id = d.employee_id
+       LEFT JOIN employees sup ON sup.id = d.supervisor_id
+       WHERE d.contract_id = ? AND d.status = 'active'${selectedSiteId ? " AND d.site_id = ?" : ""}
+       ORDER BY e.full_name`,
+    )
+    .all(clientContract.id, ...(selectedSiteId ? [selectedSiteId] : []))) as Array<Record<string, any>>;
+
+  // Contract-level totals for limit checks
+  const contractActive = (await db
+    .prepare(
+      `SELECT d.id, e.designation FROM deployments d
+       JOIN employees e ON e.id = d.employee_id
+       WHERE d.contract_id = ? AND d.status = 'active'`,
+    )
+    .all(clientContract.id)) as Array<{ id: string; designation: string }>;
+
+  const requiredGuards = Number(clientContract.guards_count || clientContract.guards_required || 0);
+  const requiredSupervisors = Number(clientContract.supervisors_count || clientContract.supervisors_required || 0);
+  const assignedGuards = contractActive.filter((d) => !String(d.designation || "").toUpperCase().includes("SUPERVISOR")).length;
+  const assignedSupervisors = contractActive.filter((d) => String(d.designation || "").toUpperCase().includes("SUPERVISOR")).length;
+
+  return c.json({
+    contract: clientContract,
+    contracts,
+    clientId: clientContract.client_id,
+    clientCode: clientContract.client_code,
+    clientName: clientContract.client_name,
+    sites,
+    selectedSiteId,
+    requiredGuards,
+    requiredSupervisors,
+    supervisorRequired: requiredSupervisors > 0,
+    assignedGuards,
+    assignedSupervisors,
+    remainingGuardVacancies: Math.max(0, requiredGuards - assignedGuards),
+    remainingSupervisorVacancies: Math.max(0, requiredSupervisors - assignedSupervisors),
+    existingManpower: active,
+  });
+});
+
+deploymentRoutes.get("/wizard/eligible", requirePermission("deployments", "view"), async (c) => {
+  const user = c.get("user");
+  const contractId = c.req.query("contractId") || "";
+  const siteId = c.req.query("siteId") || "";
+  const type = c.req.query("type") === "supervisor" ? "supervisor" : "guard";
+  const search = (c.req.query("search") || "").trim().slice(0, 100);
+  if (!contractId || !siteId) return c.json({ error: "contractId and siteId are required" }, 400);
+
+  const ctr = await db
+    .prepare(`SELECT ctr.id, ctr.client_id FROM contracts ctr JOIN clients cl ON cl.id = ctr.client_id WHERE ctr.id = ? AND cl.organization_id = ?`)
+    .get(contractId, user.organization_id);
+  if (!ctr) return c.json({ error: "Contract not found" }, 404);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const params: unknown[] = [contractId, siteId, today, today, user.organization_id];
+  let sql = `
+    SELECT e.id, e.employee_code, e.full_name, e.designation, e.status, e.verification_status, e.training_status,
+           COALESCE(e.availability_status, 'available') as availability_status, e.photo_url,
+      (SELECT COUNT(*) FROM deployments d WHERE d.employee_id = e.id AND d.status = 'active') as active_assignments,
+      (SELECT c.name FROM deployments d JOIN client_sites s ON s.id = d.site_id JOIN clients c ON c.id = s.client_id WHERE d.employee_id = e.id AND d.status = 'active' ORDER BY d.created_at DESC LIMIT 1) as existing_client,
+      (SELECT s.name FROM deployments d JOIN client_sites s ON s.id = d.site_id WHERE d.employee_id = e.id AND d.status = 'active' ORDER BY d.created_at DESC LIMIT 1) as existing_site,
+      (SELECT sh.start_time || '-' || sh.end_time FROM shifts sh WHERE sh.employee_id = e.id AND sh.status != 'cancelled' AND sh.shift_date >= date('now') ORDER BY sh.shift_date ASC LIMIT 1) as existing_duty_timing,
+      EXISTS (SELECT 1 FROM deployments d WHERE d.employee_id = e.id AND d.contract_id = ? AND d.site_id = ? AND d.status = 'active') as already_assigned,
+      EXISTS (SELECT 1 FROM leave_requests lr WHERE lr.employee_id = e.id AND lr.status = 'approved' AND lr.start_date <= ? AND lr.end_date >= ?) as on_leave_today
+    FROM employees e
+    WHERE e.organization_id = ? AND e.status = 'active'
+      AND e.verification_status = 'verified' AND e.training_status = 'completed'
+  `;
+  if (type === "supervisor") {
+    sql += ` AND UPPER(COALESCE(e.designation, '')) LIKE '%SUPERVISOR%'`;
+  } else {
+    sql += ` AND UPPER(COALESCE(e.designation, '')) NOT LIKE '%SUPERVISOR%'`;
+  }
+  if (search) {
+    sql += ` AND (STRPOS(LOWER(e.full_name), LOWER(?)) > 0 OR STRPOS(LOWER(e.employee_code), LOWER(?)) > 0)`;
+    params.push(search, search);
+  }
+  sql += ` ORDER BY already_assigned ASC, active_assignments ASC, e.full_name ASC LIMIT 200`;
+
+  const employees = await db.prepare(sql).all(...params);
+  return c.json({ employees });
+});
+
+rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async (c) => {
+  const user = c.get("user");
+  const body = (await c.req.json().catch(() => ({}))) as {
+    contractId?: string;
+    siteId?: string;
+    assignmentMode?: "now" | "delegate" | "later";
+    supervisorIds?: string[];
+    idempotencyKey?: string;
+    groups?: ShiftGroupInput[];
+  };
+
+  const contractId = String(body.contractId || "").trim();
+  const siteId = String(body.siteId || "").trim();
+  const key = String(body.idempotencyKey || "").trim();
+  if (!contractId || !siteId) return c.json({ error: "contractId and siteId are required" }, 400);
+  if (body.assignmentMode === "later" || body.assignmentMode === "delegate") {
+    return c.json({ ok: true, shiftIds: [], pendingShiftAssignment: true }, 201);
+  }
+
+  if (key) {
+    const prior = (await db
+      .prepare(`SELECT response_json FROM operational_idempotency WHERE scope = 'bulk_shift_assignment' AND idempotency_key = ? AND actor_user_id = ?`)
+      .get(key, user.id)) as { response_json: string } | undefined;
+    if (prior) return c.json(JSON.parse(prior.response_json));
+  }
+
+  let notificationsQueue: NotifyInput[] = [];
+  const result = await db.transaction(async () => {
+    const contract = (await db
+      .prepare(
+        `SELECT ctr.*, cl.organization_id
+         FROM contracts ctr JOIN clients cl ON cl.id = ctr.client_id
+         WHERE ctr.id = ? AND cl.organization_id = ?
+         FOR UPDATE OF ctr`,
+      )
+      .get(contractId, user.organization_id)) as Record<string, any> | undefined;
+    if (!contract) return { status: 404 as const, body: { error: "Contract not found in your organization" } };
+
+    const site = (await db
+      .prepare(`SELECT id, client_id, name FROM client_sites WHERE id = ? AND client_id = ?`)
+      .get(siteId, contract.client_id)) as { id: string; client_id: string; name: string } | undefined;
+    if (!site) return { status: 400 as const, body: { error: "Site does not belong to this contract" } };
+
+    const res = await validateAndCreateShiftGroups(
+      {
+        organizationId: user.organization_id!,
+        contractId,
+        clientId: contract.client_id,
+        siteId,
+        siteName: site.name,
+        contractStart: String(contract.start_date).slice(0, 10),
+        contractEnd: String(contract.end_date).slice(0, 10),
+        actorUserId: user.id,
+        actorRole: user.role,
+        allowSupervisorScheduling: true,
+      },
+      body.groups || [],
+    );
+
+    if (res.status !== 201) return res;
+    notificationsQueue = res.notifications;
+
+    const responseBody = { ok: true, ...res.body };
+    if (key) {
+      await db
+        .prepare(
+          `INSERT INTO operational_idempotency (id, scope, idempotency_key, actor_user_id, response_json)
+           VALUES (?, 'bulk_shift_assignment', ?, ?, ?)
+           ON CONFLICT (scope, idempotency_key) DO NOTHING`,
+        )
+        .run(id("idem_"), key, user.id, JSON.stringify(responseBody));
+    }
+    return { status: 201 as const, body: responseBody };
+  })();
+
+  if (result.status !== 201) return c.json(result.body, result.status);
+  const notificationDelivery = await dispatchNotifications(notificationsQueue);
+  return c.json({ ...result.body, notificationDelivery }, 201);
 });

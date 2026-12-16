@@ -22,6 +22,10 @@ export function SupervisorAttendancePage() {
   const qc = useQueryClient();
 
   const [tab, setTab] = useState<"daily" | "corrections" | "manual" | "monthly">("daily");
+  const [attFilter, setAttFilter] = useState<"today" | "pending" | "approved" | "rejected" | "incomplete" | "all">("today");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [rejectModal, setRejectModal] = useState<{ ids: string[]; label: string } | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [flagTarget, setFlagTarget] = useState<any | null>(null);
@@ -44,15 +48,16 @@ export function SupervisorAttendancePage() {
   const [otReason, setOtReason] = useState("");
 
   const { data: attData, isLoading } = useQuery({
-    queryKey: ["supervisor", "attendance", selectedSiteId, date],
+    queryKey: ["supervisor", "attendance", selectedSiteId, date, attFilter],
     queryFn: () =>
       api<{
         date: string;
         summary: Record<string, number>;
         records: any[];
+        sessions?: any[];
         missingCheckins: any[];
         missingCheckouts: any[];
-      }>(`/supervisor/attendance?siteId=${encodeURIComponent(selectedSiteId)}&date=${encodeURIComponent(date)}`),
+      }>(`/supervisor/attendance?siteId=${encodeURIComponent(selectedSiteId)}&date=${encodeURIComponent(date)}&tab=${encodeURIComponent(attFilter)}`),
     refetchInterval: online && tab === "daily" ? 15_000 : false,
     refetchIntervalInBackground: false,
   });
@@ -98,9 +103,12 @@ export function SupervisorAttendancePage() {
       }),
     onSuccess: () => {
       toast.success("Attendance rejected");
+      setRejectModal(null);
+      setRejectReason("");
       void qc.invalidateQueries({ queryKey: ["supervisor", "attendance"] });
       void qc.invalidateQueries({ queryKey: ["supervisor", "attendance-monthly"] });
       void qc.invalidateQueries({ queryKey: ["supervisor", "dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["attendance-consolidated"] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -109,12 +117,31 @@ export function SupervisorAttendancePage() {
     mutationFn: (attId: string) =>
       api(`/supervisor/attendance/${attId}/verify`, {
         method: "POST",
-        json: { remarks: "Verified on field inspection" },
+        json: { decision: "approved", remarks: "Verified by field supervisor" },
       }),
     onSuccess: () => {
-      toast.success("Attendance verified");
+      toast.success("Attendance approved");
       void qc.invalidateQueries({ queryKey: ["supervisor", "attendance"] });
       void qc.invalidateQueries({ queryKey: ["supervisor", "dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["attendance-consolidated"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const bulkVerifyMut = useMutation({
+    mutationFn: ({ ids, decision, remarks }: { ids: string[]; decision: "approved" | "rejected"; remarks?: string }) =>
+      api<any>(`/supervisor/attendance/bulk-verify`, {
+        method: "POST",
+        json: { ids, decision, remarks },
+      }),
+    onSuccess: (res) => {
+      toast.success(`Processed ${res?.processed?.length ?? 0} record(s)`);
+      setSelectedIds([]);
+      setRejectModal(null);
+      setRejectReason("");
+      void qc.invalidateQueries({ queryKey: ["supervisor", "attendance"] });
+      void qc.invalidateQueries({ queryKey: ["supervisor", "dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["attendance-consolidated"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -316,70 +343,174 @@ export function SupervisorAttendancePage() {
         </Card>
       )}
 
-      {tab === "daily" && (
+      {tab === "daily" && (() => {
+        const sessions = attData?.sessions ?? records;
+        const formatMins = (m: number | null | undefined) => (m == null ? "—" : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`);
+        const eligibleIds = sessions
+          .filter((r: any) => !r.is_incomplete && ["pending", "needs_review", "pending_verification"].includes(r.validation_status) && r.employee_id !== session?.user?.employeeId)
+          .map((r: any) => r.id);
+
+        return (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {(["today", "pending", "approved", "rejected", "incomplete", "all"] as const).map((f) => (
+                <Button
+                  key={f}
+                  size="sm"
+                  variant={attFilter === f ? "default" : "outline"}
+                  onClick={() => {
+                    setAttFilter(f);
+                    setSelectedIds([]);
+                  }}
+                >
+                  {f === "today" ? "Today" : f === "pending" ? "Pending Verification" : f === "incomplete" ? "Incomplete" : f.charAt(0).toUpperCase() + f.slice(1)}
+                </Button>
+              ))}
+            </div>
+            {canSup("supervisor.attendance.verify") && eligibleIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.length > 0 && selectedIds.length === eligibleIds.length}
+                    onChange={(e) => setSelectedIds(e.target.checked ? eligibleIds : [])}
+                  />
+                  Select All ({eligibleIds.length})
+                </label>
+                <Button
+                  size="sm"
+                  disabled={!selectedIds.length || bulkVerifyMut.isPending}
+                  onClick={() => bulkVerifyMut.mutate({ ids: selectedIds, decision: "approved" })}
+                >
+                  Approve Selected ({selectedIds.length})
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={!selectedIds.length || bulkVerifyMut.isPending}
+                  onClick={() => setRejectModal({ ids: selectedIds, label: `${selectedIds.length} selected record(s)` })}
+                >
+                  Reject Selected ({selectedIds.length})
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {rejectModal && (
+            <Card className="space-y-3 border-red-300 bg-red-50 p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-bold text-red-900">Reject Attendance: {rejectModal.label}</p>
+                <Button size="sm" variant="ghost" onClick={() => setRejectModal(null)}>Cancel</Button>
+              </div>
+              <Input
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Mandatory rejection reason (shown to guard) *"
+                className="bg-white"
+              />
+              <div className="flex justify-end">
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={!rejectReason.trim() || rejectMut.isPending || bulkVerifyMut.isPending}
+                  onClick={() => {
+                    if (rejectModal.ids.length === 1) {
+                      rejectMut.mutate({ id: rejectModal.ids[0], remarks: rejectReason.trim() });
+                    } else {
+                      bulkVerifyMut.mutate({ ids: rejectModal.ids, decision: "rejected", remarks: rejectReason.trim() });
+                    }
+                  }}
+                >
+                  Confirm Rejection
+                </Button>
+              </div>
+            </Card>
+          )}
+
           <Card className="overflow-x-auto p-0">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b bg-cloud text-xs uppercase text-slate dark:bg-slate-800">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b bg-cloud uppercase text-slate dark:bg-slate-800">
                 <tr>
-                  <th className="px-4 py-3">Employee</th>
-                  <th className="px-4 py-3">Site & Shift</th>
-                  <th className="px-4 py-3">Type & Time</th>
-                  <th className="px-4 py-3">Evidence (GPS / QR)</th>
-                  <th className="px-4 py-3">Verification</th>
-                  <th className="px-4 py-3">Actions</th>
+                  <th className="px-3 py-3 w-8"></th>
+                  <th className="px-3 py-3">Employee</th>
+                  <th className="px-3 py-3">Site &amp; Shift</th>
+                  <th className="px-3 py-3">Check-In / Out</th>
+                  <th className="px-3 py-3">GPS Evidence</th>
+                  <th className="px-3 py-3">Worked / Short / OT</th>
+                  <th className="px-3 py-3">Verification</th>
+                  <th className="px-3 py-3">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {records.map((r) => (
+                {sessions.map((r: any) => {
+                  const isPending = ["pending", "needs_review", "pending_verification"].includes(r.validation_status);
+                  const isSelf = r.employee_id === session?.user?.employeeId;
+                  const canAct = canSup("supervisor.attendance.verify") && isPending && !isSelf;
+                  return (
                   <tr key={r.id}>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3">
+                      {canAct && !r.is_incomplete && (
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(r.id)}
+                          onChange={(e) =>
+                            setSelectedIds((prev) => (e.target.checked ? [...prev, r.id] : prev.filter((x) => x !== r.id)))
+                          }
+                        />
+                      )}
+                    </td>
+                    <td className="px-3 py-3">
                       <p className="font-semibold">{r.full_name}</p>
-                      <p className="font-mono text-xs text-slate">{r.employee_code}</p>
+                      <p className="font-mono text-[11px] text-slate">{r.employee_code}</p>
                     </td>
-                    <td className="px-4 py-3 text-xs">
+                    <td className="px-3 py-3">
                       <p className="font-semibold">{r.site_name}</p>
-                      <p className="text-slate">{r.scheduled_start ? `${r.scheduled_start}–${r.scheduled_end}` : "Unscheduled shift"}</p>
+                      <p className="text-slate">{r.shift_name || (r.scheduled_start ? `${r.scheduled_start}–${r.scheduled_end}` : "Scheduled duty")}</p>
                     </td>
-                    <td className="px-4 py-3 text-xs">
-                      <p className="font-semibold uppercase">{r.type.replace("_", " ")}</p>
-                      <p className="font-mono text-slate">{r.recorded_at}</p>
-                      {r.late_minutes > 0 && <span className="text-amber-700 font-bold">Late {r.late_minutes}m</span>}
+                    <td className="px-3 py-3 font-mono text-[11px]">
+                      <p>In: {r.check_in_at ? new Date(r.check_in_at).toLocaleString() : new Date(r.recorded_at).toLocaleString()}</p>
+                      <p>Out: {r.check_out_at ? new Date(r.check_out_at).toLocaleString() : <span className="font-sans font-semibold text-red-600">Missing Check-out</span>}</p>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate">
-                      <p>QR: {r.qr_verified ? "Verified" : "No QR"}</p>
-                      <p>Accuracy: {r.accuracy_meters ? `${Math.round(r.accuracy_meters)}m` : "N/A"}</p>
-                      <p>Source: {r.source}</p>
+                    <td className="px-3 py-3 text-slate">
                       <AttendanceLocation record={r} />
                     </td>
-                    <td className="px-4 py-3">
-                      <Badge variant={r.validation_status === "validated" ? "success" : r.flagged ? "danger" : "warning"}>
-                        {translateSupStatus(r.validation_status, lang)}
-                      </Badge>
-                      {r.verified_by_name && <p className="mt-0.5 text-[10px] text-slate">By {r.verified_by_name}</p>}
+                    <td className="px-3 py-3 font-mono">
+                      <p className="font-semibold">Worked: {formatMins(r.actual_work_minutes)}</p>
+                      <p className="text-amber-700">Short: {formatMins(r.short_minutes)}</p>
+                      <p className="text-emerald-700">OT: {formatMins(r.potential_overtime_minutes)}</p>
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-1.5">
-                        {canSup("supervisor.attendance.verify") &&
-                          ["pending", "needs_review", "pending_verification"].includes(r.validation_status) && (
-                          <Button size="sm" variant="outline"
-                            className="cursor-pointer text-red-600"
-                            disabled={rejectMut.isPending}
-                            onClick={() => {
-                              const remarks = window.prompt("Enter rejection reason");
-                              if (remarks?.trim()) {
-                                rejectMut.mutate({ id: r.id, remarks: remarks.trim() });
-                              }
-                            }}>
-                            Reject
-                          </Button>
+                    <td className="px-3 py-3">
+                      <Badge variant={r.is_incomplete ? "warning" : r.validation_status === "validated" ? "success" : r.flagged || r.validation_status === "rejected" ? "danger" : "warning"}>
+                        {r.is_incomplete ? "Incomplete" : translateSupStatus(r.validation_status, lang)}
+                      </Badge>
+                      {r.verification_remarks && <p className="mt-0.5 max-w-[140px] truncate text-[10px] text-slate">{r.verification_remarks}</p>}
+                      {r.verified_by_name && <p className="text-[10px] text-slate">By {r.verified_by_name}</p>}
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="flex flex-wrap gap-1">
+                        {canAct && (
+                          <>
+                            <Button
+                              size="sm"
+                              disabled={Boolean(r.is_incomplete) || verifyMut.isPending}
+                              title={r.is_incomplete ? "Cannot approve when check-out is missing" : "Approve attendance"}
+                              onClick={() => verifyMut.mutate(r.id)}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="text-red-600"
+                              disabled={rejectMut.isPending}
+                              onClick={() => setRejectModal({ ids: [r.id], label: `${r.full_name} (${r.duty_date || date})` })}
+                            >
+                              Reject
+                            </Button>
+                          </>
                         )}
-                        {canSup("supervisor.attendance.verify") &&
-                          ["pending", "needs_review", "pending_verification"].includes(r.validation_status) && (
-                          <Button size="sm" onClick={() => verifyMut.mutate(r.id)}>
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Verify
-                          </Button>
-                        )}
+                        {isSelf && <span className="text-[10px] text-slate">Admin verifies</span>}
                         {canSup("supervisor.attendance.flag") && (
                           <Button size="sm" variant="outline" onClick={() => setFlagTarget(r)}>
                             <Flag className="h-3.5 w-3.5" /> Flag
@@ -388,10 +519,11 @@ export function SupervisorAttendancePage() {
                       </div>
                     </td>
                   </tr>
-                ))}
-                {records.length === 0 && (
+                  );
+                })}
+                {sessions.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate">
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate">
                       <Clock className="mx-auto mb-1 h-5 w-5" />
                       No attendance logs for {date}.
                     </td>
@@ -417,7 +549,8 @@ export function SupervisorAttendancePage() {
             </Card>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {tab === "corrections" && (
         <Card className="space-y-3 p-4">
