@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { z } from "zod";
 import { db, id, nowIso } from "../db/index.js";
 import {
   assertBranchAccess,
@@ -8,6 +9,7 @@ import {
 } from "../middleware/auth.js";
 import { auditExtended } from "../services/audit.js";
 import { prepareAndActivateSyntheticE2EEmployees } from "../services/data-isolation.js";
+import { allocateEmployeeDisplayCode } from "../services/display-id.js";
 
 export const employeeAdminRoutes = new Hono();
 
@@ -85,107 +87,174 @@ employeeAdminRoutes.get("/", requirePermission("employees", "view"), async (c) =
   });
 });
 
+const employeeCreateSchema = z.object({
+  full_name: z.string().trim().min(1).max(200),
+  phone: z.string().optional().nullable(),
+  email: z.string().optional().nullable(),
+  date_of_birth: z.string().optional().nullable(),
+  preferred_language: z.string().optional().nullable(),
+  branch_id: z.string().optional().nullable(),
+  department_id: z.string().optional().nullable(),
+  designation: z.string().trim().min(1).max(120),
+  hire_date: z.string().optional().nullable(),
+  employment_type: z.string().optional().nullable(),
+  status: z.enum(["active", "draft"]).optional(),
+  address: z.string().optional().nullable(),
+  city: z.string().optional().nullable(),
+  state: z.string().optional().nullable(),
+  pin_code: z.string().optional().nullable(),
+  emergency_contact_name: z.string().optional().nullable(),
+  emergency_contact_relation: z.string().optional().nullable(),
+  emergency_contact_phone: z.string().optional().nullable(),
+  bank_name: z.string().optional().nullable(),
+  account_number_masked: z.string().optional().nullable(),
+  ifsc_code: z.string().optional().nullable(),
+  uan_number: z.string().optional().nullable(),
+  esic_number: z.string().optional().nullable(),
+  uniform_size: z.string().optional().nullable(),
+  shoe_size: z.string().optional().nullable(),
+});
+
+const employeeBulkImportSchema = z.object({
+  employees: z.array(employeeCreateSchema).min(1).max(500),
+});
+
+async function createEmployeeRecordTx(
+  organizationId: string,
+  branchId: string | null,
+  body: z.infer<typeof employeeCreateSchema>,
+): Promise<{ id: string; employeeCode: string; full_name: string; designation: string }> {
+  const empId = id("emp_");
+  const empCode = await allocateEmployeeDisplayCode(body.designation);
+
+  await db.prepare(
+    `INSERT INTO employees (
+       id, organization_id, branch_id, department_id, employee_code, full_name, designation,
+       phone, email, date_of_birth, preferred_language, employment_type, status,
+       training_status, verification_status, availability_status, hire_date
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'pending', 'available', ?)`,
+  ).run(
+    empId,
+    organizationId,
+    branchId,
+    body.department_id ?? null,
+    empCode,
+    body.full_name,
+    body.designation,
+    body.phone ?? null,
+    body.email ?? null,
+    body.date_of_birth ?? null,
+    body.preferred_language ?? "en",
+    body.employment_type ?? "full_time",
+    body.status === "draft" ? "draft" : "active",
+    body.hire_date ?? new Date().toISOString().slice(0, 10),
+  );
+
+  await db.prepare(
+    `INSERT INTO employee_private_details (
+       employee_id, address, city, state, pin_code,
+       emergency_contact_name, emergency_contact_relation, emergency_contact_phone,
+       bank_name, account_number_masked, ifsc_code, uan_number, esic_number, uniform_size, shoe_size
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    empId,
+    body.address ?? null,
+    body.city ?? null,
+    body.state ?? null,
+    body.pin_code ?? null,
+    body.emergency_contact_name ?? null,
+    body.emergency_contact_relation ?? null,
+    body.emergency_contact_phone ?? null,
+    body.bank_name ?? null,
+    body.account_number_masked ?? null,
+    body.ifsc_code ?? null,
+    body.uan_number ?? null,
+    body.esic_number ?? null,
+    body.uniform_size ?? null,
+    body.shoe_size ?? null,
+  );
+
+  return {
+    id: empId,
+    employeeCode: empCode,
+    full_name: body.full_name,
+    designation: body.designation,
+  };
+}
+
 employeeAdminRoutes.post("/", requirePermission("employees", "create"), async (c) => {
   const user = c.get("user");
-  const body = (await c.req.json().catch(() => ({}))) as {
-    full_name: string;
-    phone?: string;
-    email?: string;
-    date_of_birth?: string;
-    preferred_language?: string;
-    employee_code?: string;
-    branch_id?: string;
-    department_id?: string;
-    designation: string;
-    hire_date?: string;
-    employment_type?: string;
-    status?: string;
-    address?: string;
-    city?: string;
-    state?: string;
-    pin_code?: string;
-    emergency_contact_name?: string;
-    emergency_contact_relation?: string;
-    emergency_contact_phone?: string;
-    bank_name?: string;
-    account_number_masked?: string;
-    ifsc_code?: string;
-    uan_number?: string;
-    esic_number?: string;
-    uniform_size?: string;
-    shoe_size?: string;
-  };
-  if (!body.full_name || !body.designation) {
+  const rawBody = await c.req.json().catch(() => ({}));
+  const parsed = employeeCreateSchema.safeParse(rawBody);
+  if (!parsed.success) {
     return c.json({ error: "full_name and designation are required" }, 400);
   }
-  const branchId = body.branch_id || user.branch_id;
-  if (branchId && !await assertBranchAccess(user, branchId)) {
+  const body = parsed.data;
+  const branchId = body.branch_id || user.branch_id || null;
+  if (branchId && !(await assertBranchAccess(user, branchId))) {
     return c.json({ error: "Forbidden", message: "Cross-branch employee creation denied" }, 403);
   }
+  if (!user.organization_id) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
 
-  const empId = id("emp_");
-  const empCode = body.employee_code?.trim() || `SC-${id("").slice(0, 6).toUpperCase()}`;
-
-  await db.transaction(async () => {
-    await db.prepare(
-      `INSERT INTO employees (
-         id, organization_id, branch_id, department_id, employee_code, full_name, designation,
-         phone, email, date_of_birth, preferred_language, employment_type, status,
-         training_status, verification_status, availability_status, hire_date
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'pending', 'available', ?)`,
-    ).run(
-      empId,
-      user.organization_id,
-      branchId ?? null,
-      body.department_id ?? null,
-      empCode,
-      body.full_name,
-      body.designation,
-      body.phone ?? null,
-      body.email ?? null,
-      body.date_of_birth ?? null,
-      body.preferred_language ?? "en",
-      body.employment_type ?? "full_time",
-      body.status === "draft" ? "draft" : "active",
-      body.hire_date ?? new Date().toISOString().slice(0, 10),
-    );
-
-    await db.prepare(
-      `INSERT INTO employee_private_details (
-         employee_id, address, city, state, pin_code,
-         emergency_contact_name, emergency_contact_relation, emergency_contact_phone,
-         bank_name, account_number_masked, ifsc_code, uan_number, esic_number, uniform_size, shoe_size
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      empId,
-      body.address ?? null,
-      body.city ?? null,
-      body.state ?? null,
-      body.pin_code ?? null,
-      body.emergency_contact_name ?? null,
-      body.emergency_contact_relation ?? null,
-      body.emergency_contact_phone ?? null,
-      body.bank_name ?? null,
-      body.account_number_masked ?? null,
-      body.ifsc_code ?? null,
-      body.uan_number ?? null,
-      body.esic_number ?? null,
-      body.uniform_size ?? null,
-      body.shoe_size ?? null,
-    );
-  })();
+  const created = await db.transaction(async () =>
+    createEmployeeRecordTx(user.organization_id!, branchId, body),
+  )();
 
   await auditExtended({
     actorUserId: user.id,
     action: "employee_onboarded",
     entityType: "employee",
-    entityId: empId,
+    entityId: created.id,
     organizationId: user.organization_id,
-    branchId: branchId ?? null,
-    newValue: { employeeCode: empCode, full_name: body.full_name, designation: body.designation },
+    branchId,
+    newValue: { employeeCode: created.employeeCode, full_name: body.full_name, designation: body.designation },
   });
 
-  return c.json({ id: empId, employeeCode: empCode }, 201);
+  return c.json({ id: created.id, employeeCode: created.employeeCode }, 201);
+});
+
+employeeAdminRoutes.post("/bulk-import", requirePermission("employees", "create"), async (c) => {
+  const user = c.get("user");
+  const parsed = employeeBulkImportSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) {
+    return c.json({ error: "Invalid bulk import payload", details: parsed.error.flatten() }, 400);
+  }
+  if (!user.organization_id) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+
+  const resolvedBranches: Array<string | null> = [];
+  for (const row of parsed.data.employees) {
+    const branchId = row.branch_id || user.branch_id || null;
+    if (branchId && !(await assertBranchAccess(user, branchId))) {
+      return c.json({ error: "Forbidden", message: "Cross-branch employee import denied" }, 403);
+    }
+    resolvedBranches.push(branchId);
+  }
+
+  const created = await db.transaction(async () => {
+    const results: Array<{ id: string; employeeCode: string; full_name: string; designation: string }> = [];
+    for (let idx = 0; idx < parsed.data.employees.length; idx++) {
+      results.push(
+        await createEmployeeRecordTx(user.organization_id!, resolvedBranches[idx], parsed.data.employees[idx]),
+      );
+    }
+    return results;
+  })();
+
+  await auditExtended({
+    actorUserId: user.id,
+    action: "employees_bulk_imported",
+    entityType: "employees",
+    entityId: `batch_${created.length}`,
+    organizationId: user.organization_id,
+    branchId: user.branch_id ?? null,
+    newValue: { count: created.length, employeeCodes: created.map((r) => r.employeeCode) },
+  });
+
+  return c.json({ importedCount: created.length, employees: created }, 201);
 });
 
 

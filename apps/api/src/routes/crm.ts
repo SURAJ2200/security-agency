@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import { audit, auditExtended } from "../services/audit.js";
+import { allocateClientDisplayCode } from "../services/display-id.js";
 import { notify, notifyRole } from "../services/notifications.js";
 
 export const crmRoutes = new Hono();
@@ -866,57 +867,67 @@ crmRoutes.post(
       industry_type: string;
     };
 
-    let client = await db
-      .prepare(`SELECT id FROM clients WHERE name = ?`)
-      .get(req.organization_name) as { id: string } | undefined;
-    if (!client) {
-      const clientId = id("cli_");
-      const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
+    const { clientId, siteId, contractId, contractCode } = await db.transaction(async () => {
+      let client = await db
+        .prepare(`SELECT id FROM clients WHERE name = ?`)
+        .get(req.organization_name) as { id: string } | undefined;
+      if (!client) {
+        const newClientId = id("cli_");
+        const org = await db.prepare(`SELECT id FROM organizations LIMIT 1`).get() as { id: string };
+        const clientCode = await allocateClientDisplayCode();
+        await db.prepare(
+          `INSERT INTO clients (id, organization_id, client_code, name, industry, status) VALUES (?, ?, ?, ?, ?, 'active')`,
+        ).run(newClientId, org.id, clientCode, req.organization_name, req.industry_type);
+        client = { id: newClientId };
+      }
+
+      const newSiteId = id("site_");
       await db.prepare(
-        `INSERT INTO clients (id, organization_id, name, industry, status) VALUES (?, ?, ?, ?, 'active')`,
-      ).run(clientId, org.id, req.organization_name, req.industry_type);
-      client = { id: clientId };
-    }
+        `INSERT INTO client_sites (id, client_id, name, address, city, state, pincode, latitude, longitude, qr_token)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
+      ).run(
+        newSiteId,
+        client.id,
+        `${req.organization_name} Site`,
+        req.location_address,
+        req.city,
+        req.state,
+        req.pincode,
+        `SITE-${id("").slice(0, 8).toUpperCase()}`,
+      );
 
-    const siteId = id("site_");
-    await db.prepare(
-      `INSERT INTO client_sites (id, client_id, name, address, city, state, pincode, latitude, longitude, qr_token)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
-    ).run(
-      siteId,
-      client.id,
-      `${req.organization_name} Site`,
-      req.location_address,
-      req.city,
-      req.state,
-      req.pincode,
-      `SITE-${id("").slice(0, 8).toUpperCase()}`,
-    );
+      const end = new Date(req.start_date);
+      end.setMonth(end.getMonth() + req.contract_months);
+      const newContractId = id("ctr_");
+      const newContractCode = `CTR-${id("").slice(0, 6).toUpperCase()}`;
+      await db.prepare(
+        `INSERT INTO contracts (id, client_id, quotation_id, deployment_request_id, contract_code, start_date, end_date, amount, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?)`,
+      ).run(
+        newContractId,
+        client.id,
+        quote.id,
+        req.id,
+        newContractCode,
+        req.start_date,
+        end.toISOString().slice(0, 10),
+        quote.amount,
+        nowIso(),
+      );
+      await db.prepare(
+        `UPDATE deployment_requests SET status = 'contract_approved', client_id = ?, updated_at = ? WHERE id = ?`,
+      ).run(client.id, nowIso(), req.id);
+      await db.prepare(
+        `UPDATE leads SET status = 'won', updated_at = ? WHERE converted_request_id = ?`,
+      ).run(nowIso(), req.id);
 
-    const end = new Date(req.start_date);
-    end.setMonth(end.getMonth() + req.contract_months);
-    const contractId = id("ctr_");
-    const contractCode = `CTR-${id("").slice(0, 6).toUpperCase()}`;
-    await db.prepare(
-      `INSERT INTO contracts (id, client_id, quotation_id, deployment_request_id, contract_code, start_date, end_date, amount, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?)`,
-    ).run(
-      contractId,
-      client.id,
-      quote.id,
-      req.id,
-      contractCode,
-      req.start_date,
-      end.toISOString().slice(0, 10),
-      quote.amount,
-      nowIso(),
-    );
-    await db.prepare(
-      `UPDATE deployment_requests SET status = 'contract_approved', client_id = ?, updated_at = ? WHERE id = ?`,
-    ).run(client.id, nowIso(), req.id);
-    await db.prepare(
-      `UPDATE leads SET status = 'won', updated_at = ? WHERE converted_request_id = ?`,
-    ).run(nowIso(), req.id);
+      return {
+        clientId: client.id,
+        siteId: newSiteId,
+        contractId: newContractId,
+        contractCode: newContractCode,
+      };
+    })();
 
     await notifyRole("operations_manager", {
       title: "Contract approved",
@@ -925,7 +936,7 @@ crmRoutes.post(
       meta: { contractId, siteId },
     }, c.get("user").organization_id);
     await audit(c.get("user").id, "approve", "contract", contractId);
-    return c.json({ contractId, contractCode, clientId: client.id, siteId }, 201);
+    return c.json({ contractId, contractCode, clientId, siteId }, 201);
   },
 );
 

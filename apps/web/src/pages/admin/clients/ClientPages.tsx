@@ -41,9 +41,9 @@ export function AllClientsPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (body: Record<string, unknown>) => api("/clients/admin", { method: "POST", json: body }),
-    onSuccess: () => {
-      toast.success("Client created");
+    mutationFn: (body: Record<string, unknown>) => api<{ id: string; clientCode?: string }>("/clients/admin", { method: "POST", json: body }),
+    onSuccess: (res) => {
+      toast.success(res?.clientCode ? `Client created (${res.clientCode})` : "Client created");
       setOpen(false);
       void qc.invalidateQueries({ queryKey: ["admin-clients"] });
     },
@@ -136,6 +136,13 @@ export function AllClientsPage() {
               });
             }}
           >
+            <Input
+              label="Client Code (Auto-generated)"
+              value="Auto-generated on save (C-…)"
+              readOnly
+              disabled
+              className="font-mono"
+            />
             <Input name="name" placeholder="Client Legal / Display Name *" required />
             <Input name="industry" placeholder="Industry" />
             <Input name="gstin" placeholder="GSTIN" />

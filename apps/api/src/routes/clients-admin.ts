@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAdmin, requirePermission, isOrgWideUser, assertBranchAccess } from "../middleware/auth.js";
 import { auditExtended } from "../services/audit.js";
+import { allocateClientDisplayCode } from "../services/display-id.js";
 import { notifyRole } from "../services/notifications.js";
 
 export const clientAdminRoutes = new Hono();
@@ -19,6 +20,37 @@ const clientCreateSchema = z.object({
   payment_terms: z.string().default("Net 30"),
   status: z.enum(["active", "inactive", "archived"]).default("active"),
 });
+
+const clientBulkImportSchema = z.object({
+  clients: z.array(clientCreateSchema).min(1).max(500),
+});
+
+async function createClientRecordTx(
+  organizationId: string,
+  branchId: string | null,
+  d: z.infer<typeof clientCreateSchema>,
+): Promise<{ id: string; clientCode: string; name: string }> {
+  const clientId = id("cli_");
+  const clientCode = await allocateClientDisplayCode();
+
+  await db.prepare(
+    `INSERT INTO clients (id, organization_id, client_code, name, industry, gstin, branch_id, billing_address, payment_terms, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    clientId,
+    organizationId,
+    clientCode,
+    d.name,
+    d.industry ?? null,
+    d.gstin ?? null,
+    branchId,
+    d.billing_address ?? null,
+    d.payment_terms,
+    d.status,
+  );
+
+  return { id: clientId, clientCode, name: d.name };
+}
 
 // List all clients with live summary counts
 clientAdminRoutes.get("/", requirePermission("clients", "view"), async (c) => {
@@ -132,7 +164,7 @@ clientAdminRoutes.post("/", requirePermission("clients", "create"), async (c) =>
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
   const d = body.data;
   const orgWide = await isOrgWideUser(user);
-  const branchId = d.branch_id ?? user.branch_id;
+  const branchId = d.branch_id ?? user.branch_id ?? null;
 
   if (!user.organization_id ||
       (!orgWide && !user.branch_id) ||
@@ -140,34 +172,60 @@ clientAdminRoutes.post("/", requirePermission("clients", "create"), async (c) =>
     return c.json({ error: "Forbidden" }, 403);
   }
 
-  const clientId = id("cli_");
-  const clientCode = `CL-${id("").slice(0, 6).toUpperCase()}`;
-
-  await db.prepare(
-    `INSERT INTO clients (id, organization_id, client_code, name, industry, gstin, branch_id, billing_address, payment_terms, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    clientId,
-    user.organization_id,
-    clientCode,
-    d.name,
-    d.industry ?? null,
-    d.gstin ?? null,
-    d.branch_id ?? user.branch_id ?? null,
-    d.billing_address ?? null,
-    d.payment_terms,
-    d.status,
-  );
+  const created = await db.transaction(async () =>
+    createClientRecordTx(user.organization_id!, branchId, d),
+  )();
 
   await auditExtended({
     actorUserId: user.id,
     action: "client_created",
     entityType: "client",
-    entityId: clientId,
+    entityId: created.id,
     organizationId: user.organization_id,
-    newValue: { clientCode, ...d },
+    newValue: { clientCode: created.clientCode, ...d },
   });
-  return c.json({ id: clientId, clientCode }, 201);
+  return c.json({ id: created.id, clientCode: created.clientCode }, 201);
+});
+
+clientAdminRoutes.post("/bulk-import", requirePermission("clients", "create"), async (c) => {
+  const user = c.get("user");
+  const parsed = clientBulkImportSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+  const orgWide = await isOrgWideUser(user);
+
+  if (!user.organization_id || (!orgWide && !user.branch_id)) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+
+  const resolvedBranches: Array<string | null> = [];
+  for (const row of parsed.data.clients) {
+    const branchId = row.branch_id ?? user.branch_id ?? null;
+    if (branchId && !(await assertBranchAccess(user, branchId))) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    resolvedBranches.push(branchId);
+  }
+
+  const created = await db.transaction(async () => {
+    const results: Array<{ id: string; clientCode: string; name: string }> = [];
+    for (let idx = 0; idx < parsed.data.clients.length; idx++) {
+      results.push(
+        await createClientRecordTx(user.organization_id!, resolvedBranches[idx], parsed.data.clients[idx]),
+      );
+    }
+    return results;
+  })();
+
+  await auditExtended({
+    actorUserId: user.id,
+    action: "clients_bulk_imported",
+    entityType: "clients",
+    entityId: `batch_${created.length}`,
+    organizationId: user.organization_id,
+    newValue: { count: created.length, clientCodes: created.map((r) => r.clientCode) },
+  });
+
+  return c.json({ importedCount: created.length, clients: created }, 201);
 });
 
 // Contacts
@@ -1022,7 +1080,7 @@ clientAdminRoutes.post("/contracts/:id/activate", requirePermission("clients", "
       } else {
         clientId = id("cli_");
         const org = { id: actor.organization_id };
-        const clientCode = `CL-${id("").slice(0, 6).toUpperCase()}`;
+        const clientCode = await allocateClientDisplayCode();
         await db.prepare(
           `INSERT INTO clients (id, organization_id, client_code, name, industry, billing_address, payment_terms, account_manager_id, status)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`,

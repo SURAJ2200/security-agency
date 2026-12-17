@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAdmin, requireAuth, requirePermission } from "../middleware/auth.js";
 import { auditExtended } from "../services/audit.js";
+import { allocateEmployeeDisplayCode } from "../services/display-id.js";
 
 export const recruitmentRoutes = new Hono();
 
@@ -286,10 +287,11 @@ recruitmentRoutes.post("/applications/:id/convert-to-employee", requirePermissio
   }
 
   const empId = id("emp_");
-  const empCode = `SC-${id("").slice(0, 6).toUpperCase()}`;
   const branchId = appRow.branch_id || user.branch_id;
+  const designation = appRow.designation || "Security Guard";
 
-  await db.transaction(async () => {
+  const empCode = await db.transaction(async () => {
+    const allocatedCode = await allocateEmployeeDisplayCode(designation);
     await db.prepare(
       `INSERT INTO employees (
          id, organization_id, branch_id, employee_code, full_name, designation, phone, email,
@@ -299,9 +301,9 @@ recruitmentRoutes.post("/applications/:id/convert-to-employee", requirePermissio
       empId,
       user.organization_id,
       branchId,
-      empCode,
+      allocatedCode,
       appRow.applicant_name,
-      appRow.designation || "Security Guard",
+      designation,
       appRow.phone,
       appRow.email,
       new Date().toISOString().slice(0, 10),
@@ -310,6 +312,7 @@ recruitmentRoutes.post("/applications/:id/convert-to-employee", requirePermissio
     await db.prepare(
       `UPDATE job_applications SET stage = 'hired', status = 'hired', converted_employee_id = ? WHERE id = ?`,
     ).run(empId, appId);
+    return allocatedCode;
   })();
 
   await auditExtended({

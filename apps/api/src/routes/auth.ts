@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import { db, hashPassword, hashToken, id, nowIso, verifyPassword, type DbUser } from "../db/index.js";
 import { getBearer, getRoleRecord, loadUserByToken, requireAuth } from "../middleware/auth.js";
 import { audit, auditExtended, recordSecurityEvent } from "../services/audit.js";
+import { allocateEmployeeDisplayCode } from "../services/display-id.js";
 import { computeEffectiveAccess, ensureDefaultRbacRoles } from "../services/rbac.js";
 
 export const authRoutes = new Hono();
@@ -344,11 +345,10 @@ authRoutes.post("/signup", async (c) => {
       }
 
       const employeeId = id("emp_");
-      const employeeCode = "SC-" + id("").slice(0, 12).toUpperCase();
-
       const designation = mapped.role === "security_guard"
         ? "Security Guard"
         : "Field Supervisor";
+      const employeeCode = await allocateEmployeeDisplayCode(designation, mapped.role);
 
       await db.prepare(
         `INSERT INTO employees (

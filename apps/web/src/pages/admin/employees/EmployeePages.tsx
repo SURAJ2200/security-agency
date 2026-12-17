@@ -228,9 +228,9 @@ export function AddEmployeeWizardPage() {
 
   const createMutation = useMutation({
     mutationFn: (status: "active" | "draft") =>
-      api("/employees/admin", { method: "POST", json: { ...form, status } }),
-    onSuccess: () => {
-      toast.success("Employee onboarding saved");
+      api<{ id: string; employeeCode?: string }>("/employees/admin", { method: "POST", json: { ...form, status } }),
+    onSuccess: (res) => {
+      toast.success(res?.employeeCode ? `Employee saved (${res.employeeCode})` : "Employee onboarding saved");
       void qc.invalidateQueries({ queryKey: ["admin-employees"] });
       navigate("/app/admin/employees");
     },
@@ -278,7 +278,17 @@ export function AddEmployeeWizardPage() {
         )}
         {step === 2 && (
           <div className="grid gap-3 md:grid-cols-2">
-            <Input placeholder="Employee ID (auto if blank)" value={form.employee_code || ""} onChange={(e) => setField("employee_code", e.target.value)} />
+            <Input
+              label="Employee ID (Auto-generated)"
+              value={
+                /supervisor/i.test(form.designation || "")
+                  ? "Auto-generated on save (S-…)"
+                  : "Auto-generated on save (G-…)"
+              }
+              readOnly
+              disabled
+              className="font-mono"
+            />
             <Input placeholder="Designation *" value={form.designation || ""} onChange={(e) => setField("designation", e.target.value)} />
             <Input type="date" placeholder="Joining Date" value={form.hire_date || ""} onChange={(e) => setField("hire_date", e.target.value)} />
             <select value={form.employment_type || "full_time"} onChange={(e) => setField("employment_type", e.target.value)} className="h-10 rounded-lg border border-navy/15 px-3 text-sm">
