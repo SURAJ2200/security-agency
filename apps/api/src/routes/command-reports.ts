@@ -33,10 +33,6 @@ scoped_branches AS (SELECT b.* FROM branches b, scope x WHERE b.organization_id=
 SELECT
     (SELECT COUNT(*) as c FROM scoped_employees) AS "totalEmployees",
     (SELECT COUNT(*) as c FROM scoped_employees WHERE status = 'active') AS "activeEmployees",
-    (SELECT COUNT(*) as c FROM scoped_employees WHERE status = 'active' AND UPPER(COALESCE(designation, '')) NOT LIKE '%SUPERVISOR%') AS "activeGuards",
-    (SELECT COUNT(DISTINCT d.employee_id) as c FROM scoped_deployments d JOIN scoped_employees e ON e.id = d.employee_id WHERE d.status = 'active' AND UPPER(COALESCE(e.designation, '')) NOT LIKE '%SUPERVISOR%') AS "deployedGuards",
-    (SELECT COUNT(*) as c FROM scoped_employees WHERE status = 'active' AND UPPER(COALESCE(designation, '')) LIKE '%SUPERVISOR%') AS "activeSupervisors",
-    (SELECT COUNT(DISTINCT d.employee_id) as c FROM scoped_deployments d JOIN scoped_employees e ON e.id = d.employee_id WHERE d.status = 'active' AND UPPER(COALESCE(e.designation, '')) LIKE '%SUPERVISOR%') AS "deployedSupervisors",
     (SELECT COUNT(DISTINCT employee_id) as c FROM scoped_deployments WHERE status = 'active') AS "deployedWorkforce",
     (SELECT COUNT(*) as c FROM scoped_clients WHERE status = 'active') AS "activeClients",
     (SELECT COUNT(*) as c FROM scoped_contracts WHERE status IN ('approved','active')) AS "activeContracts",
@@ -95,10 +91,6 @@ commandRoutes.get("/overview", requirePermission("command_center", "view"), asyn
 
   const totalEmployees = Number(overview.totalEmployees ?? 0);
   const activeEmployees = Number(overview.activeEmployees ?? 0);
-  const activeGuards = Number(overview.activeGuards ?? 0);
-  const deployedGuards = Number(overview.deployedGuards ?? 0);
-  const activeSupervisors = Number(overview.activeSupervisors ?? 0);
-  const deployedSupervisors = Number(overview.deployedSupervisors ?? 0);
   const deployedWorkforce = Number(overview.deployedWorkforce ?? 0);
   const activeClients = Number(overview.activeClients ?? 0);
   const activeContracts = Number(overview.activeContracts ?? 0);
@@ -121,12 +113,6 @@ commandRoutes.get("/overview", requirePermission("command_center", "view"), asyn
     kpis: {
       totalEmployees,
       activeEmployees,
-      activeGuards,
-      deployedGuards,
-      availableGuards: Math.max(0, activeGuards - deployedGuards),
-      activeSupervisors,
-      deployedSupervisors,
-      availableSupervisors: Math.max(0, activeSupervisors - deployedSupervisors),
       inactiveEmployees: Math.max(0, totalEmployees - activeEmployees),
       availableWorkforce: Math.max(0, activeEmployees - deployedWorkforce),
       deployedWorkforce,
@@ -151,96 +137,6 @@ commandRoutes.get("/overview", requirePermission("command_center", "view"), asyn
       incidentTrends,
     },
   });
-});
-
-commandRoutes.get("/overview/details", requirePermission("command_center", "view"), async (c) => {
-  const user = c.get("user");
-  if (!user.organization_id) return c.json({ error: "Organization required" }, 403);
-  const wide = await isOrgWideUser(user);
-  const branch = wide ? null : user.branch_id;
-  if (!wide && !branch) return c.json({ error: "Branch required" }, 403);
-
-  const type = c.req.query("type");
-  if (type === "guards") {
-    const rows = await db
-      .prepare(
-        `SELECT e.id, e.employee_code, e.full_name, e.designation, e.phone, e.status,
-                b.name as branch_name,
-                cl.name as assigned_client,
-                s.name as assigned_site,
-                sup.full_name as supervisor_name,
-                CASE WHEN d.shift_start IS NOT NULL THEN d.shift_start || '–' || COALESCE(d.shift_end, '') ELSE NULL END as shift_timing
-         FROM employees e
-         LEFT JOIN branches b ON b.id = e.branch_id
-         LEFT JOIN deployments d ON d.id = (
-           SELECT d2.id FROM deployments d2
-           WHERE d2.employee_id = e.id AND d2.status = 'active'
-           ORDER BY d2.created_at DESC LIMIT 1
-         )
-         LEFT JOIN client_sites s ON s.id = d.site_id
-         LEFT JOIN clients cl ON cl.id = s.client_id
-         LEFT JOIN employees sup ON sup.id = d.supervisor_id
-         WHERE e.organization_id = ?
-           ${branch ? "AND e.branch_id = ?" : ""}
-           AND UPPER(COALESCE(e.designation, '')) NOT LIKE '%SUPERVISOR%'
-         ORDER BY CASE WHEN e.status = 'active' THEN 0 ELSE 1 END, e.full_name ASC
-         LIMIT 250`,
-      )
-      .all(user.organization_id, ...(branch ? [branch] : []));
-    return c.json({ type: "guards", rows });
-  }
-
-  if (type === "supervisors") {
-    const rows = await db
-      .prepare(
-        `SELECT e.id, e.employee_code, e.full_name, e.designation, e.phone, e.status,
-                b.name as branch_name,
-                (SELECT STRING_AGG(DISTINCT s.name, ', ')
-                 FROM deployments d
-                 JOIN client_sites s ON s.id = d.site_id
-                 WHERE (d.employee_id = e.id OR d.supervisor_id = e.id) AND d.status = 'active') as assigned_sites,
-                (SELECT COUNT(DISTINCT d.employee_id)
-                 FROM deployments d
-                 WHERE d.supervisor_id = e.id AND d.status = 'active') as guards_count
-         FROM employees e
-         LEFT JOIN branches b ON b.id = e.branch_id
-         WHERE e.organization_id = ?
-           ${branch ? "AND e.branch_id = ?" : ""}
-           AND UPPER(COALESCE(e.designation, '')) LIKE '%SUPERVISOR%'
-         ORDER BY CASE WHEN e.status = 'active' THEN 0 ELSE 1 END, e.full_name ASC
-         LIMIT 250`,
-      )
-      .all(user.organization_id, ...(branch ? [branch] : []));
-    return c.json({ type: "supervisors", rows });
-  }
-
-  if (type === "clients") {
-    const rows = await db
-      .prepare(
-        `SELECT cl.id, cl.client_code, cl.name, cl.status,
-                (SELECT COUNT(*) FROM client_sites s WHERE s.client_id = cl.id) as sites_count,
-                (SELECT COUNT(*) FROM contracts c WHERE c.client_id = cl.id AND c.status IN ('active', 'approved')) as active_contracts,
-                (SELECT COUNT(DISTINCT d.employee_id)
-                 FROM deployments d
-                 JOIN employees e ON e.id = d.employee_id
-                 WHERE d.client_id = cl.id AND d.status = 'active'
-                   AND UPPER(COALESCE(e.designation, '')) NOT LIKE '%SUPERVISOR%') as assigned_guards,
-                (SELECT COUNT(DISTINCT d.employee_id)
-                 FROM deployments d
-                 JOIN employees e ON e.id = d.employee_id
-                 WHERE d.client_id = cl.id AND d.status = 'active'
-                   AND UPPER(COALESCE(e.designation, '')) LIKE '%SUPERVISOR%') as assigned_supervisors
-         FROM clients cl
-         WHERE cl.organization_id = ?
-           ${branch ? "AND cl.branch_id = ?" : ""}
-         ORDER BY CASE WHEN cl.status = 'active' THEN 0 ELSE 1 END, cl.name ASC
-         LIMIT 250`,
-      )
-      .all(user.organization_id, ...(branch ? [branch] : []));
-    return c.json({ type: "clients", rows });
-  }
-
-  return c.json({ error: "Invalid detail type; expected guards, supervisors, or clients" }, 400);
 });
 
 commandRoutes.get("/live", requirePermission("command_center", "view"), async (c) => {
