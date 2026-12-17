@@ -1,17 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { CheckCircle2, Plus } from "lucide-react";
+import { Building2, CheckCircle2, ChevronRight, Plus, Shield, UserCheck, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { DataTable } from "@/components/admin/DataTable";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -23,13 +14,23 @@ import { toast } from "@/components/ui/toast";
 import { api, getFriendlyErrorMessage } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
 
+type OverviewSection = "guards" | "supervisors" | "clients";
+
 export function CommandOverviewPage() {
+  const [selectedSection, setSelectedSection] = useState<OverviewSection | null>(null);
+
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["command-overview"],
     queryFn: () => api<{ kpis: Record<string, number>; charts: { branchPerformance: any[]; incidentTrends: any[] } }>("/command/overview"),
   });
 
-  if (isLoading) return <DashboardSkeleton metrics={8} charts={2} rows={0} />;
+  const detailsQuery = useQuery({
+    queryKey: ["command-overview-details", selectedSection],
+    queryFn: () => api<{ type: OverviewSection; rows: any[] }>(`/command/overview/details?type=${selectedSection}`),
+    enabled: Boolean(selectedSection),
+  });
+
+  if (isLoading) return <DashboardSkeleton metrics={3} charts={0} rows={4} />;
   if (error || !data?.kpis) {
     return (
       <Card className="space-y-3 border-rose-300 bg-rose-50 p-6 text-rose-700" role="alert">
@@ -43,77 +44,168 @@ export function CommandOverviewPage() {
   }
 
   const k = data.kpis;
-  const kpiCards = [
-    { label: "Active Employees", value: k.activeEmployees, to: "/app/admin/employees" },
-    { label: "Deployed Workforce", value: k.deployedWorkforce, to: "/app/admin/deployments" },
-    { label: "Available Workforce", value: k.availableWorkforce, to: "/app/admin/deployments/availability" },
-    { label: "Active Clients", value: k.activeClients, to: "/app/admin/clients" },
-    { label: "Active Contracts", value: k.activeContracts, to: "/app/admin/clients/contracts" },
-    { label: "Active Sites", value: k.activeSites, to: "/app/admin/clients/sites" },
-    { label: "Guards On Duty Today", value: k.guardsOnDuty, to: "/app/admin/attendance" },
-    { label: "Uncovered Shifts", value: k.uncoveredShifts, to: "/app/admin/rosters/uncovered" },
-    { label: "Pending Leave", value: k.pendingLeave, to: "/app/admin/hr" },
-    { label: "Pending Replacements", value: k.pendingReplacements, to: "/app/admin/replacements" },
-    { label: "Open Incidents", value: k.openIncidents, to: "/app/admin/incidents" },
-    { label: "Invoiced Revenue", value: formatINR(k.totalInvoiced), to: "/app/admin/finance" },
-    { label: "Payments Received", value: formatINR(k.paymentsReceived), to: "/app/admin/finance/payments" },
-    { label: "Outstanding Receivables", value: formatINR(k.outstandingReceivables), to: "/app/admin/finance/outstanding" },
-    { label: "Approved Payroll Costs", value: formatINR(k.payrollCosts), to: "/app/admin/payroll" },
-    { label: "Expiring Compliance (90d)", value: k.expiringCompliance, to: "/app/admin/compliance/expiring" },
+  const kpiCards: Array<{
+    key: OverviewSection;
+    label: string;
+    value: number;
+    subtitle: string;
+    icon: typeof Shield;
+    fullPageTo: string;
+  }> = [
+    {
+      key: "guards",
+      label: "Guards",
+      value: Number(k.activeGuards ?? 0),
+      subtitle: `${Number(k.deployedGuards ?? 0)} deployed · ${Number(k.availableGuards ?? 0)} available`,
+      icon: Shield,
+      fullPageTo: "/app/admin/employees",
+    },
+    {
+      key: "supervisors",
+      label: "Supervisors",
+      value: Number(k.activeSupervisors ?? 0),
+      subtitle: `${Number(k.deployedSupervisors ?? 0)} deployed · ${Number(k.availableSupervisors ?? 0)} available`,
+      icon: UserCheck,
+      fullPageTo: "/app/admin/employees",
+    },
+    {
+      key: "clients",
+      label: "Clients",
+      value: Number(k.activeClients ?? 0),
+      subtitle: `${Number(k.activeSites ?? 0)} sites · ${Number(k.activeContracts ?? 0)} contracts`,
+      icon: Building2,
+      fullPageTo: "/app/admin/clients",
+    },
   ];
+
+  const guardCols: ColumnDef<any>[] = [
+    { accessorKey: "employee_code", header: "Emp ID", cell: ({ row }) => <span className="font-mono text-xs font-semibold">{row.original.employee_code}</span> },
+    {
+      accessorKey: "full_name",
+      header: "Guard Name",
+      cell: ({ row }) => (
+        <Link to={`/app/admin/employees/${row.original.id}`} className="font-medium text-royal hover:underline">
+          {row.original.full_name}
+        </Link>
+      ),
+    },
+    { accessorKey: "designation", header: "Designation" },
+    { accessorKey: "assigned_client", header: "Client", cell: ({ row }) => row.original.assigned_client || "Unassigned" },
+    { accessorKey: "assigned_site", header: "Site", cell: ({ row }) => row.original.assigned_site || "—" },
+    { accessorKey: "supervisor_name", header: "Supervisor", cell: ({ row }) => row.original.supervisor_name || "Admin Managed" },
+    { accessorKey: "status", header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+  ];
+
+  const supervisorCols: ColumnDef<any>[] = [
+    { accessorKey: "employee_code", header: "Emp ID", cell: ({ row }) => <span className="font-mono text-xs font-semibold">{row.original.employee_code}</span> },
+    {
+      accessorKey: "full_name",
+      header: "Supervisor Name",
+      cell: ({ row }) => (
+        <Link to={`/app/admin/employees/${row.original.id}`} className="font-medium text-royal hover:underline">
+          {row.original.full_name}
+        </Link>
+      ),
+    },
+    { accessorKey: "designation", header: "Designation" },
+    { accessorKey: "assigned_sites", header: "Assigned Sites", cell: ({ row }) => row.original.assigned_sites || "Unassigned" },
+    { accessorKey: "guards_count", header: "Guards Managed", cell: ({ row }) => Number(row.original.guards_count || 0) },
+    { accessorKey: "status", header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+  ];
+
+  const clientCols: ColumnDef<any>[] = [
+    { accessorKey: "client_code", header: "Code", cell: ({ row }) => <span className="font-mono text-xs font-semibold">{row.original.client_code || "—"}</span> },
+    {
+      accessorKey: "name",
+      header: "Client Name",
+      cell: ({ row }) => (
+        <Link to={`/app/admin/clients/${row.original.id}`} className="font-medium text-royal hover:underline">
+          {row.original.name}
+        </Link>
+      ),
+    },
+    { accessorKey: "sites_count", header: "Sites", cell: ({ row }) => Number(row.original.sites_count || 0) },
+    { accessorKey: "active_contracts", header: "Contracts", cell: ({ row }) => Number(row.original.active_contracts || 0) },
+    { accessorKey: "assigned_guards", header: "Assigned Guards", cell: ({ row }) => Number(row.original.assigned_guards || 0) },
+    { accessorKey: "assigned_supervisors", header: "Supervisors", cell: ({ row }) => Number(row.original.assigned_supervisors || 0) },
+    { accessorKey: "status", header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+  ];
+
+  const activeCardMeta = kpiCards.find((c) => c.key === selectedSection);
+  const detailCols =
+    selectedSection === "guards" ? guardCols : selectedSection === "supervisors" ? supervisorCols : clientCols;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Command Center Overview"
-        description="Live database-driven operational, workforce and financial KPIs."
+        description="Click Guards, Supervisors, or Clients to view their live details."
         breadcrumbs={[{ label: "Command Center" }, { label: "Overview" }]}
         actions={<UpdatingIndicator active={isFetching && !isLoading} />}
       />
 
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-        {kpiCards.map((card) => (
-          <Link key={card.label} to={card.to} className="block min-w-0 transition-transform hover:-translate-y-0.5">
-            <Card className="h-full min-w-0 hover:border-royal/40">
-              <p className="text-xs leading-snug text-slategray">{card.label}</p>
-              <p className="mt-1 break-words font-display text-xl font-bold text-navy sm:text-2xl">{card.value}</p>
-            </Card>
-          </Link>
-        ))}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          const active = selectedSection === card.key;
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => setSelectedSection((prev) => (prev === card.key ? null : card.key))}
+              className="block w-full text-left transition-transform hover:-translate-y-0.5 focus:outline-none"
+            >
+              <Card
+                className={`h-full transition-colors ${
+                  active ? "border-royal bg-royal/[0.03] ring-1 ring-royal/30" : "hover:border-royal/40"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium text-slategray">{card.label}</p>
+                    <p className="mt-1 font-display text-3xl font-bold text-navy">{card.value}</p>
+                    <p className="mt-1 text-xs text-slategray">{card.subtitle}</p>
+                  </div>
+                  <div className={`rounded-lg p-2.5 ${active ? "bg-royal text-white" : "bg-cloud text-navy"}`}>
+                    <Icon className="h-5 w-5" />
+                  </div>
+                </div>
+                <div className="mt-3 flex items-center gap-1 text-xs font-medium text-royal">
+                  <span>{active ? "Showing details below" : `View ${card.label.toLowerCase()} details`}</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </div>
+              </Card>
+            </button>
+          );
+        })}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardTitle className="mb-4">Branch Workforce & Deployments</CardTitle>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.charts.branchPerformance}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="employees" name="Employees" fill="#86242A" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="deployments" name="Deployments" fill="#C5A45D" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+      {selectedSection && activeCardMeta && (
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle>{activeCardMeta.label} Details</CardTitle>
+              <p className="text-xs text-slategray">{activeCardMeta.subtitle}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link to={activeCardMeta.fullPageTo}>
+                <Button size="sm" variant="outline">
+                  Open {activeCardMeta.label} Directory
+                </Button>
+              </Link>
+              <Button size="icon" variant="ghost" aria-label="Close details" onClick={() => setSelectedSection(null)}>
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
+          <DataTable
+            data={detailsQuery.data?.rows ?? []}
+            columns={detailCols}
+            loading={detailsQuery.isLoading}
+            error={detailsQuery.error ? getFriendlyErrorMessage(detailsQuery.error) : null}
+          />
         </Card>
-
-        <Card>
-          <CardTitle className="mb-4">Incident Severity Distribution</CardTitle>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.charts.incidentTrends}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="severity" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="count" name="Incidents" fill="#1E242B" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-      </div>
+      )}
     </div>
   );
 }
