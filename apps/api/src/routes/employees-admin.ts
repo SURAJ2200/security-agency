@@ -21,6 +21,7 @@ employeeAdminRoutes.get("/", requirePermission("employees", "view"), async (c) =
   }
   const status = c.req.query("status");
   const verification = c.req.query("verification");
+  const roleFilter = (c.req.query("role") || "").toLowerCase();
 
   let sql = `
     SELECT e.id, e.employee_code, e.full_name, e.designation, e.phone, e.email,
@@ -43,6 +44,11 @@ employeeAdminRoutes.get("/", requirePermission("employees", "view"), async (c) =
   if (verification && verification !== "all") {
     sql += ` AND e.verification_status = ?`;
     params.push(verification);
+  }
+  if (roleFilter === "guard" || roleFilter === "guards") {
+    sql += ` AND UPPER(COALESCE(e.designation, '')) NOT LIKE '%SUPERVISOR%'`;
+  } else if (roleFilter === "supervisor" || roleFilter === "supervisors") {
+    sql += ` AND UPPER(COALESCE(e.designation, '')) LIKE '%SUPERVISOR%'`;
   }
   const search = (c.req.query("search") || "").trim().slice(0, 150);
   if (search) {

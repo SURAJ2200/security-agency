@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { CheckCircle2, Eye, Plus, Printer, Shield } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { DataTable } from "@/components/admin/DataTable";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -17,17 +17,30 @@ import { useAuth } from "@/lib/auth";
 
 export function AllEmployeesPage() {
   const { can } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawRole = searchParams.get("role");
+  const roleFilter = rawRole === "guard" || rawRole === "supervisor" ? rawRole : "all";
   const [statusFilter, setStatusFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [exporting, setExporting] = useState(false);
 
+  const setRoleFilter = (next: "all" | "guard" | "supervisor") => {
+    setPage(1);
+    const params = new URLSearchParams(searchParams);
+    if (next === "all") params.delete("role");
+    else params.set("role", next);
+    setSearchParams(params, { replace: true });
+  };
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
-    queryKey: ["admin-employees", statusFilter, page, search],
+    queryKey: ["admin-employees", statusFilter, roleFilter, page, search],
     placeholderData: (prev) => prev,
-    queryFn: () => api<{ employees: any[]; hasMore: boolean }>(`/employees/admin?status=${statusFilter}&page=${page}&search=${encodeURIComponent(search)}`),
+    queryFn: () =>
+      api<{ employees: any[]; hasMore: boolean }>(
+        `/employees/admin?status=${statusFilter}&role=${roleFilter}&page=${page}&search=${encodeURIComponent(search)}`,
+      ),
   });
 
   const columns: ColumnDef<any>[] = [
@@ -61,9 +74,12 @@ export function AllEmployeesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="All Employees"
+        title={roleFilter === "guard" ? "Guards Directory" : roleFilter === "supervisor" ? "Supervisors Directory" : "All Employees"}
         description="Workforce directory with verification, training, branch and site assignment status."
-        breadcrumbs={[{ label: "Employee Management" }, { label: "All Employees" }]}
+        breadcrumbs={[
+          { label: "Employee Management" },
+          { label: roleFilter === "guard" ? "Guards" : roleFilter === "supervisor" ? "Supervisors" : "All Employees" },
+        ]}
         actions={
           can("employees", "create") ? (
             <Link to="/app/admin/employees/new">
@@ -72,6 +88,25 @@ export function AllEmployeesPage() {
           ) : null
         }
       />
+
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { id: "all", label: "All Employees" },
+            { id: "guard", label: "Guards" },
+            { id: "supervisor", label: "Supervisors" },
+          ] as const
+        ).map((item) => (
+          <Button
+            key={item.id}
+            size="sm"
+            variant={roleFilter === item.id ? "default" : "outline"}
+            onClick={() => setRoleFilter(item.id)}
+          >
+            {item.label}
+          </Button>
+        ))}
+      </div>
 
       <div className="flex items-center justify-between gap-3">
         <Button variant="outline"
@@ -110,7 +145,7 @@ export function AllEmployeesPage() {
             setExporting(true);
             try {
               await exportDirectory(
-                `/employees/admin?status=${statusFilter}&search=${encodeURIComponent(search)}`, "employees", ["employee_code", "full_name", "designation", "branch_name", "assigned_site", "status", "verification_status", "training_status"], "rajcommando-employees.csv"
+                `/employees/admin?status=${statusFilter}&role=${roleFilter}&search=${encodeURIComponent(search)}`, "employees", ["employee_code", "full_name", "designation", "branch_name", "assigned_site", "status", "verification_status", "training_status"], "rajcommando-employees.csv"
               );
               toast.success("Employees CSV downloaded");
             } catch (error) {
@@ -127,7 +162,7 @@ export function AllEmployeesPage() {
             setExporting(true);
             try {
               await exportDirectory(
-                `/employees/admin?status=${statusFilter}&search=${encodeURIComponent(search)}`,
+                `/employees/admin?status=${statusFilter}&role=${roleFilter}&search=${encodeURIComponent(search)}`,
                 "employees",
                 ["employee_code", "full_name", "designation", "branch_name", "assigned_site", "status", "verification_status", "training_status"],
                 "rajcommando-employees.pdf",

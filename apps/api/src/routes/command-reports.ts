@@ -34,6 +34,10 @@ SELECT
     (SELECT COUNT(*) as c FROM scoped_employees) AS "totalEmployees",
     (SELECT COUNT(*) as c FROM scoped_employees WHERE status = 'active') AS "activeEmployees",
     (SELECT COUNT(DISTINCT employee_id) as c FROM scoped_deployments WHERE status = 'active') AS "deployedWorkforce",
+    (SELECT COUNT(*) as c FROM scoped_employees WHERE status = 'active' AND UPPER(COALESCE(designation, '')) NOT LIKE '%SUPERVISOR%') AS "activeGuards",
+    (SELECT COUNT(DISTINCT d.employee_id) as c FROM scoped_deployments d JOIN scoped_employees e ON e.id = d.employee_id WHERE d.status = 'active' AND UPPER(COALESCE(e.designation, '')) NOT LIKE '%SUPERVISOR%') AS "deployedGuards",
+    (SELECT COUNT(*) as c FROM scoped_employees WHERE status = 'active' AND UPPER(COALESCE(designation, '')) LIKE '%SUPERVISOR%') AS "activeSupervisors",
+    (SELECT COUNT(DISTINCT d.employee_id) as c FROM scoped_deployments d JOIN scoped_employees e ON e.id = d.employee_id WHERE d.status = 'active' AND UPPER(COALESCE(e.designation, '')) LIKE '%SUPERVISOR%') AS "deployedSupervisors",
     (SELECT COUNT(*) as c FROM scoped_clients WHERE status = 'active') AS "activeClients",
     (SELECT COUNT(*) as c FROM scoped_contracts WHERE status IN ('approved','active')) AS "activeContracts",
     (SELECT COUNT(*) as c FROM scoped_client_sites) AS "activeSites",
@@ -92,6 +96,10 @@ commandRoutes.get("/overview", requirePermission("command_center", "view"), asyn
   const totalEmployees = Number(overview.totalEmployees ?? 0);
   const activeEmployees = Number(overview.activeEmployees ?? 0);
   const deployedWorkforce = Number(overview.deployedWorkforce ?? 0);
+  const activeGuards = Number(overview.activeGuards ?? 0);
+  const deployedGuards = Number(overview.deployedGuards ?? 0);
+  const activeSupervisors = Number(overview.activeSupervisors ?? 0);
+  const deployedSupervisors = Number(overview.deployedSupervisors ?? 0);
   const activeClients = Number(overview.activeClients ?? 0);
   const activeContracts = Number(overview.activeContracts ?? 0);
   const activeSites = Number(overview.activeSites ?? 0);
@@ -116,6 +124,12 @@ commandRoutes.get("/overview", requirePermission("command_center", "view"), asyn
       inactiveEmployees: Math.max(0, totalEmployees - activeEmployees),
       availableWorkforce: Math.max(0, activeEmployees - deployedWorkforce),
       deployedWorkforce,
+      activeGuards,
+      deployedGuards,
+      availableGuards: Math.max(0, activeGuards - deployedGuards),
+      activeSupervisors,
+      deployedSupervisors,
+      availableSupervisors: Math.max(0, activeSupervisors - deployedSupervisors),
       activeClients,
       activeContracts,
       activeSites,

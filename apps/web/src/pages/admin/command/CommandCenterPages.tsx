@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { CheckCircle2, Plus } from "lucide-react";
+import { Building2, CheckCircle2, ChevronRight, Plus, Shield, UserCheck } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -43,6 +43,32 @@ export function CommandOverviewPage() {
   }
 
   const k = data.kpis;
+  const overviewCards = [
+    {
+      label: "Guards",
+      total: k.activeGuards ?? 0,
+      subtitle: `${k.deployedGuards ?? 0} deployed · ${k.availableGuards ?? 0} available`,
+      cta: "View guards details",
+      to: "/app/admin/employees?role=guard",
+      Icon: Shield,
+    },
+    {
+      label: "Supervisors",
+      total: k.activeSupervisors ?? 0,
+      subtitle: `${k.deployedSupervisors ?? 0} deployed · ${k.availableSupervisors ?? 0} available`,
+      cta: "View supervisors details",
+      to: "/app/admin/employees?role=supervisor",
+      Icon: UserCheck,
+    },
+    {
+      label: "Clients",
+      total: k.activeClients ?? 0,
+      subtitle: `${k.activeSites ?? 0} sites · ${k.activeContracts ?? 0} contracts`,
+      cta: "View clients details",
+      to: "/app/admin/clients",
+      Icon: Building2,
+    },
+  ];
   const kpiCards = [
     { label: "Active Employees", value: k.activeEmployees, to: "/app/admin/employees" },
     { label: "Deployed Workforce", value: k.deployedWorkforce, to: "/app/admin/deployments" },
@@ -70,6 +96,29 @@ export function CommandOverviewPage() {
         breadcrumbs={[{ label: "Command Center" }, { label: "Overview" }]}
         actions={<UpdatingIndicator active={isFetching && !isLoading} />}
       />
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        {overviewCards.map(({ label, total, subtitle, cta, to, Icon }) => (
+          <Link key={label} to={to} className="group block min-w-0 transition-transform hover:-translate-y-0.5">
+            <Card className="flex h-full flex-col justify-between p-5 hover:border-royal/40">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-slategray">{label}</p>
+                  <p className="mt-1.5 font-display text-3xl font-bold text-navy">{total}</p>
+                  <p className="mt-1 text-xs text-slategray">{subtitle}</p>
+                </div>
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-navy">
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                </span>
+              </div>
+              <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-royal group-hover:underline">
+                <span>{cta}</span>
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </div>
+            </Card>
+          </Link>
+        ))}
+      </div>
 
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
         {kpiCards.map((card) => (
