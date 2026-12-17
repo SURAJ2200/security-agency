@@ -8,6 +8,9 @@ import {
   sqlInClause,
 } from "../../middleware/supervisor-scope.js";
 import { auditExtended } from "../../services/audit.js";
+import { enqueueTimesheetRecalculation, syncDailyTimesheetsForScope } from "../../services/attendance-timesheet-engine.js";
+import { isAttendancePeriodFinalizedForScope, validateManualAttendance } from "../../services/attendance-integrity.js";
+import { resolveDataScope } from "../../services/data-isolation.js";
 import { dispatchNotifications, notify, notifyRole, type NotifyInput } from "../../services/notifications.js";
 import { resolveSiteScopeIds } from "./helpers.js";
 
@@ -191,9 +194,16 @@ supervisorAttendanceLeaveRoutes.get("/attendance/monthly", requireSupervisorPerm
   const summary = await db
     .prepare(
       `SELECT e.id as employee_id, e.employee_code, e.full_name, e.designation, s.name as site_name,
-              COUNT(DISTINCT CASE WHEN a.type = 'check_in' THEN substr(a.recorded_at, 1, 10) END) as present_shifts,
-              COUNT(DISTINCT CASE WHEN a.type = 'check_in' AND a.late_minutes > 0 THEN substr(a.recorded_at, 1, 10) END) as late_arrivals,
+              COUNT(DISTINCT CASE WHEN a.type = 'check_in' THEN COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) END) as present_shifts,
+              COUNT(DISTINCT CASE WHEN a.type = 'check_in' AND a.late_minutes > 0 THEN COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) END) as late_arrivals,
+              COALESCE(SUM(CASE WHEN a.type = 'check_out' AND a.validation_status = 'validated' THEN COALESCE(a.actual_work_minutes, 0) ELSE 0 END), 0) as verified_minutes_from_att,
               COALESCE(SUM(a.overtime_minutes), 0) as overtime_minutes,
+              (SELECT COALESCE(mas.verified_regular_payable_minutes, 0) FROM monthly_attendance_summaries mas
+               WHERE mas.employee_id = e.id AND mas.organization_id = e.organization_id
+                 AND mas.data_scope = e.data_scope AND mas.period_month = ? LIMIT 1) as ts_verified_minutes,
+              (SELECT COALESCE(mas.actual_working_minutes, 0) FROM monthly_attendance_summaries mas
+               WHERE mas.employee_id = e.id AND mas.organization_id = e.organization_id
+                 AND mas.data_scope = e.data_scope AND mas.period_month = ? LIMIT 1) as ts_actual_minutes,
               (SELECT COUNT(*) FROM shifts sh WHERE sh.employee_id = e.id AND sh.site_id IN ${clause} AND substr(sh.shift_date, 1, 7) = ? AND sh.status != 'cancelled') as scheduled_shifts,
               (SELECT COUNT(*) FROM leave_requests lr WHERE lr.employee_id = e.id AND lr.status = 'approved' AND substr(lr.start_date, 1, 7) = ?) as approved_leaves,
               (SELECT COUNT(*) FROM attendance_corrections ac WHERE ac.employee_id = e.id AND ac.status = 'pending' AND substr(ac.shift_date, 1, 7) = ?) as pending_corrections,
@@ -201,20 +211,26 @@ supervisorAttendanceLeaveRoutes.get("/attendance/monthly", requireSupervisorPerm
        FROM deployments d
        JOIN employees e ON e.id = d.employee_id
        JOIN client_sites s ON s.id = d.site_id
-       LEFT JOIN attendance a ON a.employee_id = e.id AND a.site_id = d.site_id AND substr(a.recorded_at, 1, 7) = ?
+       LEFT JOIN attendance a ON a.employee_id = e.id AND a.site_id = d.site_id AND substr(COALESCE(a.duty_date, a.recorded_at), 1, 7) = ?
        WHERE d.site_id IN ${clause} AND d.status = 'active'
-       GROUP BY e.id, s.id
+       GROUP BY e.id, e.organization_id, e.data_scope, s.id
        ORDER BY s.name, e.full_name`,
     )
-    .all(...params, month, month, month, month, month, ...params) as any[];
+    .all(month, month, ...params, month, month, month, month, month, ...params) as any[];
 
   return c.json({
     month,
-    summary: summary.map((row) => ({
-      ...row,
-      absent_shifts: Math.max(0, (row.scheduled_shifts || 0) - (row.present_shifts || 0) - (row.approved_leaves || 0)),
-      recorded_hours: (row.present_shifts || 0) * 12,
-    })),
+    summary: summary.map((row) => {
+      const actualMin = Number(row.ts_actual_minutes || row.verified_minutes_from_att || 0);
+      const verifiedMin = Number(row.ts_verified_minutes || row.verified_minutes_from_att || 0);
+      return {
+        ...row,
+        absent_shifts: Math.max(0, (row.scheduled_shifts || 0) - (row.present_shifts || 0) - (row.approved_leaves || 0)),
+        actual_hours: Number((actualMin / 60).toFixed(2)),
+        verified_hours: Number((verifiedMin / 60).toFixed(2)),
+        recorded_hours: Number((verifiedMin / 60).toFixed(2)),
+      };
+    }),
   });
 });
 
@@ -269,13 +285,20 @@ supervisorAttendanceLeaveRoutes.post(
     const date = String(att.duty_date || new Date(att.recorded_at)
       .toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })).slice(0, 10);
 
-    const period = await db.prepare(`
-      SELECT status FROM attendance_periods
-      WHERE period_month = ?
-    `).get(date.slice(0, 7)) as any;
+    const empVerifyMeta = (await db
+      .prepare(`SELECT organization_id, branch_id, data_scope FROM employees WHERE id = ?`)
+      .get(att.employee_id)) as { organization_id: string; branch_id?: string | null; data_scope?: string } | undefined;
 
-    if (period?.status === "finalized") {
-      return c.json({ error: "Attendance period is finalized" }, 409);
+    if (empVerifyMeta?.organization_id) {
+      const periodLock = await isAttendancePeriodFinalizedForScope({
+        organizationId: empVerifyMeta.organization_id,
+        branchId: empVerifyMeta.branch_id ?? null,
+        dataScope: resolveDataScope(empVerifyMeta.data_scope),
+        periodMonth: date.slice(0, 7),
+      });
+      if (periodLock.finalized) {
+        return c.json({ error: "Attendance period is finalized" }, 409);
+      }
     }
 
     if (!rejected) {
@@ -285,13 +308,15 @@ supervisorAttendanceLeaveRoutes.post(
         JOIN contracts ct ON ct.id = d.contract_id
         WHERE d.employee_id = ?
           AND d.site_id = ?
-          AND d.status = 'active'
-          AND ct.status IN ('active', 'approved')
+          AND COALESCE(d.data_scope, 'production') = ?
+          AND ct.status IN ('active', 'approved', 'expired', 'completed')
+          AND ct.approval_status = 'approved'
           AND d.start_date <= ?
+          AND (d.end_date IS NULL OR d.end_date >= ?)
           AND ct.start_date <= ?
           AND ct.end_date >= ?
         LIMIT 1
-      `).get(att.employee_id, att.site_id, date, date, date);
+      `).get(att.employee_id, att.site_id, resolveDataScope(empVerifyMeta?.data_scope), date, date, date, date);
 
       if (!eligible) {
         return c.json({
@@ -328,6 +353,20 @@ supervisorAttendanceLeaveRoutes.post(
         `INSERT INTO attendance_verifications (id, attendance_id, site_id, supervisor_user_id, decision, remarks)
          VALUES (?, ?, ?, ?, 'verified', ?)`,
       ).run(id("attv_"), attId, att.site_id, ctx.user.id, body.remarks || null);
+
+      const empScopeRow = await db.prepare(`SELECT organization_id, branch_id, data_scope FROM employees WHERE id = ?`).get(att.employee_id) as { organization_id: string; branch_id?: string | null; data_scope?: string } | undefined;
+      if (empScopeRow?.organization_id) {
+        await enqueueTimesheetRecalculation({
+          organizationId: empScopeRow.organization_id,
+          branchId: empScopeRow.branch_id ?? null,
+          dataScope: resolveDataScope(empScopeRow.data_scope),
+          employeeId: att.employee_id,
+          shiftId: att.shift_id ?? null,
+          dutyDate: date,
+          sourceEvent: rejected ? "supervisor_reject" : "supervisor_verify",
+          sourceEntityId: attId,
+        });
+      }
       return true;
     })();
 
@@ -335,9 +374,18 @@ supervisorAttendanceLeaveRoutes.post(
       return c.json({ error: "Attendance already reviewed" }, 409);
     }
 
-    const emp = await db.prepare(`SELECT user_id, full_name FROM employees WHERE id = ?`).get(att.employee_id) as
-      | { user_id: string | null; full_name: string }
+    const emp = await db.prepare(`SELECT user_id, full_name, organization_id, data_scope FROM employees WHERE id = ?`).get(att.employee_id) as
+      | { user_id: string | null; full_name: string; organization_id: string; data_scope?: string }
       | undefined;
+    const flagDate = String(att.duty_date || att.recorded_at || "").slice(0, 10);
+    if (emp?.organization_id && flagDate.length === 10) {
+      await syncDailyTimesheetsForScope({
+        organizationId: emp.organization_id,
+        dataScope: resolveDataScope(emp.data_scope),
+        fromDate: flagDate,
+        toDate: flagDate,
+      }).catch(() => {});
+    }
     if (emp?.user_id) {
       await dispatchNotifications([
         {
@@ -414,6 +462,21 @@ supervisorAttendanceLeaveRoutes.post(
           }
         }
         const date = String(att.duty_date || new Date(att.recorded_at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })).slice(0, 10);
+        const empMetaBulk = (await db
+          .prepare(`SELECT organization_id, branch_id, data_scope FROM employees WHERE id = ?`)
+          .get(att.employee_id)) as { organization_id: string; branch_id?: string | null; data_scope?: string } | undefined;
+        if (empMetaBulk?.organization_id) {
+          const periodLock = await isAttendancePeriodFinalizedForScope({
+            organizationId: empMetaBulk.organization_id,
+            branchId: empMetaBulk.branch_id ?? null,
+            dataScope: resolveDataScope(empMetaBulk.data_scope),
+            periodMonth: date.slice(0, 7),
+          });
+          if (periodLock.finalized) {
+            skipped.push({ id: attId, reason: "Period finalized" });
+            continue;
+          }
+        }
         const updated = await db
           .prepare(
             `UPDATE attendance
@@ -436,7 +499,19 @@ supervisorAttendanceLeaveRoutes.post(
               .run(status, rejected ? 0 : 1, rejected ? 1 : 0, ctx.user.id, now, remarks || "Bulk verified by supervisor", pairedId);
           }
           processed.push(attId);
-          const emp = (await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(att.employee_id)) as { user_id: string | null } | undefined;
+          const emp = (await db.prepare(`SELECT user_id, organization_id, branch_id, data_scope FROM employees WHERE id = ?`).get(att.employee_id)) as { user_id: string | null; organization_id: string; branch_id?: string | null; data_scope?: string } | undefined;
+          if (emp?.organization_id) {
+            await enqueueTimesheetRecalculation({
+              organizationId: emp.organization_id,
+              branchId: emp.branch_id ?? null,
+              dataScope: resolveDataScope(emp.data_scope),
+              employeeId: att.employee_id,
+              shiftId: att.shift_id ?? null,
+              dutyDate: date,
+              sourceEvent: rejected ? "supervisor_bulk_reject" : "supervisor_bulk_verify",
+              sourceEntityId: attId,
+            });
+          }
           if (emp?.user_id) {
             notificationsToSend.push({
               userId: emp.user_id,
@@ -482,15 +557,21 @@ supervisorAttendanceLeaveRoutes.post(
 
     const decision = body.decision === "clarification_requested" ? "clarification_requested" : "flagged";
     const flagApplied = await db.transaction(async () => {
-      const date = new Date(att.recorded_at)
-        .toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+      const date = String(att.duty_date || new Date(att.recorded_at)
+        .toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })).slice(0, 10);
 
-      const period = await db.prepare(`
-        SELECT status FROM attendance_periods
-        WHERE period_month = ?
-      `).get(date.slice(0, 7)) as any;
-
-      if (period?.status === "finalized") return false;
+      const empFlagMeta = (await db
+        .prepare(`SELECT organization_id, branch_id, data_scope FROM employees WHERE id = ?`)
+        .get(att.employee_id)) as { organization_id: string; branch_id?: string | null; data_scope?: string } | undefined;
+      if (empFlagMeta?.organization_id) {
+        const periodLock = await isAttendancePeriodFinalizedForScope({
+          organizationId: empFlagMeta.organization_id,
+          branchId: empFlagMeta.branch_id ?? null,
+          dataScope: resolveDataScope(empFlagMeta.data_scope),
+          periodMonth: date.slice(0, 7),
+        });
+        if (periodLock.finalized) return false;
+      }
 
       const updated = await db.prepare(
         `UPDATE attendance
@@ -517,9 +598,18 @@ supervisorAttendanceLeaveRoutes.post(
       return c.json({ error: "Attendance already reviewed, flagged or period finalized" }, 409);
     }
 
-    const emp = await db.prepare(`SELECT user_id, full_name FROM employees WHERE id = ?`).get(att.employee_id) as
-      | { user_id: string | null; full_name: string }
+    const emp = await db.prepare(`SELECT user_id, full_name, organization_id, data_scope FROM employees WHERE id = ?`).get(att.employee_id) as
+      | { user_id: string | null; full_name: string; organization_id: string; data_scope?: string }
       | undefined;
+    const flagDate = String(att.duty_date || att.recorded_at || "").slice(0, 10);
+    if (emp?.organization_id && flagDate.length === 10) {
+      await syncDailyTimesheetsForScope({
+        organizationId: emp.organization_id,
+        dataScope: resolveDataScope(emp.data_scope),
+        fromDate: flagDate,
+        toDate: flagDate,
+      }).catch(() => {});
+    }
     if (emp?.user_id) {
       await notify({
         userId: emp.user_id,
@@ -560,15 +650,53 @@ supervisorAttendanceLeaveRoutes.get(
     const { clause, params } = sqlInClause(ctx.authorizedSiteIds);
     const requests = await db
       .prepare(
-        `SELECT amr.*, e.employee_code, e.full_name, s.name as site_name
+        `SELECT amr.*, e.employee_code, e.full_name, s.name as site_name,
+                sh.name as shift_name, sh.start_time as shift_start, sh.end_time as shift_end
          FROM attendance_manual_requests amr
          JOIN employees e ON e.id = amr.employee_id
          JOIN client_sites s ON s.id = amr.site_id
+         LEFT JOIN shifts sh ON sh.id = amr.shift_id
          WHERE amr.site_id IN ${clause}
-         ORDER BY amr.created_at DESC LIMIT 50`,
+         ORDER BY amr.created_at DESC LIMIT 100`,
       )
       .all(...params);
     return c.json({ requests });
+  },
+);
+
+supervisorAttendanceLeaveRoutes.get(
+  "/attendance/manual-shifts",
+  requireSupervisorPerm("supervisor.attendance.read"),
+  async (c) => {
+    const ctx = c.get("supervisorCtx");
+    const siteId = c.req.query("siteId");
+    const employeeId = c.req.query("employeeId");
+    const date = c.req.query("date");
+    if (!siteId || !assertSiteInScope(ctx, siteId)) {
+      return c.json({ error: "Forbidden: site outside scope" }, 403);
+    }
+    if (employeeId && !(await employeeInSupervisorScope(ctx, employeeId, siteId))) {
+      return c.json({ error: "Forbidden: employee outside supervision scope" }, 403);
+    }
+    let sql = `
+      SELECT sh.id, sh.employee_id, sh.site_id, sh.shift_date, sh.start_time, sh.end_time, sh.name, sh.status,
+             ci.id as open_check_in_id, ci.recorded_at as open_check_in_at
+      FROM shifts sh
+      LEFT JOIN attendance ci ON ci.shift_id = sh.id AND ci.type = 'check_in' AND ci.check_out_id IS NULL AND ci.validation_status != 'rejected'
+      WHERE sh.site_id = ? AND sh.status != 'cancelled'
+    `;
+    const params: unknown[] = [siteId];
+    if (employeeId) {
+      sql += ` AND sh.employee_id = ?`;
+      params.push(employeeId);
+    }
+    if (date) {
+      sql += ` AND sh.shift_date = ?`;
+      params.push(date);
+    }
+    sql += ` ORDER BY sh.shift_date DESC, sh.start_time ASC LIMIT 100`;
+    const shifts = await db.prepare(sql).all(...params);
+    return c.json({ shifts });
   },
 );
 
@@ -579,52 +707,100 @@ supervisorAttendanceLeaveRoutes.post(
     const ctx = c.get("supervisorCtx");
     const parsed = supervisorManualAttendanceSchema.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
-    if (!assertSiteInScope(ctx, parsed.data.siteId)) {
+    const d = parsed.data;
+    if (!assertSiteInScope(ctx, d.siteId)) {
       return c.json({ error: "Forbidden: site outside scope" }, 403);
     }
+    if (!(await employeeInSupervisorScope(ctx, d.employeeId, d.siteId))) {
+      return c.json({ error: "Forbidden: employee outside your supervision scope" }, 403);
+    }
 
-    const deployed = await db
-      .prepare(`SELECT id FROM deployments WHERE employee_id = ? AND site_id = ? AND status = 'active'`)
-      .get(parsed.data.employeeId, parsed.data.siteId);
-    if (!deployed) {
-      return c.json({ error: "Employee is not deployed at this site" }, 400);
+    const reportedAt = d.type === "both" ? d.checkInAt! : (d.reportedAt || (d.type === "check_in" ? d.checkInAt! : d.checkOutAt!));
+    const validation = await validateManualAttendance(
+      d.employeeId,
+      d.siteId,
+      d.type,
+      reportedAt,
+      ctx.user.organization_id!,
+      {
+        shiftId: d.shiftId ?? null,
+        dutyDate: d.dutyDate ?? null,
+        checkInId: d.checkInId ?? null,
+        checkOutAt: d.checkOutAt ?? null,
+      },
+    );
+    if (validation.error) {
+      return c.json({ error: validation.error }, validation.statusCode || 400);
     }
 
     const reqId = id("amr_");
     // Manual attendance requires Operations/HR approval — never silently marked validated!
     await db.prepare(
       `INSERT INTO attendance_manual_requests (
-         id, employee_id, site_id, shift_id, requested_by, type, reported_at, reason, notes, evidence_path, status
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+         id, employee_id, site_id, shift_id, duty_date, deployment_id, data_scope,
+         requested_by, type, reported_at, check_in_at, check_out_at, check_in_id,
+         reason, notes, evidence_notes, evidence_path, status
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
     ).run(
       reqId,
-      parsed.data.employeeId,
-      parsed.data.siteId,
-      parsed.data.shiftId ?? null,
+      d.employeeId,
+      d.siteId,
+      validation.shift?.id ?? d.shiftId ?? null,
+      validation.dutyDate ?? d.dutyDate ?? null,
+      validation.deploymentId ?? null,
+      validation.dataScope ?? "production",
       ctx.user.id,
-      parsed.data.type,
-      parsed.data.reportedAt,
-      parsed.data.reason,
-      parsed.data.notes,
-      parsed.data.evidencePath ?? null,
+      d.type,
+      new Date(reportedAt).toISOString(),
+      d.type === "both" ? new Date(d.checkInAt!).toISOString() : d.type === "check_in" ? new Date(reportedAt).toISOString() : null,
+      d.type === "both" ? new Date(d.checkOutAt!).toISOString() : d.type === "check_out" ? new Date(reportedAt).toISOString() : null,
+      validation.checkInId ?? d.checkInId ?? null,
+      d.reason,
+      d.notes,
+      d.evidenceNotes ?? null,
+      d.evidencePath ?? null,
     );
 
-    await notifyRole("operations_manager", {
-      title: "Manual attendance fallback awaiting approval",
-      body: `${parsed.data.reason}: ${parsed.data.notes}`,
-      category: "attendance",
-      meta: { manualRequestId: reqId, siteId: parsed.data.siteId },
-    }, c.get("supervisorCtx").user.organization_id);
+    if (validation.dataScope === "production") {
+      await notifyRole(
+        "operations_manager",
+        {
+          title: "Manual attendance request awaiting approval",
+          body: `${d.reason} (${validation.dutyDate}): ${d.notes}`,
+          category: "attendance",
+          meta: { manualRequestId: reqId, siteId: d.siteId, path: "/app/admin/duty/attendance" },
+          dedupeKey: `amr_submit:${reqId}`,
+        },
+        ctx.user.organization_id,
+      );
+    }
 
     await auditExtended({
       actorUserId: ctx.user.id,
       action: "supervisor_manual_attendance_requested",
       entityType: "attendance_manual_request",
       entityId: reqId,
-      newValue: { employeeId: parsed.data.employeeId, siteId: parsed.data.siteId, type: parsed.data.type },
+      newValue: {
+        employeeId: d.employeeId,
+        siteId: d.siteId,
+        shiftId: validation.shift?.id ?? d.shiftId ?? null,
+        dutyDate: validation.dutyDate,
+        type: d.type,
+        dataScope: validation.dataScope,
+      },
     });
 
-    return c.json({ id: reqId, status: "pending", requiresApproval: true }, 201);
+    return c.json(
+      {
+        id: reqId,
+        status: "pending",
+        requiresApproval: true,
+        dutyDate: validation.dutyDate,
+        shiftId: validation.shift?.id ?? d.shiftId ?? null,
+        checkInId: validation.checkInId ?? null,
+      },
+      201,
+    );
   },
 );
 
@@ -676,18 +852,33 @@ supervisorAttendanceLeaveRoutes.post(
           403,
         );
       }
-      await db.prepare(`UPDATE attendance_corrections SET status = ?, reviewer_id = ?, reviewed_at = ? WHERE id = ?`).run(
-        body.action,
-        ctx.user.id,
-        nowIso(),
-        corrId,
-      );
-      await auditExtended({
-        actorUserId: ctx.user.id,
-        action: `attendance_correction_${body.action}`,
-        entityType: "attendance_correction",
-        entityId: corrId,
-      });
+      await db.transaction(async () => {
+        await db.prepare(`UPDATE attendance_corrections SET status = ?, reviewer_id = ?, reviewed_at = ? WHERE id = ?`).run(
+          body.action,
+          ctx.user.id,
+          nowIso(),
+          corrId,
+        );
+        const empCorr = (await db.prepare(`SELECT organization_id, branch_id, data_scope FROM employees WHERE id = ?`).get(corr.employee_id)) as { organization_id: string; branch_id?: string | null; data_scope?: string } | undefined;
+        if (empCorr?.organization_id && corr.shift_date) {
+          await enqueueTimesheetRecalculation({
+            organizationId: empCorr.organization_id,
+            branchId: empCorr.branch_id ?? null,
+            dataScope: resolveDataScope(empCorr.data_scope),
+            employeeId: corr.employee_id,
+            shiftId: corr.shift_id ?? null,
+            dutyDate: String(corr.shift_date).slice(0, 10),
+            sourceEvent: `supervisor_correction_${body.action}`,
+            sourceEntityId: corrId,
+          });
+        }
+        await auditExtended({
+          actorUserId: ctx.user.id,
+          action: `attendance_correction_${body.action}`,
+          entityType: "attendance_correction",
+          entityId: corrId,
+        });
+      })();
       return c.json({ ok: true, status: body.action });
     }
 

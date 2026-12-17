@@ -379,9 +379,29 @@ describe("SentriCore Phase 1 Simplified Operational Workflow", () => {
   it("blocks supervisor self-approval and incomplete attendance approval, and preserves 7h actual vs 8h scheduled", async () => {
     // 1. Guard check-out after 7 hours on an 8-hour shift (09:00-17:00), matching mocked nowIso 16:00Z
     const sevenHoursEarlier = "2026-12-16T09:00:00.000Z";
+    mockStore.allRows.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM attendance a") && sql.includes("check_out_id IS NULL")) {
+        return [
+          {
+            id: "att_in_1",
+            site_id: "site_1",
+            shift_id: "sh_1",
+            duty_date: "2026-12-16",
+            recorded_at: sevenHoursEarlier,
+            scheduled_start_time: "09:00",
+            scheduled_end_time: "17:00",
+            scheduled_work_minutes: 480,
+          },
+        ];
+      }
+      return [];
+    });
     mockStore.getRow.mockImplementation(async (sql: string) => {
       if (sql.includes("FROM sessions s")) return guardUser;
       if (sql.includes("SELECT id FROM employees") && sql.includes("user_id = ?")) return { id: "emp_g1" };
+      if (sql.includes("FROM employees WHERE id = ? FOR UPDATE")) {
+        return { id: "emp_g1", organization_id: "org_1", branch_id: "br_1", data_scope: "production" };
+      }
       if (sql.includes("FROM client_sites s")) return { id: "site_1", client_id: "cli_1", organization_id: "org_1", name: "Main Gate", geofence_radius_m: 150, qr_token: "QR1" };
       if (sql.includes("FROM deployments d")) return { id: "dep_1", client_id: "cli_1", supervisor_id: "emp_sup_1" };
       if (sql.includes("FROM attendance a") && sql.includes("check_out_id IS NULL")) {

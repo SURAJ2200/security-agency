@@ -1,3 +1,4 @@
+import { AutomationMonitorPanel } from "@/components/admin/AutomationMonitorPanel";
 import { EmbeddedSection, PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import {
   AttendanceFinalizationPage,
   ConsolidatedAttendancePage,
   DailyAttendancePage,
+  DailyTimesheetsPage,
   LiveAttendancePage,
   MonthlyAttendancePage,
   OvertimePage,
@@ -122,7 +124,7 @@ export function AttendanceMonitorPage() {
 
 export function TimesheetsPage() {
   const { can } = useAuth();
-  const [sub, setSub] = useState<"monthly" | "overtime" | "corrections" | "leave">("monthly");
+  const [sub, setSub] = useState<"daily" | "monthly" | "overtime" | "corrections" | "leave">("daily");
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
 
   const { data: leaveData, isLoading: leaveLoading } = useQuery({
@@ -140,20 +142,22 @@ export function TimesheetsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Timesheets"
-        description="Review monthly attendance hours, overtime records, attendance corrections and leave summaries."
+        description="Shift-wise daily timesheets, monthly attendance aggregation, overtime, corrections and leave summaries."
         breadcrumbs={[{ label: "Duty & Payroll" }, { label: "Timesheets" }]}
       />
       <SubTabBar
         active={sub}
         onChange={setSub}
         tabs={[
-          { id: "monthly", label: "Monthly Attendance & Hours" },
+          { id: "daily", label: "Daily Shift Timesheets" },
+          { id: "monthly", label: "Monthly Aggregation" },
           { id: "overtime", label: "Overtime" },
           { id: "corrections", label: "Attendance Corrections" },
           { id: "leave", label: "Leave Summary" },
         ]}
       />
       <EmbeddedSection>
+        {sub === "daily" && <DailyTimesheetsPage />}
         {sub === "monthly" && <MonthlyAttendancePage />}
         {sub === "overtime" && <OvertimePage />}
         {sub === "corrections" && <AttendanceCorrectionsPage />}
@@ -212,6 +216,7 @@ export function TimesheetsPage() {
 
 export function FinalizationPage() {
   const { can } = useAuth();
+  const [sub, setSub] = useState<"finalization" | "automation">("finalization");
   const [month] = useState(() => new Date().toISOString().slice(0, 7));
 
   const { data: liveData } = useQuery({
@@ -226,7 +231,7 @@ export function FinalizationPage() {
   });
   const { data: overtimeData } = useQuery({
     queryKey: ["attendance-overtime"],
-    queryFn: () => api<{ records: any[] }>("/attendance/admin/overtime"),
+    queryFn: () => api<{ overtime: any[] }>("/attendance/admin/overtime"),
     enabled: can("attendance", "view"),
   });
   const { data: periodsData } = useQuery({
@@ -237,14 +242,14 @@ export function FinalizationPage() {
 
   const pendingVerification = liveData?.summary?.pendingVerification ?? 0;
   const pendingCorrections = (correctionsData?.corrections || []).filter((c) => c.status === "pending").length;
-  const pendingOvertime = (overtimeData?.records || []).filter((o) => o.status === "pending").length;
+  const pendingOvertime = (overtimeData?.overtime || []).filter((o) => o.status === "pending").length;
   const currentPeriod = (periodsData?.periods || []).find((p) => p.period_month === month);
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Attendance Finalization"
-        description="Review pending attendance exceptions, finalize monthly attendance periods and manage period locks."
+        title="Attendance Finalization & Automation"
+        description="Review readiness blockers, lock monthly attendance periods, and monitor automated morning/night cron schedules."
         breadcrumbs={[{ label: "Duty & Payroll" }, { label: "Attendance Finalization" }]}
       />
       <div className="grid gap-4 sm:grid-cols-3">
@@ -264,8 +269,16 @@ export function FinalizationPage() {
           </div>
         </Card>
       </div>
+      <SubTabBar
+        active={sub}
+        onChange={setSub}
+        tabs={[
+          { id: "finalization", label: "Period Readiness & Finalization" },
+          { id: "automation", label: "Cron & Automation Monitor" },
+        ]}
+      />
       <EmbeddedSection>
-        <AttendanceFinalizationPage />
+        {sub === "finalization" ? <AttendanceFinalizationPage /> : <AutomationMonitorPanel />}
       </EmbeddedSection>
     </div>
   );

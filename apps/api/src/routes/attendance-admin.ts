@@ -1,9 +1,12 @@
-import { validateManualAttendance } from "../services/attendance-integrity.js";
+import { applyManualAttendanceEntry, isAttendancePeriodFinalizedForScope } from "../services/attendance-integrity.js";
 import { Hono } from "hono";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAdmin, requirePermission, isOrgWideUser, assertBranchAccess } from "../middleware/auth.js";
+import { aggregateMonthlyAttendance, enqueueTimesheetRecalculation, syncDailyTimesheetsForScope } from "../services/attendance-timesheet-engine.js";
 import { auditExtended } from "../services/audit.js";
+import { resolveDataScope } from "../services/data-isolation.js";
 import { dispatchNotifications, type NotifyInput } from "../services/notifications.js";
+import { finalizeAttendancePeriodForScope } from "../services/payroll-engine.js";
 
 export const attendanceAdminRoutes = new Hono();
 
@@ -105,7 +108,7 @@ attendanceAdminRoutes.post(
     const notificationsToSend: NotifyInput[] = [];
     const result = await db.transaction(async () => {
       const att = await db.prepare(`
-        SELECT a.*, e.branch_id, e.user_id as employee_user_id, e.full_name as employee_name, s.name as site_name
+        SELECT a.*, e.branch_id, e.data_scope, e.user_id as employee_user_id, e.full_name as employee_name, s.name as site_name
         FROM attendance a
         JOIN employees e ON e.id = a.employee_id
         LEFT JOIN client_sites s ON s.id = a.site_id
@@ -135,13 +138,16 @@ attendanceAdminRoutes.post(
         .toLocaleDateString("en-CA", {
           timeZone: "Asia/Kolkata"
         })).slice(0, 10);
+      const empScope = resolveDataScope(att.data_scope);
 
-      const period = await db.prepare(`
-        SELECT status FROM attendance_periods
-        WHERE period_month = ?
-      `).get(date.slice(0, 7)) as any;
+      const periodLock = await isAttendancePeriodFinalizedForScope({
+        organizationId: user.organization_id!,
+        branchId: att.branch_id ?? null,
+        dataScope: empScope,
+        periodMonth: date.slice(0, 7),
+      });
 
-      if (period?.status === "finalized") {
+      if (periodLock.finalized) {
         return { statusCode: 409 as const, error: "Attendance period is finalized" };
       }
 
@@ -152,13 +158,15 @@ attendanceAdminRoutes.post(
           JOIN contracts ct ON ct.id = d.contract_id
           WHERE d.employee_id = ?
             AND d.site_id = ?
-            AND d.status = 'active'
-            AND ct.status IN ('active', 'approved')
+            AND COALESCE(d.data_scope, 'production') = ?
+            AND ct.status IN ('active', 'approved', 'expired', 'completed')
+            AND ct.approval_status = 'approved'
             AND d.start_date <= ?
+            AND (d.end_date IS NULL OR d.end_date >= ?)
             AND ct.start_date <= ?
             AND ct.end_date >= ?
           LIMIT 1
-        `).get(att.employee_id, att.site_id, date, date, date);
+        `).get(att.employee_id, att.site_id, empScope, date, date, date, date);
 
         if (!eligible) {
           return { statusCode: 409 as const, error: "Attendance outside eligible contract or assignment dates" };
@@ -225,6 +233,17 @@ attendanceAdminRoutes.post(
         reason: remarks
       });
 
+      await enqueueTimesheetRecalculation({
+        organizationId: user.organization_id!,
+        branchId: att.branch_id ?? null,
+        dataScope: empScope,
+        employeeId: att.employee_id,
+        shiftId: att.shift_id ?? null,
+        dutyDate: date,
+        sourceEvent: `admin_review_${decision}`,
+        sourceEntityId: attId,
+      });
+
       if (att.employee_user_id) {
         notificationsToSend.push({
           userId: att.employee_user_id,
@@ -244,6 +263,15 @@ attendanceAdminRoutes.post(
     }
 
     const notificationDelivery = await dispatchNotifications(notificationsToSend);
+    const scopeRes = await db.prepare(`SELECT e.data_scope, COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) as d FROM attendance a JOIN employees e ON e.id = a.employee_id WHERE a.id = ?`).get(attId) as { data_scope?: string; d?: string } | undefined;
+    if (scopeRes?.d && user.organization_id) {
+      await syncDailyTimesheetsForScope({
+        organizationId: user.organization_id,
+        dataScope: resolveDataScope(scopeRes.data_scope),
+        fromDate: String(scopeRes.d).slice(0, 10),
+        toDate: String(scopeRes.d).slice(0, 10),
+      }).catch(() => {});
+    }
     return c.json({ ...result, notificationDelivery });
   }
 );
@@ -275,7 +303,7 @@ attendanceAdminRoutes.post(
       for (const attId of ids) {
         const att = (await db
           .prepare(
-            `SELECT a.*, e.branch_id, e.user_id as employee_user_id, s.name as site_name
+            `SELECT a.*, e.branch_id, e.data_scope, e.user_id as employee_user_id, s.name as site_name
              FROM attendance a
              JOIN employees e ON e.id = a.employee_id
              LEFT JOIN client_sites s ON s.id = a.site_id
@@ -304,8 +332,14 @@ attendanceAdminRoutes.post(
           }
         }
         const date = String(att.duty_date || new Date(att.recorded_at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })).slice(0, 10);
-        const period = (await db.prepare(`SELECT status FROM attendance_periods WHERE period_month = ?`).get(date.slice(0, 7))) as any;
-        if (period?.status === "finalized") {
+        const empScope = resolveDataScope(att.data_scope);
+        const periodLock = await isAttendancePeriodFinalizedForScope({
+          organizationId: user.organization_id!,
+          branchId: att.branch_id ?? null,
+          dataScope: empScope,
+          periodMonth: date.slice(0, 7),
+        });
+        if (periodLock.finalized) {
           skipped.push({ id: attId, reason: "Period finalized" });
           continue;
         }
@@ -332,6 +366,16 @@ attendanceAdminRoutes.post(
               .run(status, decision === "approved" ? 1 : 0, decision === "approved" ? 0 : 1, user.id, verifiedAt, remarks || "Bulk approved by Admin", pairedId);
           }
           processed.push(attId);
+          await enqueueTimesheetRecalculation({
+            organizationId: user.organization_id!,
+            branchId: att.branch_id ?? null,
+            dataScope: empScope,
+            employeeId: att.employee_id,
+            shiftId: att.shift_id ?? null,
+            dutyDate: date,
+            sourceEvent: `admin_bulk_${decision}`,
+            sourceEntityId: attId,
+          });
           if (att.employee_user_id) {
             notificationsToSend.push({
               userId: att.employee_user_id,
@@ -497,77 +541,98 @@ attendanceAdminRoutes.post("/manual", requirePermission("attendance", "create"),
   const body = (await c.req.json().catch(() => ({}))) as {
     employeeId: string;
     siteId: string;
-    type: "check_in" | "check_out";
+    shiftId?: string | null;
+    dutyDate?: string | null;
+    checkInId?: string | null;
+    type: "check_in" | "check_out" | "both";
     date: string;
     time: string;
+    checkOutDate?: string;
+    checkOutTime?: string;
     reason: string;
+    notes?: string;
   };
   if (!body.employeeId || !body.siteId || !body.type || !body.date || !body.time || !body.reason?.trim()) {
     return c.json({ error: "employeeId, siteId, type, date, time, and reason are required" }, 400);
   }
-
-  const periodMonth = body.date.slice(0, 7);
-  const finalized = await db
-    .prepare(`SELECT status FROM attendance_periods WHERE period_month = ?`)
-    .get(periodMonth) as { status: string } | undefined;
-  if (finalized?.status === "finalized") {
-    return c.json({ error: `Attendance period ${periodMonth} is finalized and locked.` }, 409);
-  }
-
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date) ||
-      !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)) {
     return c.json({ error: "Invalid date or time" }, 400);
   }
-
   const timestamp = new Date(`${body.date}T${body.time}:00+05:30`);
-
-  if (!Number.isFinite(timestamp.getTime()) ||
-      timestamp.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) !== body.date) {
+  if (!Number.isFinite(timestamp.getTime()) || timestamp.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) !== body.date) {
     return c.json({ error: "Invalid attendance date" }, 400);
   }
-
   const recordedAt = timestamp.toISOString();
-  const attId = id("att_");
+
+  let checkOutIso: string | null = null;
+  if (body.type === "both") {
+    const coDate = body.checkOutDate || body.date;
+    if (!body.checkOutTime || !/^\d{4}-\d{2}-\d{2}$/.test(coDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.checkOutTime)) {
+      return c.json({ error: "Valid checkOutDate and checkOutTime are required when recording both punches" }, 400);
+    }
+    const coTs = new Date(`${coDate}T${body.checkOutTime}:00+05:30`);
+    if (!Number.isFinite(coTs.getTime())) return c.json({ error: "Invalid check-out timestamp" }, 400);
+    checkOutIso = coTs.toISOString();
+  }
 
   const result = await db.transaction(async () => {
-    const employee = await db.prepare(`
-      SELECT branch_id FROM employees
-      WHERE id = ? AND organization_id = ?
-    `).get(body.employeeId, user.organization_id) as any;
+    const employee = (await db
+      .prepare(`SELECT branch_id FROM employees WHERE id = ? AND organization_id = ?`)
+      .get(body.employeeId, user.organization_id)) as { branch_id?: string | null } | undefined;
 
-    if (!employee || !(await assertBranchAccess(user, employee.branch_id))) {
-      return { error: "Employee outside authorized scope" };
+    if (!employee || !(await assertBranchAccess(user, employee.branch_id ?? null))) {
+      return { ok: false as const, statusCode: 403 as const, error: "Employee outside authorized scope" };
     }
 
-    const validation = await validateManualAttendance(
-      body.employeeId, body.siteId, body.type,
-      recordedAt, user.organization_id
-    );
-
-    if (validation.error) return { error: validation.error };
-
-  await db.prepare(
-    `INSERT INTO attendance (
-       id, employee_id, site_id, type, recorded_at, server_validated, validation_status,
-       qr_verified, source, manual_reason, entered_by, check_in_id
-     ) VALUES (?, ?, ?, ?, ?, 1, 'validated', 0, 'admin_manual', ?, ?, ?)`,
-  ).run(attId, body.employeeId, body.siteId, body.type, recordedAt, body.reason.trim(), user.id, validation.checkInId ?? null);
-
-  await auditExtended({
-    actorUserId: user.id,
-    action: "manual_attendance_recorded",
-    entityType: "attendance",
-    entityId: attId,
-    organizationId: user.organization_id,
-    reason: body.reason.trim(),
-    newValue: { source: "admin_manual", employeeId: body.employeeId, siteId: body.siteId, type: body.type },
-  });
-    return { ok: true };
+    return await applyManualAttendanceEntry({
+      organizationId: user.organization_id!,
+      actorUserId: user.id,
+      requestedByUserId: user.id,
+      employeeId: body.employeeId,
+      siteId: body.siteId,
+      type: body.type,
+      recordedAt,
+      checkOutAt: checkOutIso,
+      shiftId: body.shiftId ?? null,
+      dutyDate: body.dutyDate || body.date,
+      checkInId: body.checkInId ?? null,
+      branchId: employee.branch_id ?? null,
+      source: "admin_manual",
+      reason: body.reason.trim(),
+      notes: body.notes?.trim() || body.reason.trim(),
+    });
   })();
 
-  if ("error" in result) return c.json(result, 409);
+  if (!result.ok) {
+    return c.json({ error: result.error }, result.statusCode);
+  }
 
-  return c.json({ id: attId, source: "admin_manual" }, 201);
+  await syncDailyTimesheetsForScope({
+    organizationId: user.organization_id!,
+    dataScope: result.dataScope,
+    fromDate: result.dutyDate,
+    toDate: result.dutyDate,
+    employeeIds: [body.employeeId],
+  }).catch(() => {});
+  await aggregateMonthlyAttendance({
+    organizationId: user.organization_id!,
+    dataScope: result.dataScope,
+    periodMonth: result.dutyDate.slice(0, 7),
+  }).catch(() => {});
+
+  return c.json(
+    {
+      id: result.attendanceId,
+      checkInId: result.checkInId,
+      checkOutId: result.checkOutId,
+      dutyDate: result.dutyDate,
+      actualWorkMinutes: result.actualWorkMinutes,
+      shortMinutes: result.shortMinutes,
+      potentialOvertimeMinutes: result.potentialOvertimeMinutes,
+      source: "admin_manual",
+    },
+    201,
+  );
 });
 
 attendanceAdminRoutes.get("/monthly", requirePermission("attendance", "view"), async (c) => {
@@ -596,48 +661,93 @@ attendanceAdminRoutes.get("/monthly", requirePermission("attendance", "view"), a
 
 // Corrections
 attendanceAdminRoutes.get("/corrections", requirePermission("attendance", "view"), async (c) => {
-  const rows = await db
-    .prepare(
-      `SELECT ac.*, e.full_name, e.employee_code
-       FROM attendance_corrections ac
-       JOIN employees e ON e.id = ac.employee_id
-       ORDER BY COALESCE(ac.created_at, ac.requested_at) DESC`,
-    )
-    .all();
+  const user = c.get("user");
+  const scopeParam = c.req.query("scope");
+  const orgWide = await isOrgWideUser(user);
+  let sql = `
+    SELECT ac.*, e.full_name, e.employee_code, e.data_scope, e.branch_id,
+           sh.name as shift_name, sh.start_time, sh.end_time
+    FROM attendance_corrections ac
+    JOIN employees e ON e.id = ac.employee_id
+    LEFT JOIN shifts sh ON sh.id = ac.shift_id
+    WHERE e.organization_id = ?
+  `;
+  const params: unknown[] = [user.organization_id];
+  if (!orgWide) {
+    sql += ` AND e.branch_id = ?`;
+    params.push(user.branch_id ?? null);
+  }
+  if (scopeParam) {
+    sql += ` AND e.data_scope = ?`;
+    params.push(resolveDataScope(scopeParam));
+  }
+  sql += ` ORDER BY COALESCE(ac.created_at, ac.requested_at) DESC LIMIT 200`;
+  const rows = await db.prepare(sql).all(...params);
   return c.json({ corrections: rows });
 });
 
 attendanceAdminRoutes.post("/corrections", requirePermission("attendance", "create"), async (c) => {
+  const user = c.get("user");
   const body = (await c.req.json().catch(() => ({}))) as {
     employeeId: string;
     shiftDate: string;
+    shiftId?: string | null;
+    attendanceId?: string | null;
     originalStatus?: string;
     proposedStatus: string;
+    proposedCheckInAt?: string | null;
+    proposedCheckOutAt?: string | null;
+    evidenceNotes?: string | null;
     reason: string;
   };
   if (!body.employeeId || !body.shiftDate || !body.proposedStatus || !body.reason) {
     return c.json({ error: "employeeId, shiftDate, proposedStatus, and reason are required" }, 400);
   }
+  const emp = (await db
+    .prepare(`SELECT id, branch_id FROM employees WHERE id = ? AND organization_id = ?`)
+    .get(body.employeeId, user.organization_id)) as { id: string; branch_id?: string | null } | undefined;
+  if (!emp || !(await assertBranchAccess(user, emp.branch_id ?? null))) {
+    return c.json({ error: "Employee outside authorized scope" }, 403);
+  }
   const cId = id("ac_");
   await db.prepare(
-    `INSERT INTO attendance_corrections (id, employee_id, shift_date, original_status, proposed_status, reason, status)
-     VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
-  ).run(cId, body.employeeId, body.shiftDate, body.originalStatus ?? "absent", body.proposedStatus, body.reason);
+    `INSERT INTO attendance_corrections (
+       id, attendance_id, employee_id, shift_id, shift_date, original_status, proposed_status,
+       proposed_check_in_at, proposed_check_out_at, evidence_notes, reason, status
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+  ).run(
+    cId,
+    body.attendanceId ?? null,
+    body.employeeId,
+    body.shiftId ?? null,
+    body.shiftDate,
+    body.originalStatus ?? "absent",
+    body.proposedStatus,
+    body.proposedCheckInAt ?? null,
+    body.proposedCheckOutAt ?? null,
+    body.evidenceNotes ?? null,
+    body.reason,
+  );
   return c.json({ id: cId }, 201);
 });
 
 attendanceAdminRoutes.post("/corrections/:id/review", requirePermission("attendance", "approve"), async (c) => {
   const user = c.get("user");
   const cId = c.req.param("id");
-  const { status } = await c.req.json().catch(() => ({}));
+  const { status, proposedCheckInAt, proposedCheckOutAt, evidenceNotes } = (await c.req.json().catch(() => ({}))) as {
+    status?: string;
+    proposedCheckInAt?: string;
+    proposedCheckOutAt?: string;
+    evidenceNotes?: string;
+  };
 
-  if (!["approved", "rejected"].includes(status)) {
+  if (!["approved", "rejected"].includes(status || "")) {
     return c.json({ error: "Invalid review status" }, 400);
   }
 
   const result = await db.transaction(async () => {
     const corr = await db.prepare(`
-      SELECT ac.*, e.branch_id, a.recorded_at
+      SELECT ac.*, e.branch_id, e.data_scope, a.recorded_at
       FROM attendance_corrections ac
       JOIN employees e ON e.id = ac.employee_id
       LEFT JOIN attendance a ON a.id = ac.attendance_id
@@ -662,38 +772,78 @@ attendanceAdminRoutes.post("/corrections/:id/review", requirePermission("attenda
     );
 
     if (!date) return { error: "Correction has no identifiable attendance date" };
+    const empScope = resolveDataScope(corr.data_scope);
 
-    const period = await db.prepare(`
-      SELECT status FROM attendance_periods WHERE period_month = ?
-    `).get(date.slice(0, 7)) as any;
+    const periodLock = await isAttendancePeriodFinalizedForScope({
+      organizationId: user.organization_id!,
+      branchId: corr.branch_id ?? null,
+      dataScope: empScope,
+      periodMonth: date.slice(0, 7),
+    });
 
-    if (period?.status === "finalized") {
-      return { error: "Attendance period is finalized" };
+    if (periodLock.finalized) {
+      return { error: "Attendance period is finalized; submit a supplementary adjustment instead" };
     }
 
     const updated = await db.prepare(`
       UPDATE attendance_corrections
-      SET status = ?, reviewer_id = ?, reviewed_at = ?
+      SET status = ?,
+          reviewer_id = ?,
+          reviewed_at = ?,
+          proposed_check_in_at = COALESCE(?, proposed_check_in_at),
+          proposed_check_out_at = COALESCE(?, proposed_check_out_at),
+          evidence_notes = COALESCE(?, evidence_notes)
       WHERE id = ? AND status = 'pending'
-    `).run(status, user.id, nowIso(), cId);
+    `).run(status, user.id, nowIso(), proposedCheckInAt ?? null, proposedCheckOutAt ?? null, evidenceNotes ?? null, cId);
 
     if (updated.changes !== 1) {
       return { error: "Correction already reviewed" };
     }
+
+    const resolvedProposedOut = proposedCheckOutAt || corr.proposed_check_out_at || null;
+    if (status === "approved" && corr.attendance_id && (resolvedProposedOut || corr.proposed_status === "present")) {
+      await db.prepare(
+        `UPDATE attendance
+         SET validation_status = CASE WHEN type = 'check_in' AND (check_out_id IS NOT NULL OR CAST(? AS INTEGER) = 1) THEN 'validated' ELSE validation_status END,
+             verification_remarks = COALESCE(verification_remarks || '; ', '') || 'Approved via correction'
+         WHERE id = ?`,
+      ).run(resolvedProposedOut ? 1 : 0, corr.attendance_id);
+    }
+
+    await enqueueTimesheetRecalculation({
+      organizationId: user.organization_id!,
+      branchId: corr.branch_id ?? null,
+      dataScope: empScope,
+      employeeId: corr.employee_id,
+      shiftId: corr.shift_id ?? null,
+      dutyDate: String(date).slice(0, 10),
+      sourceEvent: `correction_${status}`,
+      sourceEntityId: cId,
+    });
 
     await auditExtended({
       actorUserId: user.id,
       organizationId: user.organization_id,
       action: `attendance_correction_${status}`,
       entityType: "attendance_correction",
-      entityId: cId
+      entityId: cId,
+      newValue: { status, proposedCheckInAt, proposedCheckOutAt, evidenceNotes },
     });
 
     return { ok: true };
   })();
 
-  if ("error" in result) return c.json(result, 409);
-  return c.json(result);
+    if ("error" in result) return c.json(result, 409);
+    const corrRow = await db.prepare(`SELECT COALESCE(ac.shift_date, substr(a.recorded_at, 1, 10)) as d, e.data_scope FROM attendance_corrections ac JOIN employees e ON e.id = ac.employee_id LEFT JOIN attendance a ON a.id = ac.attendance_id WHERE ac.id = ?`).get(cId) as { d?: string; data_scope?: string } | undefined;
+    if (corrRow?.d && user.organization_id) {
+      await syncDailyTimesheetsForScope({
+        organizationId: user.organization_id,
+        dataScope: resolveDataScope(corrRow.data_scope),
+        fromDate: String(corrRow.d).slice(0, 10),
+        toDate: String(corrRow.d).slice(0, 10),
+      }).catch(() => {});
+    }
+    return c.json(result);
 });
 
 // Overtime
@@ -731,77 +881,304 @@ attendanceAdminRoutes.post("/overtime", requirePermission("attendance", "create"
 
 attendanceAdminRoutes.post("/overtime/:id/review", requirePermission("attendance", "approve"), async (c) => {
   const user = c.get("user");
+  const otId = c.req.param("id");
   const { status, approvedHours } = (await c.req.json().catch(() => ({}))) as {
     status: "approved" | "rejected";
     approvedHours?: number;
   };
-  const row = await db.prepare(`SELECT requested_hours FROM overtime_requests WHERE id = ?`).get(c.req.param("id")) as
-    | { requested_hours: number }
+  const row = await db.prepare(
+    `SELECT o.employee_id, o.requested_hours, o.shift_date, e.data_scope, e.organization_id, e.branch_id
+     FROM overtime_requests o JOIN employees e ON e.id = o.employee_id WHERE o.id = ?`,
+  ).get(otId) as
+    | { employee_id: string; requested_hours: number; shift_date: string; data_scope: string; organization_id: string; branch_id?: string | null }
     | undefined;
   if (!row) return c.json({ error: "Overtime request not found" }, 404);
-  await db.prepare(`UPDATE overtime_requests SET status = ?, approved_hours = ?, approved_by = ? WHERE id = ?`).run(
-    status,
-    status === "approved" ? (approvedHours ?? row.requested_hours) : 0,
-    user.id,
-    c.req.param("id"),
-  );
+  if (row.organization_id !== user.organization_id) return c.json({ error: "Forbidden" }, 403);
+  await db.transaction(async () => {
+    await db.prepare(`UPDATE overtime_requests SET status = ?, approved_hours = ?, approved_by = ? WHERE id = ?`).run(
+      status,
+      status === "approved" ? (approvedHours ?? row.requested_hours) : 0,
+      user.id,
+      otId,
+    );
+    if (row.shift_date) {
+      await enqueueTimesheetRecalculation({
+        organizationId: user.organization_id!,
+        branchId: row.branch_id ?? null,
+        dataScope: resolveDataScope(row.data_scope),
+        employeeId: row.employee_id,
+        dutyDate: String(row.shift_date).slice(0, 10),
+        sourceEvent: `overtime_${status}`,
+        sourceEntityId: otId,
+      });
+    }
+  })();
+  if (row.shift_date) {
+    await syncDailyTimesheetsForScope({
+      organizationId: user.organization_id!,
+      dataScope: resolveDataScope(row.data_scope),
+      fromDate: String(row.shift_date).slice(0, 10),
+      toDate: String(row.shift_date).slice(0, 10),
+      employeeIds: [row.employee_id],
+    }).catch(() => {});
+  }
   return c.json({ ok: true });
+});
+
+// Automatic Shift-Wise Daily Timesheets & Monthly Summaries
+attendanceAdminRoutes.get("/timesheets", requirePermission("attendance", "view"), async (c) => {
+  const user = c.get("user");
+  const dataScope = resolveDataScope(c.req.query("scope"));
+  const month = c.req.query("month") || new Date().toISOString().slice(0, 7);
+  const date = c.req.query("date");
+  const clientId = c.req.query("clientId");
+  const siteId = c.req.query("siteId");
+  const supervisorId = c.req.query("supervisorId");
+  const employeeId = c.req.query("employeeId");
+  const status = c.req.query("status");
+  const payrollEligibleOnly = c.req.query("eligible") === "1";
+
+  const orgWide = await isOrgWideUser(user);
+  let sql = `
+    SELECT dt.*,
+           e.employee_code, e.full_name, e.designation,
+           cl.name as client_name, s.name as site_name,
+           sup.full_name as supervisor_name, sh.name as shift_name, sh.start_time, sh.end_time
+    FROM daily_timesheets dt
+    JOIN employees e ON e.id = dt.employee_id
+    LEFT JOIN clients cl ON cl.id = dt.client_id
+    LEFT JOIN client_sites s ON s.id = dt.site_id
+    LEFT JOIN employees sup ON sup.id = dt.supervisor_id
+    LEFT JOIN shifts sh ON sh.id = dt.shift_id
+    WHERE dt.organization_id = ?
+      AND dt.data_scope = ?
+  `;
+  const params: unknown[] = [user.organization_id, dataScope];
+  if (!orgWide) {
+    sql += ` AND dt.branch_id = ?`;
+    params.push(user.branch_id ?? null);
+  }
+  if (date) {
+    sql += ` AND dt.duty_date = ?`;
+    params.push(date);
+  } else {
+    sql += ` AND substr(dt.duty_date, 1, 7) = ?`;
+    params.push(month);
+  }
+  if (clientId) {
+    sql += ` AND dt.client_id = ?`;
+    params.push(clientId);
+  }
+  if (siteId) {
+    sql += ` AND dt.site_id = ?`;
+    params.push(siteId);
+  }
+  if (supervisorId) {
+    sql += ` AND dt.supervisor_id = ?`;
+    params.push(supervisorId);
+  }
+  if (employeeId) {
+    sql += ` AND dt.employee_id = ?`;
+    params.push(employeeId);
+  }
+  if (status && status !== "all") {
+    sql += ` AND dt.attendance_status = ?`;
+    params.push(status);
+  }
+  if (payrollEligibleOnly) {
+    sql += ` AND dt.payroll_eligible = 1`;
+  }
+  sql += ` ORDER BY dt.duty_date DESC, e.full_name ASC LIMIT 500`;
+
+  const timesheets = (await db.prepare(sql).all(...params)) as Array<any>;
+  const totals = timesheets.reduce(
+    (acc, t) => {
+      acc.scheduledPayableMinutes += Number(t.scheduled_payable_minutes || 0);
+      acc.actualWorkingMinutes += Number(t.actual_working_minutes || 0);
+      acc.shortMinutes += Number(t.short_minutes || 0);
+      acc.approvedOvertimeMinutes += Number(t.approved_overtime_minutes || 0);
+      if (t.payroll_eligible === 1) {
+        acc.payrollEligibleMinutes += Number(t.regular_payable_minutes || 0);
+      } else {
+        acc.provisionalMinutes += Number(t.actual_working_minutes || 0);
+      }
+      if (t.exception_code && t.payroll_eligible !== 1) acc.exceptionCount += 1;
+      return acc;
+    },
+    {
+      scheduledPayableMinutes: 0,
+      actualWorkingMinutes: 0,
+      payrollEligibleMinutes: 0,
+      provisionalMinutes: 0,
+      shortMinutes: 0,
+      approvedOvertimeMinutes: 0,
+      exceptionCount: 0,
+    },
+  );
+
+  return c.json({ timesheets, totals, dataScope, month });
+});
+
+attendanceAdminRoutes.post("/timesheets/recalculate", requirePermission("attendance", "edit"), async (c) => {
+  const user = c.get("user");
+  const body = (await c.req.json().catch(() => ({}))) as { periodMonth?: string; scope?: string };
+  const periodMonth = body.periodMonth || new Date().toISOString().slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodMonth)) {
+    return c.json({ error: "Invalid periodMonth (YYYY-MM)" }, 400);
+  }
+  const dataScope = resolveDataScope(body.scope);
+  const totalDays = new Date(Date.UTC(Number(periodMonth.slice(0, 4)), Number(periodMonth.slice(5, 7)), 0)).getUTCDate();
+  const syncRes = await syncDailyTimesheetsForScope({
+    organizationId: user.organization_id!,
+    branchId: (await isOrgWideUser(user)) ? null : user.branch_id ?? null,
+    dataScope,
+    fromDate: `${periodMonth}-01`,
+    toDate: `${periodMonth}-${String(totalDays).padStart(2, "0")}`,
+  });
+  const readiness = await aggregateMonthlyAttendance({
+    organizationId: user.organization_id!,
+    branchId: (await isOrgWideUser(user)) ? null : user.branch_id ?? null,
+    dataScope,
+    periodMonth,
+  });
+  return c.json({ ok: true, syncRes, readiness });
+});
+
+attendanceAdminRoutes.get("/monthly-summaries", requirePermission("attendance", "view"), async (c) => {
+  const user = c.get("user");
+  const dataScope = resolveDataScope(c.req.query("scope"));
+  const month = c.req.query("month") || new Date().toISOString().slice(0, 7);
+  const orgWide = await isOrgWideUser(user);
+
+  const summaries = await db
+    .prepare(
+      `SELECT mas.*, e.employee_code, e.full_name, e.designation, e.hire_date, e.exit_date
+       FROM monthly_attendance_summaries mas
+       JOIN employees e ON e.id = mas.employee_id
+       WHERE mas.organization_id = ?
+         AND mas.data_scope = ?
+         AND mas.period_month = ?
+         ${orgWide ? "" : "AND mas.branch_id = ?"}
+       ORDER BY e.full_name ASC`,
+    )
+    .all(user.organization_id, dataScope, month, ...(orgWide ? [] : [user.branch_id ?? null]));
+
+  return c.json({ month, dataScope, summaries });
+});
+
+attendanceAdminRoutes.get("/periods/readiness", requirePermission("attendance", "view"), async (c) => {
+  const user = c.get("user");
+  const dataScope = resolveDataScope(c.req.query("scope"));
+  const periodMonth = c.req.query("month") || new Date().toISOString().slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodMonth)) {
+    return c.json({ error: "Invalid month (YYYY-MM)" }, 400);
+  }
+  const orgWide = await isOrgWideUser(user);
+  const readiness = await aggregateMonthlyAttendance({
+    organizationId: user.organization_id!,
+    branchId: orgWide ? null : user.branch_id ?? null,
+    dataScope,
+    periodMonth,
+  });
+  return c.json({ readiness, provisional: true });
 });
 
 // Period Finalization
 attendanceAdminRoutes.get("/periods", requirePermission("attendance", "view"), async (c) => {
+  const user = c.get("user");
+  const dataScope = c.req.query("scope");
+  const scopeFilter = dataScope ? " AND ap.data_scope = ?" : "";
   const periods = await db
     .prepare(
       `SELECT ap.*, u.full_name as finalized_by_name
        FROM attendance_periods ap
        LEFT JOIN users u ON u.id = ap.finalized_by
-       ORDER BY ap.period_month DESC`,
+       WHERE (ap.organization_id IS NULL OR ap.organization_id = ?)${scopeFilter}
+       ORDER BY ap.period_month DESC, ap.data_scope ASC`,
     )
-    .all();
+    .all(user.organization_id, ...(dataScope ? [resolveDataScope(dataScope)] : []));
   return c.json({ periods });
 });
 
 attendanceAdminRoutes.post("/periods/finalize", requirePermission("attendance", "finalize"), async (c) => {
   const user = c.get("user");
-  const { periodMonth } = (await c.req.json().catch(() => ({}))) as { periodMonth?: string };
-  if (!periodMonth) return c.json({ error: "periodMonth (YYYY-MM) is required" }, 400);
-
-  await db.prepare(
-    `INSERT INTO attendance_periods (id, period_month, branch_id, status, finalized_by, finalized_at)
-     VALUES (?, ?, ?, 'finalized', ?, ?)
-     ON CONFLICT(period_month) DO UPDATE SET status = 'finalized', finalized_by = excluded.finalized_by, finalized_at = excluded.finalized_at`,
-  ).run(id("ap_"), periodMonth, user.branch_id ?? null, user.id, nowIso());
-
-  await auditExtended({
+  const body = (await c.req.json().catch(() => ({}))) as { periodMonth?: string; scope?: string; branchId?: string };
+  const periodMonth = body.periodMonth;
+  if (!periodMonth || !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodMonth)) {
+    return c.json({ error: "periodMonth (YYYY-MM) is required" }, 400);
+  }
+  const orgWide = await isOrgWideUser(user);
+  const res = await finalizeAttendancePeriodForScope({
+    organizationId: user.organization_id!,
+    branchId: body.branchId ?? (orgWide ? null : user.branch_id ?? null),
+    dataScope: resolveDataScope(body.scope),
+    periodMonth,
     actorUserId: user.id,
-    action: "attendance_period_finalized",
-    entityType: "attendance_period",
-    entityId: periodMonth,
-    organizationId: user.organization_id,
   });
-  return c.json({ ok: true, periodMonth, status: "finalized" });
+  if (!res.ok) {
+    return c.json({ error: res.error, readiness: res.readiness }, res.statusCode as any);
+  }
+  return c.json({ ok: true, periodMonth, status: "finalized", attendancePeriodId: res.attendancePeriodId, readiness: res.readiness });
 });
 
 attendanceAdminRoutes.post("/periods/reopen", requirePermission("attendance", "reopen"), async (c) => {
   const user = c.get("user");
-  const { periodMonth, reason } = (await c.req.json().catch(() => ({}))) as {
+  const { periodMonth, reason, scope, branchId } = (await c.req.json().catch(() => ({}))) as {
     periodMonth?: string;
     reason?: string;
+    scope?: string;
+    branchId?: string | null;
   };
   if (!periodMonth || !reason?.trim()) {
     return c.json({ error: "periodMonth and reason are required" }, 400);
   }
-  await db.prepare(`UPDATE attendance_periods SET status = 'reopened', reopen_reason = ? WHERE period_month = ?`).run(
-    reason.trim(),
-    periodMonth,
-  );
+  const dataScope = resolveDataScope(scope);
+  const orgWide = await isOrgWideUser(user);
+  const resolvedBranch = branchId ?? (orgWide ? null : user.branch_id ?? null);
+
+  const paidOrClosedRun = await db
+    .prepare(
+      `SELECT id, status FROM payroll_runs
+       WHERE organization_id = ? AND COALESCE(branch_id, '') = ? AND data_scope = ?
+         AND period_month = ? AND status IN ('approved', 'payment_pending', 'partially_paid', 'paid', 'closed', 'finalized')
+       LIMIT 1`,
+    )
+    .get(user.organization_id, resolvedBranch ?? "", dataScope, periodMonth) as { id: string; status: string } | undefined;
+
+  if (paidOrClosedRun) {
+    return c.json(
+      { error: `Cannot reopen attendance period ${periodMonth}: payroll run ${paidOrClosedRun.id} is already ${paidOrClosedRun.status}` },
+      409,
+    );
+  }
+
+  const totalDays = new Date(Date.UTC(Number(periodMonth.slice(0, 4)), Number(periodMonth.slice(5, 7)), 0)).getUTCDate();
+  await db
+    .prepare(
+      `UPDATE attendance_periods SET status = 'reopened', reopen_reason = ?
+       WHERE organization_id = ? AND COALESCE(branch_id, '') = ? AND data_scope = ? AND period_month = ?`,
+    )
+    .run(reason.trim(), user.organization_id, resolvedBranch ?? "", dataScope, periodMonth);
+
+  await db
+    .prepare(
+      `UPDATE daily_timesheets SET is_finalized = 0 WHERE organization_id = ? AND data_scope = ? AND duty_date >= ? AND duty_date <= ?`,
+    )
+    .run(user.organization_id, dataScope, `${periodMonth}-01`, `${periodMonth}-${String(totalDays).padStart(2, "0")}`);
+
+  await db
+    .prepare(
+      `UPDATE monthly_attendance_summaries SET is_finalized = 0 WHERE organization_id = ? AND data_scope = ? AND period_month = ?`,
+    )
+    .run(user.organization_id, dataScope, periodMonth);
+
   await auditExtended({
     actorUserId: user.id,
     action: "attendance_period_reopened",
     entityType: "attendance_period",
-    entityId: periodMonth,
+    entityId: `${periodMonth}:${dataScope}`,
     organizationId: user.organization_id,
     reason: reason.trim(),
   });
-  return c.json({ ok: true, periodMonth, status: "reopened" });
+  return c.json({ ok: true, periodMonth, dataScope, status: "reopened" });
 });

@@ -3,6 +3,8 @@ import { leaveRequestSchema } from "@sentricore/shared";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import { audit } from "../services/audit.js";
+import { enqueueTimesheetRecalculation } from "../services/attendance-timesheet-engine.js";
+import { resolveDataScope } from "../services/data-isolation.js";
 import { notify, notifyRole } from "../services/notifications.js";
 
 export const leaveRoutes = new Hono();
@@ -157,8 +159,23 @@ leaveRoutes.post(
     }
 
     const emp = await db
-      .prepare(`SELECT user_id, full_name FROM employees WHERE id = ?`)
-      .get(leave.employee_id) as { user_id: string | null; full_name: string };
+      .prepare(`SELECT user_id, full_name, organization_id, branch_id, data_scope FROM employees WHERE id = ?`)
+      .get(leave.employee_id) as { user_id: string | null; full_name: string; organization_id: string; branch_id?: string | null; data_scope?: string };
+    if (status === "approved" && emp?.organization_id) {
+      const start = new Date(leave.start_date);
+      const end = new Date(leave.end_date);
+      for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+        await enqueueTimesheetRecalculation({
+          organizationId: emp.organization_id,
+          branchId: emp.branch_id ?? null,
+          dataScope: resolveDataScope(emp.data_scope),
+          employeeId: leave.employee_id,
+          dutyDate: d.toISOString().slice(0, 10),
+          sourceEvent: "leave_approved",
+          sourceEntityId: leave.id,
+        });
+      }
+    }
     if (emp.user_id) {
       await notify({
         userId: emp.user_id,

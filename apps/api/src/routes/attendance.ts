@@ -3,6 +3,11 @@ import { attendanceCheckSchema } from "@sentricore/shared";
 import { db, id } from "../db/index.js";
 import { attendanceActionSchema, performAttendanceCheck } from "./employee-self-service.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
+import {
+  enqueueTimesheetRecalculation,
+  isAttendancePeriodFinalizedForScope,
+} from "../services/attendance-timesheet-engine.js";
+import { resolveDataScope } from "../services/data-isolation.js";
 import { notifyRole } from "../services/notifications.js";
 import { attendanceAdminRoutes } from "./attendance-admin.js";
 
@@ -121,7 +126,7 @@ attendanceRoutes.post(
 
     const result = await db.transaction(async () => {
       const corr = await db.prepare(`
-        SELECT ac.*, e.reporting_manager_id, e.branch_id, a.recorded_at
+        SELECT ac.*, e.reporting_manager_id, e.branch_id, e.data_scope, a.recorded_at
         FROM attendance_corrections ac
         JOIN employees e ON e.id = ac.employee_id
         LEFT JOIN attendance a ON a.id = ac.attendance_id
@@ -146,12 +151,16 @@ attendanceRoutes.post(
       );
 
       if (!date) return false;
+      const empScope = resolveDataScope(corr.data_scope);
 
-      const period = await db.prepare(`
-        SELECT status FROM attendance_periods WHERE period_month = ?
-      `).get(date.slice(0, 7)) as any;
+      const periodLock = await isAttendancePeriodFinalizedForScope({
+        organizationId: user.organization_id!,
+        branchId: corr.branch_id ?? null,
+        dataScope: empScope,
+        periodMonth: String(date).slice(0, 7),
+      });
 
-      if (period?.status === "finalized") return false;
+      if (periodLock.finalized) return false;
 
       const updated = await db.prepare(`
         UPDATE attendance_corrections
@@ -159,6 +168,19 @@ attendanceRoutes.post(
         WHERE id = ? AND status = 'pending'
       `).run(body.status, user.id, user.id,
              new Date().toISOString(), c.req.param("id"));
+
+      if (updated.changes === 1) {
+        await enqueueTimesheetRecalculation({
+          organizationId: user.organization_id!,
+          branchId: corr.branch_id ?? null,
+          dataScope: empScope,
+          employeeId: corr.employee_id,
+          shiftId: corr.shift_id ?? null,
+          dutyDate: String(date).slice(0, 10),
+          sourceEvent: `correction_${body.status}`,
+          sourceEntityId: c.req.param("id"),
+        });
+      }
 
       return updated.changes === 1;
     })();

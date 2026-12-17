@@ -5,6 +5,12 @@ import { db, id, nowIso } from "../db/index.js";
 import { haversineMeters } from "../lib/geo.js";
 import { requireAuth } from "../middleware/auth.js";
 import { auditExtended } from "../services/audit.js";
+import {
+  computeApplicableUnpaidBreak,
+  enqueueTimesheetRecalculation,
+  isAttendancePeriodFinalizedForScope,
+} from "../services/attendance-timesheet-engine.js";
+import { resolveDataScope } from "../services/data-isolation.js";
 import { addDaysIso, computeShiftDurationMinutes, toMinutes } from "../services/shift-scheduler.js";
 
 export const employeeSelfServiceRoutes = new Hono();
@@ -528,16 +534,24 @@ export const attendanceActionSchema = z.object({
 });
 
 export async function performAttendanceCheck(userId: string, empId: string, type: "check_in" | "check_out", data: z.infer<typeof attendanceActionSchema>) {
-  await db.prepare(`SELECT id FROM employees WHERE id = ? FOR UPDATE`).get(empId);
-  const nowDate = new Date();
+  const empRow = (await db
+    .prepare(`SELECT id, organization_id, branch_id, data_scope FROM employees WHERE id = ? FOR UPDATE`)
+    .get(empId)) as { id: string; organization_id: string; branch_id?: string | null; data_scope?: string } | undefined;
+  if (!empRow) {
+    return { status: 404 as const, body: { error: "Employee account not found" } };
+  }
+  const empScope = resolveDataScope(empRow.data_scope);
+  const nowDate = new Date(nowIso());
   const dutyDate = getIstDate(nowDate);
 
-  const period = await db.prepare(`
-    SELECT status FROM attendance_periods
-    WHERE period_month = ?
-  `).get(dutyDate.slice(0, 7)) as any;
+  const periodLock = await isAttendancePeriodFinalizedForScope({
+    organizationId: empRow.organization_id,
+    branchId: empRow.branch_id ?? null,
+    dataScope: empScope,
+    periodMonth: dutyDate.slice(0, 7),
+  });
 
-  if (period?.status === "finalized") {
+  if (periodLock.finalized) {
     return { status: 409 as const, body: { error: "Attendance period is finalized" } };
   }
 
@@ -574,44 +588,8 @@ export async function performAttendanceCheck(userId: string, empId: string, type
     return { status: 403 as const, body: { error: "You do not have an active assignment at this duty location" } };
   }
 
-  // Prevent conflicting active duties across any site
-  const anyOpenCheckIn = (await db.prepare(`
-    SELECT a.id, a.site_id, a.shift_id, a.duty_date, a.recorded_at,
-           a.scheduled_start_time, a.scheduled_end_time, a.scheduled_work_minutes
-    FROM attendance a
-    WHERE a.employee_id = ?
-      AND a.type = 'check_in'
-      AND a.check_out_id IS NULL
-      AND NULLIF(a.recorded_at, '')::timestamptz
-          BETWEEN statement_timestamp() - interval '24 hours'
-          AND statement_timestamp()
-      AND NOT EXISTS (
-        SELECT 1 FROM attendance co
-        WHERE co.employee_id = a.employee_id
-          AND co.site_id = a.site_id
-          AND co.type = 'check_out'
-          AND (co.check_in_id = a.id OR NULLIF(co.recorded_at, '')::timestamptz >= NULLIF(a.recorded_at, '')::timestamptz)
-      )
-    ORDER BY a.recorded_at DESC
-    LIMIT 1
-  `).get(empId)) as Record<string, any> | undefined;
-
-  if (type === "check_in" && anyOpenCheckIn) {
-    return {
-      status: 409 as const,
-      body: { error: "Already checked in for an active duty" },
-    };
-  }
-
-  const openCheckIn = anyOpenCheckIn && anyOpenCheckIn.site_id === site.id ? anyOpenCheckIn : undefined;
-  if (type === "check_out" && !openCheckIn) {
-    return {
-      status: 400 as const,
-      body: { error: "No active check-in found to end duty" },
-    };
-  }
-
-  // Validate scheduled shift on check-in
+  // Identify today's target shift upfront (if check-in) so an unclosed shift from an earlier day
+  // whose scheduled window already expired becomes an incomplete exception rather than blocking today's new shift.
   let targetShift: Record<string, any> | undefined;
   if (type === "check_in") {
     targetShift = data.shiftId
@@ -638,7 +616,75 @@ export async function performAttendanceCheck(userId: string, empId: string, type
     if (approvedLeave) {
       return { status: 409 as const, body: { error: "Cannot start duty while on approved leave" } };
     }
-  } else if (openCheckIn?.shift_id) {
+  }
+
+  // Resolve active unclosed check-in; exclude already-ended previous-day missing check-outs
+  const windowEndIso = nowDate.toISOString();
+  const windowStartIso = new Date(nowDate.getTime() - 24 * 3600 * 1000).toISOString();
+  const recentOpenCheckIns = (await db.prepare(`
+    SELECT a.id, a.site_id, a.shift_id, a.duty_date, a.recorded_at,
+           a.scheduled_start_time, a.scheduled_end_time, a.scheduled_work_minutes
+    FROM attendance a
+    WHERE a.employee_id = ?
+      AND a.type = 'check_in'
+      AND a.check_out_id IS NULL
+      AND NULLIF(a.recorded_at, '')::timestamptz
+          BETWEEN CAST(? AS timestamptz)
+          AND CAST(? AS timestamptz)
+      AND NOT EXISTS (
+        SELECT 1 FROM attendance co
+        WHERE co.employee_id = a.employee_id
+          AND co.site_id = a.site_id
+          AND co.type = 'check_out'
+          AND co.check_in_id = a.id
+      )
+    ORDER BY a.recorded_at DESC
+    LIMIT 5
+  `).all(empId, windowStartIso, windowEndIso)) as Array<Record<string, any>>;
+
+  const prevDutyDate = addDaysIso(dutyDate, -1);
+  const nowIstMin = getIstMinutes(nowDate);
+  const isCheckInStillActive = (ci: Record<string, any>): boolean => {
+    const ciDate = String(ci.duty_date || ci.recorded_at || "").slice(0, 10);
+    if (ciDate === dutyDate) return true;
+    if (ciDate === prevDutyDate && ci.scheduled_start_time && ci.scheduled_end_time) {
+      // Only an overnight shift from yesterday that hasn't ended yet can still be checked out / considered active
+      const overnight = toMinutes(ci.scheduled_end_time) <= toMinutes(ci.scheduled_start_time);
+      if (overnight) return nowIstMin <= toMinutes(ci.scheduled_end_time) + 240;
+      return false;
+    }
+    return false;
+  };
+
+  const activeOpenCheckIn = recentOpenCheckIns.find((ci) =>
+    type === "check_in" && targetShift
+      ? ci.shift_id === targetShift.id || isCheckInStillActive(ci)
+      : isCheckInStillActive(ci),
+  );
+
+  if (type === "check_in" && activeOpenCheckIn) {
+    return {
+      status: 409 as const,
+      body: { error: "Already checked in for an active duty" },
+    };
+  }
+
+  const openCheckIn =
+    type === "check_out"
+      ? recentOpenCheckIns.find(
+          (ci) =>
+            ci.site_id === site.id &&
+            ((data.shiftId && ci.shift_id === data.shiftId) || isCheckInStillActive(ci)),
+        )
+      : undefined;
+  if (type === "check_out" && !openCheckIn) {
+    return {
+      status: 400 as const,
+      body: { error: "No active check-in found to end duty" },
+    };
+  }
+
+  if (type === "check_out" && openCheckIn?.shift_id) {
     targetShift = (await db.prepare(`SELECT * FROM shifts WHERE id = ?`).get(openCheckIn.shift_id)) as Record<string, any> | undefined;
   }
 
@@ -718,6 +764,18 @@ export async function performAttendanceCheck(userId: string, empId: string, type
       newValue: { siteId: site.id, shiftId: targetShift.id, validationStatus, recordedAt },
     });
 
+    const empMeta = (await db.prepare(`SELECT branch_id, data_scope FROM employees WHERE id = ?`).get(empId)) as { branch_id?: string | null; data_scope?: string } | undefined;
+    await enqueueTimesheetRecalculation({
+      organizationId: site.organization_id,
+      branchId: empMeta?.branch_id ?? null,
+      dataScope: resolveDataScope(empMeta?.data_scope),
+      employeeId: empId,
+      shiftId: targetShift.id,
+      dutyDate: String(targetShift.shift_date).slice(0, 10),
+      sourceEvent: "check_in",
+      sourceEntityId: attId,
+    });
+
     return {
       status: 201 as const,
       body: {
@@ -741,10 +799,11 @@ export async function performAttendanceCheck(userId: string, empId: string, type
 
   const elapsedMinutes = Math.max(0, Math.round((checkOutMs - checkInMs) / 60000));
   const breakMin = Number(targetShift?.break_minutes ?? 0);
+  const rawShiftDur = targetShift ? computeShiftDurationMinutes(targetShift.start_time, targetShift.end_time) : elapsedMinutes;
   const scheduledWorkMin =
     Number(openCheckIn?.scheduled_work_minutes) ||
-    (targetShift ? Math.max(1, computeShiftDurationMinutes(targetShift.start_time, targetShift.end_time) - breakMin) : 480);
-  const effectiveBreak = breakMin > 0 && elapsedMinutes > breakMin + 60 ? breakMin : 0;
+    (targetShift ? Math.max(1, rawShiftDur - breakMin) : 480);
+  const effectiveBreak = computeApplicableUnpaidBreak(elapsedMinutes, breakMin, rawShiftDur);
   const actualWorkMinutes = Math.max(0, elapsedMinutes - effectiveBreak);
   const shortMinutes = Math.max(0, scheduledWorkMin - actualWorkMinutes);
   const potentialOvertimeMinutes = Math.max(0, actualWorkMinutes - scheduledWorkMin);
@@ -819,6 +878,18 @@ export async function performAttendanceCheck(userId: string, empId: string, type
     },
   });
 
+  const empMetaOut = (await db.prepare(`SELECT branch_id, data_scope FROM employees WHERE id = ?`).get(empId)) as { branch_id?: string | null; data_scope?: string } | undefined;
+  await enqueueTimesheetRecalculation({
+    organizationId: site.organization_id,
+    branchId: empMetaOut?.branch_id ?? null,
+    dataScope: resolveDataScope(empMetaOut?.data_scope),
+    employeeId: empId,
+    shiftId: openCheckIn?.shift_id ?? null,
+    dutyDate: origDutyDate,
+    sourceEvent: "check_out",
+    sourceEntityId: attId,
+  });
+
   return {
     status: 201 as const,
     body: {
@@ -862,6 +933,8 @@ employeeSelfServiceRoutes.post("/attendance/check-out", async (c) => {
 const syncSchema = z.object({
   clientSyncId: z.string().min(4).max(120),
   siteId: z.string().min(1),
+  shiftId: z.string().optional().nullable(),
+  dutyDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   type: z.enum(["check_in", "check_out"]),
   offlineRecordedAt: z.string().datetime({ offset: true }),
   latitude: z.number().min(-90).max(90).optional(),
@@ -875,15 +948,19 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
   const parsed = syncSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
   const d = parsed.data;
+  const nowMs = Date.parse(nowIso()) || Date.now();
   const recordedTime = new Date(d.offlineRecordedAt);
-  if (!Number.isFinite(recordedTime.getTime()) ||
-      recordedTime.getTime() > Date.now()) {
-    return c.json({ error: "Invalid offline attendance timestamp" }, 400);
+  if (!Number.isFinite(recordedTime.getTime()) || recordedTime.getTime() > nowMs) {
+    return c.json({ error: "Invalid or future offline attendance timestamp" }, 400);
   }
   const recordedAt = recordedTime.toISOString();
 
   return db.transaction(async () => {
-    await db.prepare(`SELECT id FROM employees WHERE id = ? FOR UPDATE`).get(empId);
+    const empRow = (await db
+      .prepare(`SELECT id, organization_id, branch_id, data_scope FROM employees WHERE id = ? FOR UPDATE`)
+      .get(empId)) as { id: string; organization_id: string; branch_id?: string | null; data_scope?: string } | undefined;
+    if (!empRow) return c.json({ error: "Employee not found" }, 404);
+    const empScope = resolveDataScope(empRow.data_scope);
 
     const existing = await db
       .prepare(`SELECT id, status, attendance_id FROM employee_attendance_sync WHERE client_sync_id = ? AND employee_id = ?`)
@@ -892,16 +969,99 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
       return c.json({ id: existing.id, attendanceId: existing.attendance_id, status: existing.status, duplicate: true }, 200);
     }
 
-    const dutyDate = recordedTime.toLocaleDateString("en-CA", {
-      timeZone: "Asia/Kolkata"
+    const calendarIstDate = getIstDate(recordedTime);
+    const prevIstDate = addDaysIso(calendarIstDate, -1);
+
+    // Resolve shift by explicit shiftId or target dutyDate (handling delayed/out-of-order & overnight punches)
+    let targetShift: Record<string, any> | undefined;
+    if (d.shiftId) {
+      targetShift = (await db
+        .prepare(`SELECT * FROM shifts WHERE id = ? AND employee_id = ? AND site_id = ? AND status != 'cancelled'`)
+        .get(d.shiftId, empId, d.siteId)) as Record<string, any> | undefined;
+      if (!targetShift) {
+        return c.json({ error: "Referenced shift does not belong to this employee and site" }, 403);
+      }
+    } else if (d.type === "check_in") {
+      const targetDate = d.dutyDate || calendarIstDate;
+      targetShift = (await db
+        .prepare(
+          `SELECT * FROM shifts
+           WHERE employee_id = ? AND site_id = ? AND shift_date = ? AND status NOT IN ('draft', 'cancelled')
+           ORDER BY start_time ASC LIMIT 1`,
+        )
+        .get(empId, d.siteId, targetDate)) as Record<string, any> | undefined;
+      if (!targetShift) {
+        return c.json({ error: "No scheduled shift found for offline attendance date" }, 403);
+      }
+    }
+
+    // For check-out, resolve open check-in specifically on this shift OR dutyDate / overnight previous day
+    let matchedCheckIn: Record<string, any> | undefined;
+    if (d.type === "check_out") {
+      if (targetShift) {
+        matchedCheckIn = (await db
+          .prepare(
+            `SELECT * FROM attendance
+             WHERE employee_id = ? AND site_id = ? AND shift_id = ? AND type = 'check_in'
+               AND check_out_id IS NULL AND validation_status != 'rejected'
+             ORDER BY NULLIF(recorded_at, '')::timestamptz DESC NULLS LAST LIMIT 1`,
+          )
+          .get(empId, d.siteId, targetShift.id)) as Record<string, any> | undefined;
+      } else {
+        const searchDate = d.dutyDate || calendarIstDate;
+        const candidates = (await db
+          .prepare(
+            `SELECT * FROM attendance
+             WHERE employee_id = ? AND site_id = ? AND type = 'check_in'
+               AND check_out_id IS NULL AND validation_status != 'rejected'
+               AND COALESCE(duty_date, substr(recorded_at, 1, 10)) IN (?, ?)
+             ORDER BY NULLIF(recorded_at, '')::timestamptz DESC NULLS LAST LIMIT 5`,
+          )
+          .all(empId, d.siteId, searchDate, prevIstDate)) as Array<Record<string, any>>;
+
+        matchedCheckIn = candidates.find((ci) => {
+          const ciDate = String(ci.duty_date || ci.recorded_at || "").slice(0, 10);
+          if (ciDate === searchDate) return true;
+          return Boolean(
+            ciDate === prevIstDate &&
+              ci.scheduled_start_time &&
+              ci.scheduled_end_time &&
+              toMinutes(ci.scheduled_end_time) <= toMinutes(ci.scheduled_start_time),
+          );
+        });
+      }
+
+      if (!matchedCheckIn) {
+        return c.json({ error: "No active or matching open check-in found for offline duty date" }, 400);
+      }
+
+      if (!targetShift && matchedCheckIn.shift_id) {
+        targetShift = (await db.prepare(`SELECT * FROM shifts WHERE id = ?`).get(matchedCheckIn.shift_id)) as
+          | Record<string, any>
+          | undefined;
+      }
+
+      const ciMs = Date.parse(matchedCheckIn.recorded_at);
+      if (!Number.isFinite(ciMs) || recordedTime.getTime() <= ciMs) {
+        return c.json({ error: "Offline check-out timestamp must be after matching check-in timestamp" }, 409);
+      }
+      if (recordedTime.getTime() - ciMs > 86_400_000) {
+        return c.json({ error: "Duty exceeds 24 hours; correction required" }, 409);
+      }
+    }
+
+    const dutyDate = String(
+      d.dutyDate || targetShift?.shift_date || matchedCheckIn?.duty_date || calendarIstDate,
+    ).slice(0, 10);
+
+    const periodLock = await isAttendancePeriodFinalizedForScope({
+      organizationId: empRow.organization_id,
+      branchId: empRow.branch_id ?? null,
+      dataScope: empScope,
+      periodMonth: dutyDate.slice(0, 7),
     });
 
-    const period = await db.prepare(`
-      SELECT status FROM attendance_periods
-      WHERE period_month = ?
-    `).get(dutyDate.slice(0, 7)) as any;
-
-    if (period?.status === "finalized") {
+    if (periodLock.finalized) {
       return c.json({ error: "Attendance period is finalized" }, 409);
     }
 
@@ -914,85 +1074,47 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
       JOIN clients cl ON cl.id = s.client_id
       WHERE d.employee_id = ?
         AND d.site_id = ?
-        AND d.status = 'active'
-        AND e.status = 'active'
         AND e.organization_id = cl.organization_id
+        AND COALESCE(d.data_scope, 'production') = ?
         AND ct.client_id = s.client_id
-        AND ct.status IN ('active', 'approved')
+        AND ct.status IN ('active', 'approved', 'expired', 'completed')
+        AND ct.approval_status = 'approved'
         AND d.start_date <= ?
         AND (d.end_date IS NULL OR d.end_date >= ?)
         AND ct.start_date <= ?
         AND ct.end_date >= ?
+      ORDER BY CASE WHEN d.status = 'active' THEN 0 ELSE 1 END, d.created_at DESC
       LIMIT 1
-    `).get(empId, d.siteId, dutyDate, dutyDate, dutyDate, dutyDate)) as { id: string; client_id: string; supervisor_id: string | null } | undefined;
-    if (!deployment) return c.json({ error: "You are not assigned to this duty location" }, 403);
+    `).get(empId, d.siteId, empScope, dutyDate, dutyDate, dutyDate, dutyDate)) as
+      | { id: string; client_id: string; supervisor_id: string | null }
+      | undefined;
+    if (!deployment) return c.json({ error: "You were not assigned to this duty location on that date" }, 403);
 
-    const latest = await db.prepare(`
-      SELECT id, type, recorded_at, shift_id, duty_date, scheduled_start_time, scheduled_end_time, scheduled_work_minutes
-      FROM attendance
-      WHERE employee_id = ?
-        AND site_id = ?
-      ORDER BY NULLIF(recorded_at, '')::timestamptz DESC
-        NULLS LAST
-      LIMIT 1
-    `).get(empId, d.siteId) as {
-      id: string;
-      type: string;
-      recorded_at: string;
-      shift_id?: string | null;
-      duty_date?: string | null;
-      scheduled_start_time?: string | null;
-      scheduled_end_time?: string | null;
-      scheduled_work_minutes?: number | null;
-    } | undefined;
-
-    if (latest &&
-        new Date(latest.recorded_at).getTime() >= recordedTime.getTime()) {
-      return c.json({
-        error: "Offline attendance conflicts with an existing attendance timestamp"
-      }, 409);
+    if (d.type === "check_in" && targetShift) {
+      const dupShiftCheckIn = await db
+        .prepare(
+          `SELECT id FROM attendance
+           WHERE employee_id = ? AND site_id = ? AND shift_id = ? AND type = 'check_in' AND validation_status != 'rejected'
+           LIMIT 1`,
+        )
+        .get(empId, d.siteId, targetShift.id);
+      if (dupShiftCheckIn) {
+        return c.json({ error: "Already checked in for this duty shift" }, 409);
+      }
     }
 
-    if (d.type === "check_in" && latest?.type === "check_in") {
-      return c.json({
-        error: "Already checked in for this duty"
-      }, 409);
-    }
-
-    if (d.type === "check_out" && latest?.type !== "check_in") {
-      return c.json({
-        error: "No active check-in found to end duty"
-      }, 400);
-    }
-
-    if (d.type === "check_out" && latest &&
-        recordedTime.getTime() - new Date(latest.recorded_at).getTime() > 86400000) {
-      return c.json({ error: "Duty exceeds 24 hours; correction required" }, 409);
-    }
-
-    const shiftForDate = d.type === "check_in"
-      ? ((await db.prepare(
-          `SELECT * FROM shifts WHERE employee_id = ? AND site_id = ? AND shift_date = ? AND status NOT IN ('draft', 'cancelled') ORDER BY start_time ASC LIMIT 1`,
-        ).get(empId, d.siteId, dutyDate)) as Record<string, any> | undefined)
-      : latest?.shift_id
-        ? ((await db.prepare(`SELECT * FROM shifts WHERE id = ?`).get(latest.shift_id)) as Record<string, any> | undefined)
-        : undefined;
-
-    if (d.type === "check_in" && !shiftForDate) {
-      return c.json({ error: "No scheduled shift found for offline attendance date" }, 403);
-    }
-
-    const shiftBreak = Number(shiftForDate?.break_minutes ?? 0);
+    const rawShiftDur = targetShift ? computeShiftDurationMinutes(targetShift.start_time, targetShift.end_time) : 0;
+    const shiftBreak = Number(targetShift?.break_minutes ?? 0);
     const scheduledWorkMin =
-      Number(latest?.scheduled_work_minutes) ||
-      (shiftForDate ? Math.max(1, computeShiftDurationMinutes(shiftForDate.start_time, shiftForDate.end_time) - shiftBreak) : null);
+      Number(matchedCheckIn?.scheduled_work_minutes) ||
+      (targetShift ? Math.max(1, rawShiftDur - shiftBreak) : null);
 
     let actualWorkMinutes: number | null = null;
     let shortMinutes: number | null = null;
     let potentialOvertimeMinutes: number | null = null;
-    if (d.type === "check_out" && latest) {
-      const elapsed = Math.max(0, Math.round((recordedTime.getTime() - Date.parse(latest.recorded_at)) / 60000));
-      const effBreak = shiftBreak > 0 && elapsed > shiftBreak + 60 ? shiftBreak : 0;
+    if (d.type === "check_out" && matchedCheckIn) {
+      const elapsed = Math.max(0, Math.round((recordedTime.getTime() - Date.parse(matchedCheckIn.recorded_at)) / 60000));
+      const effBreak = computeApplicableUnpaidBreak(elapsed, shiftBreak, rawShiftDur || elapsed);
       actualWorkMinutes = Math.max(0, elapsed - effBreak);
       const targetMin = scheduledWorkMin ?? 480;
       shortMinutes = Math.max(0, targetMin - actualWorkMinutes);
@@ -1006,20 +1128,21 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
          type, recorded_at, duty_date, scheduled_start_time, scheduled_end_time, scheduled_work_minutes,
          actual_work_minutes, short_minutes, potential_overtime_minutes, overtime_minutes,
          server_validated, validation_status, flagged, flag_reason,
-         latitude, longitude, accuracy_meters, source, notes, check_in_id
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'needs_review', 1, 'Offline sync pending review', ?, ?, ?, 'offline_sync', ?, ?)`,
+         latitude, longitude, accuracy_meters, source, notes, check_in_id, data_scope, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'needs_review', 1, 'Offline sync pending review', ?, ?, ?, 'offline_sync', ?, ?, ?, ?)`,
     ).run(
       attId,
       empId,
       d.siteId,
-      shiftForDate?.id ?? latest?.shift_id ?? null,
+      targetShift?.id ?? matchedCheckIn?.shift_id ?? null,
       deployment.id,
       deployment.client_id,
-      shiftForDate?.supervisor_id ?? deployment.supervisor_id ?? null,
+      targetShift?.supervisor_id ?? deployment.supervisor_id ?? null,
+      d.type,
       recordedAt,
-      latest?.duty_date ?? dutyDate,
-      latest?.scheduled_start_time ?? shiftForDate?.start_time ?? null,
-      latest?.scheduled_end_time ?? shiftForDate?.end_time ?? null,
+      dutyDate,
+      matchedCheckIn?.scheduled_start_time ?? targetShift?.start_time ?? null,
+      matchedCheckIn?.scheduled_end_time ?? targetShift?.end_time ?? null,
       scheduledWorkMin,
       actualWorkMinutes,
       shortMinutes,
@@ -1029,16 +1152,18 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
       d.longitude ?? null,
       d.accuracyMeters ?? null,
       `Offline attempt at ${d.offlineRecordedAt} — pending verification`,
-      d.type === "check_out" ? latest?.id ?? null : null,
+      d.type === "check_out" ? matchedCheckIn?.id ?? null : null,
+      empScope,
+      nowIso(),
     );
 
-    if (d.type === "check_out" && latest) {
+    if (d.type === "check_out" && matchedCheckIn) {
       await db.prepare(
         `UPDATE attendance
          SET check_out_id = ?, actual_work_minutes = ?, short_minutes = ?,
-             potential_overtime_minutes = ?, overtime_minutes = ?, validation_status = 'needs_review', flagged = 1
+             potential_overtime_minutes = ?, overtime_minutes = ?, validation_status = 'needs_review', flagged = 1, updated_at = ?
          WHERE id = ?`,
-      ).run(attId, actualWorkMinutes, shortMinutes, potentialOvertimeMinutes, potentialOvertimeMinutes ?? 0, latest.id);
+      ).run(attId, actualWorkMinutes, shortMinutes, potentialOvertimeMinutes, potentialOvertimeMinutes ?? 0, nowIso(), matchedCheckIn.id);
     }
 
     const syncId = id("eas_");
@@ -1047,7 +1172,18 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
        VALUES (?, ?, ?, ?, ?, ?, 'needs_review', ?)`,
     ).run(syncId, d.clientSyncId, empId, d.siteId, d.type, d.offlineRecordedAt, attId);
 
-    return c.json({ id: syncId, attendanceId: attId, status: "needs_review" }, 201);
+    await enqueueTimesheetRecalculation({
+      organizationId: empRow.organization_id,
+      branchId: empRow.branch_id ?? null,
+      dataScope: empScope,
+      employeeId: empId,
+      shiftId: targetShift?.id ?? matchedCheckIn?.shift_id ?? null,
+      dutyDate,
+      sourceEvent: "offline_sync",
+      sourceEntityId: attId,
+    });
+
+    return c.json({ id: syncId, attendanceId: attId, status: "needs_review", dutyDate }, 201);
   })();
 });
 
@@ -1102,10 +1238,25 @@ employeeSelfServiceRoutes.post("/attendance/corrections", async (c) => {
   if (!body.shiftDate || !body.reason) return c.json({ error: "shiftDate and reason required" }, 400);
 
   const corrId = id("ac_");
-  await db.prepare(
-    `INSERT INTO attendance_corrections (id, employee_id, shift_date, proposed_status, reason, status)
-     VALUES (?, ?, ?, ?, ?, 'pending')`,
-  ).run(corrId, empId, body.shiftDate, body.proposedStatus || "present", body.reason.trim());
+  await db.transaction(async () => {
+    await db.prepare(
+      `INSERT INTO attendance_corrections (id, employee_id, shift_date, proposed_status, reason, status)
+       VALUES (?, ?, ?, ?, ?, 'pending')`,
+    ).run(corrId, empId, body.shiftDate!, body.proposedStatus || "present", body.reason!.trim());
+
+    const empMetaCorr = (await db.prepare(`SELECT organization_id, branch_id, data_scope FROM employees WHERE id = ?`).get(empId)) as { organization_id: string; branch_id?: string | null; data_scope?: string } | undefined;
+    if (empMetaCorr?.organization_id) {
+      await enqueueTimesheetRecalculation({
+        organizationId: empMetaCorr.organization_id,
+        branchId: empMetaCorr.branch_id ?? null,
+        dataScope: resolveDataScope(empMetaCorr.data_scope),
+        employeeId: empId,
+        dutyDate: body.shiftDate!,
+        sourceEvent: "correction_requested",
+        sourceEntityId: corrId,
+      });
+    }
+  })();
 
   return c.json({ id: corrId, status: "pending" }, 201);
 });
@@ -1202,16 +1353,19 @@ employeeSelfServiceRoutes.get("/salary", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  // Only show released / approved payroll runs
+  // Strictly show only approved/paid own non-draft payslips; never expose draft or unrelated employee slips
   const payslips = await db
     .prepare(
       `SELECT p.id, p.payroll_run_id, pr.period_month, pr.status as payroll_status,
-              p.gross, p.deductions, p.net, p.epf, p.esi, p.details, p.created_at,
-              sp.status as payment_status, sp.payment_date as paid_at, sp.amount as paid_amount
+              p.calculation_version, p.payment_status as slip_payment_status, p.paid_amount as slip_paid_amount,
+              p.outstanding_amount, p.gross, p.deductions, p.net, p.epf, p.esi, p.details, p.created_at,
+              sp.status as payment_status, sp.payment_date as paid_at, sp.amount as paid_amount, sp.reference as payment_reference
        FROM payslips p
        JOIN payroll_runs pr ON pr.id = p.payroll_run_id
        LEFT JOIN salary_payments sp ON sp.payslip_id = p.id
-       WHERE p.employee_id = ? AND pr.status IN ('approved', 'released', 'paid')
+       WHERE p.employee_id = ?
+         AND COALESCE(p.is_draft, 0) = 0
+         AND pr.status IN ('approved', 'payment_pending', 'partially_paid', 'paid', 'closed', 'released', 'finalized')
        ORDER BY pr.period_month DESC`,
     )
     .all(empId);

@@ -36,10 +36,21 @@ export function SupervisorAttendancePage() {
   // Manual fallback state
   const [manSiteId, setManSiteId] = useState("");
   const [manEmpId, setManEmpId] = useState("");
-  const [manType, setManType] = useState<"check_in" | "check_out">("check_in");
-  const [manTime, setManTime] = useState(() => new Date().toISOString().slice(0, 16));
+  const [manDutyDate, setManDutyDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+  const [manShiftId, setManShiftId] = useState("");
+  const [manType, setManType] = useState<"check_in" | "check_out" | "both">("check_in");
+  const [manTime, setManTime] = useState(() => {
+    const d = new Date();
+    const ist = new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 16);
+    return ist;
+  });
+  const [manCheckOutTime, setManCheckOutTime] = useState(() => {
+    const d = new Date();
+    return new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 16);
+  });
   const [manReason, setManReason] = useState("gps_failed");
   const [manNotes, setManNotes] = useState("");
+  const [manEvidence, setManEvidence] = useState("");
 
   // Overtime state
   const [otEmpId, setOtEmpId] = useState("");
@@ -93,6 +104,16 @@ export function SupervisorAttendancePage() {
     queryKey: ["supervisor", "workforce-all", selectedSiteId],
     queryFn: () => api<{ workforce: any[] }>(`/supervisor/workforce?siteId=${encodeURIComponent(selectedSiteId)}`),
     enabled: tab === "manual" || tab === "monthly",
+  });
+
+  const activeManSiteId = manSiteId || session?.sites?.[0]?.id || "";
+  const { data: manShiftsData } = useQuery({
+    queryKey: ["supervisor", "manual-shifts", activeManSiteId, manEmpId, manDutyDate],
+    queryFn: () =>
+      api<{ shifts: any[] }>(
+        `/supervisor/attendance/manual-shifts?siteId=${encodeURIComponent(activeManSiteId)}&employeeId=${encodeURIComponent(manEmpId)}&date=${encodeURIComponent(manDutyDate)}`,
+      ),
+    enabled: tab === "manual" && Boolean(activeManSiteId && manEmpId),
   });
 
   const rejectMut = useMutation({
@@ -174,23 +195,38 @@ export function SupervisorAttendancePage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const toIstIso = (dtLocal: string) =>
+    dtLocal.includes("+") || dtLocal.endsWith("Z")
+      ? dtLocal
+      : `${dtLocal.length === 16 ? `${dtLocal}:00` : dtLocal}+05:30`;
+
   const manualMut = useMutation({
-    mutationFn: () =>
-      api("/supervisor/attendance/manual-requests", {
+    mutationFn: () => {
+      const checkInIso = toIstIso(manTime);
+      const checkOutIso = toIstIso(manCheckOutTime);
+      return api("/supervisor/attendance/manual-requests", {
         method: "POST",
         json: {
           siteId: manSiteId || session?.sites?.[0]?.id,
           employeeId: manEmpId,
+          shiftId: manShiftId || null,
+          dutyDate: manDutyDate || null,
           type: manType,
-          reportedAt: manTime.includes("T") ? `${manTime}:00.000Z` : manTime,
+          reportedAt: checkInIso,
+          checkInAt: manType === "both" || manType === "check_in" ? checkInIso : null,
+          checkOutAt: manType === "both" ? checkOutIso : manType === "check_out" ? checkInIso : null,
           reason: manReason,
           notes: manNotes,
+          evidenceNotes: manEvidence.trim() || null,
         },
-      }),
+      });
+    },
     onSuccess: () => {
       toast.success("Manual attendance request submitted for approval");
       setManNotes("");
+      setManEvidence("");
       void qc.invalidateQueries({ queryKey: ["supervisor", "manual-attendance"] });
+      void qc.invalidateQueries({ queryKey: ["supervisor", "manual-shifts"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -597,18 +633,33 @@ export function SupervisorAttendancePage() {
         <div className="grid gap-6 lg:grid-cols-12">
           <Card className="space-y-3 p-4 lg:col-span-5">
             <h2 className="text-sm font-bold">Submit Manual Attendance Request</h2>
-            <p className="text-xs text-slate">Submitted manual logs require Operations/HR approval and are clearly tagged.</p>
-            <select value={manSiteId || session?.sites?.[0]?.id || ""} onChange={(e) => setManSiteId(e.target.value)} className="h-10 w-full rounded border px-3 text-sm">
+            <p className="text-xs text-slate">Select original duty date and shift. Operations/HR approval is enforced before payroll.</p>
+            <select value={manSiteId || session?.sites?.[0]?.id || ""} onChange={(e) => { setManSiteId(e.target.value); setManShiftId(""); }} className="h-10 w-full rounded border px-3 text-sm">
               {(session?.sites || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-            <select value={manEmpId} onChange={(e) => setManEmpId(e.target.value)} className="h-10 w-full rounded border px-3 text-sm">
+            <select value={manEmpId} onChange={(e) => { setManEmpId(e.target.value); setManShiftId(""); }} className="h-10 w-full rounded border px-3 text-sm">
               <option value="">Select Employee...</option>
               {(wfData?.workforce || []).map((w) => <option key={w.id} value={w.id}>{w.full_name} ({w.employee_code})</option>)}
             </select>
             <div className="grid grid-cols-2 gap-2">
+              <Input type="date" label="Original Duty Date" value={manDutyDate} onChange={(e) => { setManDutyDate(e.target.value); setManShiftId(""); }} />
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate">Original Shift</label>
+                <select value={manShiftId} onChange={(e) => setManShiftId(e.target.value)} className="h-10 w-full rounded border px-2 text-sm">
+                  <option value="">Auto-match shift</option>
+                  {(manShiftsData?.shifts || []).map((sh) => (
+                    <option key={sh.id} value={sh.id}>
+                      {sh.name || "Shift"} ({sh.start_time}–{sh.end_time}){sh.open_check_in_id ? " · Open In" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
               <select value={manType} onChange={(e) => setManType(e.target.value as any)} className="h-10 rounded border px-2 text-sm">
-                <option value="check_in">Check-In</option>
-                <option value="check_out">Check-Out</option>
+                <option value="check_in">Missing Check-In</option>
+                <option value="check_out">Missing Check-Out</option>
+                <option value="both">Both Punches (Full Shift)</option>
               </select>
               <select value={manReason} onChange={(e) => setManReason(e.target.value)} className="h-10 rounded border px-2 text-sm">
                 <option value="gps_failed">GPS Failed</option>
@@ -616,10 +667,27 @@ export function SupervisorAttendancePage() {
                 <option value="internet_unavailable">Internet Unavailable</option>
                 <option value="qr_failed">QR Scan Failed</option>
                 <option value="account_inaccessible">Account Inaccessible</option>
+                <option value="missing_punch">Missing Punch</option>
+                <option value="wrong_timing">Incorrect Punch Timing</option>
+                <option value="other">Other Verified Evidence</option>
               </select>
             </div>
-            <Input type="datetime-local" value={manTime} onChange={(e) => setManTime(e.target.value)} />
-            <Textarea placeholder="Operational verification notes / supporting evidence..." value={manNotes} onChange={(e) => setManNotes(e.target.value)} />
+            <Input
+              type="datetime-local"
+              label={manType === "both" ? "Confirmed Check-In (IST)" : "Confirmed Punch Time (IST)"}
+              value={manTime}
+              onChange={(e) => setManTime(e.target.value)}
+            />
+            {manType === "both" && (
+              <Input
+                type="datetime-local"
+                label="Confirmed Check-Out (IST)"
+                value={manCheckOutTime}
+                onChange={(e) => setManCheckOutTime(e.target.value)}
+              />
+            )}
+            <Input placeholder="Evidence reference (logbook register #, CCTV / witness)..." value={manEvidence} onChange={(e) => setManEvidence(e.target.value)} />
+            <Textarea placeholder="Operational verification notes / reason..." value={manNotes} onChange={(e) => setManNotes(e.target.value)} />
             <Button disabled={!manEmpId || manNotes.trim().length < 3 || manualMut.isPending} onClick={() => manualMut.mutate()}>
               Submit Manual Request
             </Button>
@@ -632,10 +700,16 @@ export function SupervisorAttendancePage() {
             ) : (
               <div className="divide-y text-sm">
                 {manualData!.requests.map((mr) => (
-                  <div key={mr.id} className="flex items-center justify-between py-2.5">
+                  <div key={mr.id} className="flex items-center justify-between gap-2 py-2.5">
                     <div>
-                      <p className="font-semibold">{mr.full_name} · {mr.site_name} ({mr.type})</p>
-                      <p className="text-xs text-slate">{mr.reported_at} · {mr.reason} — {mr.notes}</p>
+                      <p className="font-semibold">
+                        {mr.full_name} · {mr.site_name} ({mr.type}) {mr.duty_date ? `· ${mr.duty_date}` : ""}
+                      </p>
+                      <p className="text-xs text-slate">
+                        {mr.shift_name ? `${mr.shift_name} (${mr.shift_start}–${mr.shift_end}) · ` : ""}
+                        {mr.reported_at} · {mr.reason} — {mr.notes}
+                      </p>
+                      {mr.review_notes && <p className="text-[11px] text-slate">Review: {mr.review_notes}</p>}
                     </div>
                     <Badge>{translateSupStatus(mr.status, lang)}</Badge>
                   </div>

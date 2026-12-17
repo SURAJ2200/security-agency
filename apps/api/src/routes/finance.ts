@@ -17,9 +17,11 @@ financeRoutes.post(
     const invoiceId = id("invc_");
     const code = `INV-${id("").slice(0, 6).toUpperCase()}`;
     const gst = Math.round((body.amount || 0) * 0.18);
+    const clRow = (await db.prepare(`SELECT data_scope FROM clients WHERE id = ?`).get(body.clientId)) as { data_scope?: string } | undefined;
+    const dataScope = clRow?.data_scope === "test" ? "test" : "production";
     await db.prepare(
-      `INSERT INTO invoices (id, client_id, invoice_code, amount, gst_amount, status, due_date, period_month, created_at)
-       VALUES (?, ?, ?, ?, ?, 'issued', ?, ?, ?)`,
+      `INSERT INTO invoices (id, client_id, invoice_code, amount, gst_amount, status, due_date, period_month, data_scope, created_at)
+       VALUES (?, ?, ?, ?, ?, 'issued', ?, ?, ?, ?)`,
     ).run(
       invoiceId,
       body.clientId,
@@ -28,6 +30,7 @@ financeRoutes.post(
       gst,
       body.dueDate,
       body.periodMonth || null,
+      dataScope,
       nowIso(),
     );
     const clients = await db
@@ -90,13 +93,14 @@ financeRoutes.get(
   async (c) => {
     const outstanding = await db
       .prepare(
-        `SELECT COALESCE(SUM(amount + gst_amount),0) as c FROM invoices WHERE status != 'paid'`,
+        `SELECT COALESCE(SUM(amount + gst_amount),0) as c FROM invoices WHERE status != 'paid' AND COALESCE(data_scope, 'production') = 'production'`,
       )
       .get() as { c: number };
     const monthly = await db
       .prepare(
         `SELECT COALESCE(SUM(amount + gst_amount),0) as c FROM invoices
-         WHERE substr(created_at, 1, 7) = to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM')`,
+         WHERE COALESCE(data_scope, 'production') = 'production'
+           AND substr(created_at, 1, 7) = to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM')`,
       )
       .get() as { c: number };
     const renewals = await db

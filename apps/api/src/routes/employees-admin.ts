@@ -7,6 +7,7 @@ import {
   requirePermission,
 } from "../middleware/auth.js";
 import { auditExtended } from "../services/audit.js";
+import { prepareAndActivateSyntheticE2EEmployees } from "../services/data-isolation.js";
 
 export const employeeAdminRoutes = new Hono();
 
@@ -343,6 +344,30 @@ employeeAdminRoutes.post("/:id/hr-onboarding", requirePermission("employees", "a
 
   if ("error" in result) return c.json(result, 400);
   return c.json(result);
+});
+
+employeeAdminRoutes.post("/e2e/prepare-and-activate", async (c) => {
+  const user = c.get("user");
+  if (user.role !== "super_admin" || !user.organization_id) {
+    return c.json({ error: "Forbidden: Super Admin access required" }, 403);
+  }
+  const body = (await c.req.json().catch(() => ({}))) as {
+    employeeIds?: string[];
+    activateContracts?: boolean;
+    confirmPhrase?: string;
+  };
+  try {
+    const result = await prepareAndActivateSyntheticE2EEmployees({
+      actorUserId: user.id,
+      organizationId: user.organization_id,
+      employeeIds: body.employeeIds,
+      activateContracts: Boolean(body.activateContracts),
+      confirmPhrase: String(body.confirmPhrase || ""),
+    });
+    return c.json(result);
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : "Failed to activate E2E records" }, 400);
+  }
 });
 
 // Documents

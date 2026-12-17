@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAdmin, requireAuth, requirePermission } from "../middleware/auth.js";
 import { auditExtended } from "../services/audit.js";
+import { enqueueTimesheetRecalculation } from "../services/attendance-timesheet-engine.js";
+import { resolveDataScope } from "../services/data-isolation.js";
 import { dispatchNotifications, notify, type NotifyInput } from "../services/notifications.js";
 import {
   absoluteIntervalsOverlap,
@@ -124,19 +126,25 @@ deploymentRoutes.post("/assignments", requirePermission("deployments", "assign")
   if (!body.contractId || !body.siteId || !body.employeeId) {
     return c.json({ error: "contractId, siteId, and employeeId are required" }, 400);
   }
-  const ctr = await db.prepare(`SELECT * FROM contracts WHERE id = ?`).get(body.contractId) as
-    | { id: string; client_id: string; status: string; end_date: string; start_date: string }
+  const ctr = await db.prepare(
+    `SELECT ctr.*, cl.data_scope as client_scope FROM contracts ctr JOIN clients cl ON cl.id = ctr.client_id WHERE ctr.id = ?`,
+  ).get(body.contractId) as
+    | { id: string; client_id: string; status: string; end_date: string; start_date: string; data_scope?: string; client_scope?: string }
     | undefined;
   if (!ctr || !["approved", "active"].includes(ctr.status) || ctr.end_date < new Date().toISOString().slice(0, 10)) {
     return c.json({ error: "Cannot assign to an inactive or expired contract" }, 400);
   }
 
   const emp = await db.prepare(`SELECT * FROM employees WHERE id = ?`).get(body.employeeId) as
-    | { id: string; status: string; designation: string; user_id: string | null }
+    | { id: string; status: string; designation: string; user_id: string | null; data_scope?: string }
     | undefined;
   if (!emp) return c.json({ error: "Employee not found" }, 404);
   if (emp.status !== "active") {
     return c.json({ error: "Inactive or draft employees cannot be deployed" }, 400);
+  }
+  const targetScope = resolveDataScope(ctr.data_scope || ctr.client_scope);
+  if (resolveDataScope(emp.data_scope) !== targetScope) {
+    return c.json({ error: "Cross-scope deployment rejected: cannot mix genuine production and synthetic test data" }, 403);
   }
 
   const dup = await db
@@ -159,8 +167,8 @@ deploymentRoutes.post("/assignments", requirePermission("deployments", "assign")
 
   const depId = id("dep_");
   await db.prepare(
-    `INSERT INTO deployments (id, contract_id, client_id, site_id, employee_id, supervisor_id, designation, shift_start, shift_end, start_date, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+    `INSERT INTO deployments (id, contract_id, client_id, site_id, employee_id, supervisor_id, designation, shift_start, shift_end, start_date, status, data_scope)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
   ).run(
     depId,
     ctr.id,
@@ -172,6 +180,7 @@ deploymentRoutes.post("/assignments", requirePermission("deployments", "assign")
     body.shiftStart || "08:00",
     body.shiftEnd || "20:00",
     assignmentStart,
+    targetScope,
   );
 
   // Update deployment plan status if fully staffed
@@ -376,8 +385,8 @@ deploymentRoutes.post("/assignments/:id/replace", requirePermission("deployments
   const result = await db.transaction(async () => {
     const oldDep = (await db
       .prepare(
-        `SELECT d.*, cl.organization_id, s.name as site_name,
-                e.full_name as old_name, e.user_id as old_user_id
+        `SELECT d.*, cl.organization_id, cl.data_scope as client_scope, s.name as site_name,
+                e.full_name as old_name, e.user_id as old_user_id, e.data_scope as old_emp_scope
          FROM deployments d
          JOIN clients cl ON cl.id = d.client_id
          JOIN client_sites s ON s.id = d.site_id
@@ -394,13 +403,25 @@ deploymentRoutes.post("/assignments/:id/replace", requirePermission("deployments
 
     const newEmp = (await db
       .prepare(
-        `SELECT id, full_name, designation, status, verification_status, training_status, user_id
+        `SELECT id, full_name, designation, status, verification_status, training_status, user_id, data_scope
          FROM employees
          WHERE id = ? AND organization_id = ?`,
       )
       .get(body.newEmployeeId, user.organization_id)) as Record<string, any> | undefined;
     if (!newEmp) return { status: 404 as const, body: { error: "Replacement employee not found" } };
-    if (newEmp.status !== "active" || newEmp.verification_status !== "verified" || newEmp.training_status !== "completed") {
+    const replaceScope = resolveDataScope(oldDep.data_scope || oldDep.client_scope || oldDep.old_emp_scope);
+    if (resolveDataScope(newEmp.data_scope) !== replaceScope) {
+      return { status: 403 as const, body: { error: "Cross-scope replacement rejected: cannot mix genuine production and synthetic test data" } };
+    }
+    const verOk =
+      replaceScope === "test"
+        ? ["verified", "synthetic_bypass"].includes(newEmp.verification_status)
+        : newEmp.verification_status === "verified";
+    const trnOk =
+      replaceScope === "test"
+        ? ["completed", "synthetic_bypass"].includes(newEmp.training_status)
+        : newEmp.training_status === "completed";
+    if (newEmp.status !== "active" || !verOk || !trnOk) {
       return { status: 400 as const, body: { error: `${newEmp.full_name} is not eligible for deployment` } };
     }
 
@@ -448,8 +469,8 @@ deploymentRoutes.post("/assignments/:id/replace", requirePermission("deployments
       .prepare(
         `INSERT INTO deployments (
            id, contract_id, client_id, site_id, employee_id, supervisor_id, designation,
-           shift_start, shift_end, start_date, end_date, status, organization_id, assignment_source, pending_shift_assignment
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 'replacement', ?)`,
+           shift_start, shift_end, start_date, end_date, status, organization_id, assignment_source, pending_shift_assignment, data_scope
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 'replacement', ?, ?)`,
       )
       .run(
         newDepId,
@@ -465,6 +486,7 @@ deploymentRoutes.post("/assignments/:id/replace", requirePermission("deployments
         oldDep.end_date ?? null,
         user.organization_id,
         hasTransferredShifts ? 0 : 1,
+        replaceScope,
       );
 
     await db
@@ -799,12 +821,20 @@ rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) =
     return c.json({ error: "Shift cannot have zero duration" }, 400);
   }
 
+  let depScope: "production" | "test" = "production";
   if (body.employeeId) {
-    const emp = (await db.prepare(`SELECT status FROM employees WHERE id = ?`).get(body.employeeId)) as
-      | { status: string }
-      | undefined;
+    const emp = (await db
+      .prepare(`SELECT status, data_scope FROM employees WHERE id = ?`)
+      .get(body.employeeId)) as { status: string; data_scope?: string } | undefined;
     if (!emp || emp.status !== "active") {
       return c.json({ error: "Cannot schedule inactive employee" }, 400);
+    }
+    depScope = resolveDataScope(emp.data_scope);
+    const depRow = (await db
+      .prepare(`SELECT COALESCE(d.data_scope, cl.data_scope, 'production') as d_scope FROM deployments d JOIN clients cl ON cl.id = d.client_id WHERE d.id = ?`)
+      .get(body.deploymentId)) as { d_scope?: string } | undefined;
+    if (depRow && resolveDataScope(depRow.d_scope) !== depScope) {
+      return c.json({ error: "Cross-scope shift assignment rejected" }, 403);
     }
 
     const leaveConflict = await db
@@ -835,8 +865,8 @@ rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) =
   const uncovered = body.employeeId ? 0 : 1;
   await db
     .prepare(
-      `INSERT INTO shifts (id, deployment_id, site_id, employee_id, shift_date, start_time, end_time, status, uncovered, name, break_minutes, instructions)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?)`,
+      `INSERT INTO shifts (id, deployment_id, site_id, employee_id, shift_date, start_time, end_time, status, uncovered, name, break_minutes, instructions, data_scope)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?)`,
     )
     .run(
       shiftId,
@@ -850,6 +880,7 @@ rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) =
       body.name || `${body.startTime}–${body.endTime}`,
       Number(body.breakMinutes ?? 0),
       body.instructions || null,
+      depScope,
     );
   return c.json({ id: shiftId, uncovered: uncovered === 1 }, 201);
 });
@@ -947,7 +978,19 @@ rosterRoutes.patch("/shifts/:id", requirePermission("rosters", "edit"), async (c
   });
 
   if (targetEmpId) {
-    const empRow = (await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(targetEmpId)) as { user_id: string | null } | undefined;
+    const empRow = (await db
+      .prepare(`SELECT user_id, branch_id, data_scope FROM employees WHERE id = ?`)
+      .get(targetEmpId)) as { user_id: string | null; branch_id?: string | null; data_scope?: string } | undefined;
+    await enqueueTimesheetRecalculation({
+      organizationId: user.organization_id!,
+      branchId: empRow?.branch_id ?? null,
+      dataScope: resolveDataScope(empRow?.data_scope),
+      employeeId: targetEmpId,
+      shiftId,
+      dutyDate: String(existing.shift_date).slice(0, 10),
+      sourceEvent: "shift_updated",
+      sourceEntityId: shiftId,
+    });
     if (empRow?.user_id) {
       await dispatchNotifications([
         {
@@ -1000,6 +1043,18 @@ rosterRoutes.post("/shifts/:id/cancel", requirePermission("rosters", "edit"), as
     organizationId: user.organization_id,
     reason: body.reason,
   });
+
+  if (existing.employee_id) {
+    await enqueueTimesheetRecalculation({
+      organizationId: user.organization_id!,
+      dataScope: resolveDataScope(existing.data_scope),
+      employeeId: existing.employee_id,
+      shiftId,
+      dutyDate: String(existing.shift_date).slice(0, 10),
+      sourceEvent: "shift_cancelled",
+      sourceEntityId: shiftId,
+    });
+  }
 
   if (existing.employee_user_id) {
     await dispatchNotifications([
@@ -1161,7 +1216,7 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
   const result = await db.transaction(async () => {
     const ctr = (await db
       .prepare(
-        `SELECT ctr.*, cl.name as client_name, dr.guards_required, dr.supervisors_required
+        `SELECT ctr.*, cl.name as client_name, cl.data_scope as client_scope, dr.guards_required, dr.supervisors_required
          FROM contracts ctr
          LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
          JOIN clients cl ON cl.id = ctr.client_id
@@ -1173,9 +1228,10 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
     if (!["approved", "active"].includes(String(ctr.status))) return { status: 400 as const, body: { error: "Contract is not active" } };
 
     const site = (await db
-      .prepare(`SELECT id, client_id, name FROM client_sites WHERE id = ? AND client_id = ?`)
-      .get(siteId, ctr.client_id)) as { id: string; client_id: string; name: string } | undefined;
+      .prepare(`SELECT id, client_id, name, data_scope FROM client_sites WHERE id = ? AND client_id = ?`)
+      .get(siteId, ctr.client_id)) as { id: string; client_id: string; name: string; data_scope?: string } | undefined;
     if (!site) return { status: 400 as const, body: { error: "Site does not belong to this contract" } };
+    const targetScope = resolveDataScope(ctr.data_scope || ctr.client_scope || site.data_scope);
 
     const contractStart = String(ctr.start_date).slice(0, 10);
     const contractEnd = String(ctr.end_date).slice(0, 10);
@@ -1248,13 +1304,28 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
     for (const employeeId of orderedIds) {
       const emp = (await db
         .prepare(
-          `SELECT id, employee_code, full_name, designation, status, verification_status, training_status, organization_id, user_id
+          `SELECT id, employee_code, full_name, designation, status, verification_status, training_status, organization_id, user_id, data_scope
            FROM employees WHERE id = ? AND organization_id = ?`,
         )
         .get(employeeId, user.organization_id)) as Record<string, any> | undefined;
       if (!emp) return { status: 404 as const, body: { error: `Employee ${employeeId} not found` } };
       if (emp.status !== "active") return { status: 400 as const, body: { error: `${emp.full_name} is not active` } };
-      if (emp.verification_status !== "verified" || emp.training_status !== "completed") {
+      const empScope = resolveDataScope(emp.data_scope);
+      if (empScope !== targetScope) {
+        return {
+          status: 403 as const,
+          body: { error: `${emp.full_name} (${empScope}) cannot be assigned to a ${targetScope} contract or site` },
+        };
+      }
+      const verOk =
+        targetScope === "test"
+          ? ["verified", "synthetic_bypass"].includes(emp.verification_status)
+          : emp.verification_status === "verified";
+      const trnOk =
+        targetScope === "test"
+          ? ["completed", "synthetic_bypass"].includes(emp.training_status)
+          : emp.training_status === "completed";
+      if (!verOk || !trnOk) {
         return { status: 400 as const, body: { error: `${emp.full_name} is not eligible for deployment (verification/training incomplete)` } };
       }
 
@@ -1292,8 +1363,8 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
           `INSERT INTO deployments (
              id, contract_id, client_id, site_id, employee_id, supervisor_id, designation,
              shift_start, shift_end, start_date, end_date, status, organization_id,
-             assignment_source, pending_shift_assignment, shift_delegated_to_supervisor, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, '08:00', '20:00', ?, ?, 'active', ?, 'wizard', 1, ?, ?)`,
+             assignment_source, pending_shift_assignment, shift_delegated_to_supervisor, updated_at, data_scope
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, '08:00', '20:00', ?, ?, 'active', ?, 'wizard', 1, ?, ?, ?)`,
         )
         .run(
           depId,
@@ -1308,6 +1379,7 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
           user.organization_id,
           !isSupervisor && assignmentMode === "delegate" && assignedSupervisorId ? 1 : 0,
           nowIso(),
+          targetScope,
         );
       deploymentIds.push(depId);
 
@@ -1367,6 +1439,7 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
           clientId: ctr.client_id,
           siteId,
           siteName: site.name,
+          dataScope: targetScope,
           contractStart,
           contractEnd,
           actorUserId: user.id,
@@ -1536,16 +1609,21 @@ deploymentRoutes.get("/wizard/eligible", requirePermission("deployments", "view"
   const search = (c.req.query("search") || "").trim().slice(0, 100);
   if (!contractId || !siteId) return c.json({ error: "contractId and siteId are required" }, 400);
 
-  const ctr = await db
-    .prepare(`SELECT ctr.id, ctr.client_id FROM contracts ctr JOIN clients cl ON cl.id = ctr.client_id WHERE ctr.id = ? AND cl.organization_id = ?`)
-    .get(contractId, user.organization_id);
+  const ctr = (await db
+    .prepare(
+      `SELECT ctr.id, ctr.client_id, COALESCE(ctr.data_scope, cl.data_scope, 'production') as target_scope
+       FROM contracts ctr JOIN clients cl ON cl.id = ctr.client_id
+       WHERE ctr.id = ? AND cl.organization_id = ?`,
+    )
+    .get(contractId, user.organization_id)) as { id: string; client_id: string; target_scope: string } | undefined;
   if (!ctr) return c.json({ error: "Contract not found" }, 404);
+  const targetScope = resolveDataScope(ctr.target_scope);
 
   const today = new Date().toISOString().slice(0, 10);
-  const params: unknown[] = [contractId, siteId, today, today, user.organization_id];
+  const params: unknown[] = [contractId, siteId, today, today, user.organization_id, targetScope];
   let sql = `
     SELECT e.id, e.employee_code, e.full_name, e.designation, e.status, e.verification_status, e.training_status,
-           COALESCE(e.availability_status, 'available') as availability_status, e.photo_url,
+           COALESCE(e.availability_status, 'available') as availability_status, e.photo_url, e.data_scope,
       (SELECT COUNT(*) FROM deployments d WHERE d.employee_id = e.id AND d.status = 'active') as active_assignments,
       (SELECT c.name FROM deployments d JOIN client_sites s ON s.id = d.site_id JOIN clients c ON c.id = s.client_id WHERE d.employee_id = e.id AND d.status = 'active' ORDER BY d.created_at DESC LIMIT 1) as existing_client,
       (SELECT s.name FROM deployments d JOIN client_sites s ON s.id = d.site_id WHERE d.employee_id = e.id AND d.status = 'active' ORDER BY d.created_at DESC LIMIT 1) as existing_site,
@@ -1554,7 +1632,10 @@ deploymentRoutes.get("/wizard/eligible", requirePermission("deployments", "view"
       EXISTS (SELECT 1 FROM leave_requests lr WHERE lr.employee_id = e.id AND lr.status = 'approved' AND lr.start_date <= ? AND lr.end_date >= ?) as on_leave_today
     FROM employees e
     WHERE e.organization_id = ? AND e.status = 'active'
-      AND e.verification_status = 'verified' AND e.training_status = 'completed'
+      AND COALESCE(e.data_scope, 'production') = ?
+      ${targetScope === "test"
+        ? "AND e.verification_status IN ('verified', 'synthetic_bypass') AND e.training_status IN ('completed', 'synthetic_bypass')"
+        : "AND e.verification_status = 'verified' AND e.training_status = 'completed'"}
   `;
   if (type === "supervisor") {
     sql += ` AND UPPER(COALESCE(e.designation, '')) LIKE '%SUPERVISOR%'`;

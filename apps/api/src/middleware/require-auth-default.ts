@@ -46,6 +46,9 @@ function isPublicPath(method: string, path: string): boolean {
     { method: "GET", match: "/api/public/page-html" },
     // Signature-authenticated demo upload sink (validated in route)
     { method: "PUT", match: "/api/uploads/demo-put" },
+    // CRON_SECRET authenticated scheduled worker routes (validated via timingSafeEqual in cron.ts)
+    { method: "GET", match: /^\/api\/cron\/(dispatch|tick|morning|night)$/ },
+    { method: "POST", match: /^\/api\/cron\/(dispatch|tick|morning|night)$/ },
   ];
 
   return rules.some((rule) => {

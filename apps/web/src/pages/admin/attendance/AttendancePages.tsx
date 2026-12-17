@@ -1,7 +1,7 @@
 import { AttendanceLocation } from "@/components/admin/AttendanceLocation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { CheckCircle2, Lock, MapPin, Plus, Unlock, XCircle } from "lucide-react";
+import { CheckCircle2, Lock, MapPin, Plus, RefreshCw, Unlock, XCircle } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DataTable } from "@/components/admin/DataTable";
@@ -560,6 +560,7 @@ export function DailyAttendancePage() {
   const qc = useQueryClient();
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [open, setOpen] = useState(false);
+  const [manualType, setManualType] = useState<"check_in" | "check_out" | "both">("check_in");
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["attendance-daily", date],
@@ -571,10 +572,13 @@ export function DailyAttendancePage() {
   const manualMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => api("/attendance/admin/manual", { method: "POST", json: body }),
     onSuccess: () => {
-      toast.success("Manual attendance recorded (labeled admin_manual)");
+      toast.success("Manual attendance recorded and queued for timesheet calculation");
       setOpen(false);
       void qc.invalidateQueries({ queryKey: ["attendance-daily"] });
       void qc.invalidateQueries({ queryKey: ["attendance-live"] });
+      void qc.invalidateQueries({ queryKey: ["attendance-consolidated"] });
+      void qc.invalidateQueries({ queryKey: ["daily-timesheets"] });
+      void qc.invalidateQueries({ queryKey: ["attendance-monthly"] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -612,9 +616,11 @@ export function DailyAttendancePage() {
               manualMutation.mutate({
                 employeeId: fd.get("employeeId"),
                 siteId: fd.get("siteId"),
-                type: fd.get("type"),
+                type: manualType,
                 date: fd.get("date"),
                 time: fd.get("time"),
+                checkOutDate: manualType === "both" ? fd.get("checkOutDate") : undefined,
+                checkOutTime: manualType === "both" ? fd.get("checkOutTime") : undefined,
                 reason: fd.get("reason"),
               });
             }}
@@ -627,16 +633,28 @@ export function DailyAttendancePage() {
               <option value="">Site *</option>
               {(siteData?.sites ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-            <select name="type" className="h-10 rounded-lg border border-navy/15 px-3 text-sm">
+            <select
+              name="type"
+              value={manualType}
+              onChange={(e) => setManualType(e.target.value as any)}
+              className="h-10 rounded-lg border border-navy/15 px-3 text-sm"
+            >
               <option value="check_in">Check In</option>
               <option value="check_out">Check Out</option>
+              <option value="both">Both Punches (Full Shift)</option>
             </select>
-            <Input name="date" type="date" defaultValue={date} required />
-            <Input name="time" type="time" defaultValue="08:00" required />
-            <Input name="reason" placeholder="Mandatory Reason *" required />
+            <Input name="date" type="date" label={manualType === "both" ? "Check-In Date *" : "Duty Date *"} defaultValue={date} required />
+            <Input name="time" type="time" label={manualType === "both" ? "Check-In Time (IST) *" : "Time (IST) *"} defaultValue="08:00" required />
+            {manualType === "both" && (
+              <>
+                <Input name="checkOutDate" type="date" label="Check-Out Date *" defaultValue={date} required />
+                <Input name="checkOutTime" type="time" label="Check-Out Time (IST) *" defaultValue="20:00" required />
+              </>
+            )}
+            <Input name="reason" label="Mandatory Reason *" placeholder="Confirmed logbook / supervisor verification..." required />
             <div className="col-span-full flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button type="submit">Record</Button>
+              <Button type="submit" disabled={manualMutation.isPending}>Record</Button>
             </div>
           </form>
         </Card>
@@ -653,31 +671,208 @@ export function DailyAttendancePage() {
   );
 }
 
+export function DailyTimesheetsPage() {
+  const { can } = useAuth();
+  const qc = useQueryClient();
+  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [scope, setScope] = useState<"production" | "test">("production");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [dateFilter, setDateFilter] = useState("");
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["daily-timesheets", month, scope, statusFilter, dateFilter],
+    queryFn: () => {
+      const qs = new URLSearchParams({ month, scope, status: statusFilter });
+      if (dateFilter) qs.set("date", dateFilter);
+      return api<{
+        timesheets: any[];
+        totals: {
+          scheduledPayableMinutes: number;
+          actualWorkingMinutes: number;
+          payrollEligibleMinutes: number;
+          provisionalMinutes: number;
+          shortMinutes: number;
+          approvedOvertimeMinutes: number;
+          exceptionCount: number;
+        };
+      }>(`/attendance/admin/timesheets?${qs.toString()}`);
+    },
+  });
+
+  const recalcMutation = useMutation({
+    mutationFn: () =>
+      api("/attendance/admin/timesheets/recalculate", {
+        method: "POST",
+        json: { periodMonth: month, scope },
+      }),
+    onSuccess: () => {
+      toast.success("Daily timesheets and monthly aggregation recalculated");
+      void qc.invalidateQueries({ queryKey: ["daily-timesheets"] });
+      void qc.invalidateQueries({ queryKey: ["attendance-monthly"] });
+      void qc.invalidateQueries({ queryKey: ["attendance-readiness"] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const columns: ColumnDef<any>[] = [
+    { accessorKey: "duty_date", header: "Duty Date" },
+    { accessorKey: "employee_code", header: "Emp ID", cell: ({ row }) => <span className="font-mono text-xs">{row.original.employee_code}</span> },
+    {
+      accessorKey: "full_name",
+      header: "Employee",
+      cell: ({ row }) => (
+        <div>
+          <p className="font-medium text-navy">{row.original.full_name}</p>
+          <p className="text-[11px] text-slategray">{row.original.client_name || "—"} • {row.original.site_name || "—"}</p>
+        </div>
+      ),
+    },
+    {
+      id: "shift",
+      header: "Shift",
+      cell: ({ row }) => (
+        <span className="text-xs text-slategray">
+          {row.original.shift_name || "Shift"} ({row.original.start_time || "--"}–{row.original.end_time || "--"})
+        </span>
+      ),
+    },
+    { accessorKey: "scheduled_payable_minutes", header: "Sched Hrs", cell: ({ row }) => formatHoursFromMinutes(row.original.scheduled_payable_minutes) },
+    { accessorKey: "actual_working_minutes", header: "Actual Hrs", cell: ({ row }) => formatHoursFromMinutes(row.original.actual_working_minutes) },
+    {
+      accessorKey: "regular_payable_minutes",
+      header: "Verified Payable",
+      cell: ({ row }) =>
+        row.original.payroll_eligible === 1
+          ? formatHoursFromMinutes(row.original.regular_payable_minutes)
+          : <span className="text-xs text-amber-700">0h (Provisional)</span>,
+    },
+    { accessorKey: "short_minutes", header: "Short", cell: ({ row }) => <span className={row.original.short_minutes > 0 ? "text-amber-700 font-medium" : "text-slategray"}>{formatHoursFromMinutes(row.original.short_minutes)}</span> },
+    { accessorKey: "approved_overtime_minutes", header: "Appv OT", cell: ({ row }) => formatHoursFromMinutes(row.original.approved_overtime_minutes) },
+    { accessorKey: "attendance_status", header: "Attendance", cell: ({ row }) => <StatusBadge status={row.original.attendance_status} /> },
+    {
+      accessorKey: "payroll_eligible",
+      header: "Payroll Eligible",
+      cell: ({ row }) =>
+        row.original.payroll_eligible === 1 ? (
+          <Badge variant="success">Verified Eligible</Badge>
+        ) : (
+          <Badge variant="warning">Provisional{row.original.exception_code ? ` (${row.original.exception_code})` : ""}</Badge>
+        ),
+    },
+  ];
+
+  const totals = data?.totals;
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Shift-Wise Daily Timesheets"
+        description="Automated shift-wise timesheets separating verified payroll-eligible hours from provisional or exception entries."
+        breadcrumbs={[{ label: "Attendance", to: "/app/admin/attendance" }, { label: "Daily Timesheets" }]}
+        actions={
+          can("attendance", "edit") ? (
+            <Button size="sm" onClick={() => recalcMutation.mutate()} disabled={recalcMutation.isPending} className="gap-1.5">
+              <RefreshCw className="h-3.5 w-3.5" /> Recalculate Timesheets
+            </Button>
+          ) : null
+        }
+      />
+
+      {totals && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <Card className="p-3">
+            <p className="text-xs text-slategray">Scheduled Payable</p>
+            <p className="text-lg font-bold text-navy">{formatHoursFromMinutes(totals.scheduledPayableMinutes)}</p>
+          </Card>
+          <Card className="p-3">
+            <p className="text-xs text-slategray">Verified Payroll-Eligible</p>
+            <p className="text-lg font-bold text-emerald-700">{formatHoursFromMinutes(totals.payrollEligibleMinutes)}</p>
+          </Card>
+          <Card className="p-3">
+            <p className="text-xs text-slategray">Provisional (Unverified)</p>
+            <p className="text-lg font-bold text-amber-700">{formatHoursFromMinutes(totals.provisionalMinutes)}</p>
+          </Card>
+          <Card className="p-3">
+            <p className="text-xs text-slategray">Approved Overtime</p>
+            <p className="text-lg font-bold text-navy">{formatHoursFromMinutes(totals.approvedOvertimeMinutes)}</p>
+          </Card>
+          <Card className="p-3">
+            <p className="text-xs text-slategray">Unresolved Exceptions</p>
+            <p className="text-lg font-bold text-red-700">{totals.exceptionCount}</p>
+          </Card>
+        </div>
+      )}
+
+      <DataTable
+        data={data?.timesheets ?? []}
+        columns={columns}
+        loading={isLoading}
+        error={error ? (error as Error).message : null}
+        exportFilename={`daily-timesheets-${month}-${scope}.csv`}
+        toolbarExtra={
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={scope} onChange={(e) => setScope(e.target.value as any)} className="h-9 rounded-lg border border-navy/15 px-2.5 text-xs">
+              <option value="production">Production Scope</option>
+              <option value="test">Test Scope (Isolated)</option>
+            </select>
+            <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-9 w-36" />
+            <Input type="date" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} className="h-9 w-36" />
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-9 rounded-lg border border-navy/15 px-2.5 text-xs">
+              <option value="all">All Statuses</option>
+              <option value="present">Present</option>
+              <option value="partial_attendance">Partial</option>
+              <option value="absent">Absent</option>
+              <option value="pending_verification">Pending Verification</option>
+              <option value="missing_check_out">Missing Check-out</option>
+              <option value="rejected">Rejected</option>
+              <option value="approved_paid_leave">Paid Leave</option>
+            </select>
+          </div>
+        }
+      />
+    </div>
+  );
+}
+
 export function MonthlyAttendancePage() {
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [scope, setScope] = useState<"production" | "test">("production");
   const { data, isLoading, error } = useQuery({
-    queryKey: ["attendance-monthly", month],
-    queryFn: () => api<{ summary: any[] }>(`/attendance/admin/monthly?month=${month}`),
+    queryKey: ["attendance-monthly", month, scope],
+    queryFn: () => api<{ summaries: any[] }>(`/attendance/admin/monthly-summaries?month=${month}&scope=${scope}`),
   });
 
   const columns: ColumnDef<any>[] = [
     { accessorKey: "employee_code", header: "Emp ID", cell: ({ row }) => <span className="font-mono text-xs">{row.original.employee_code}</span> },
     { accessorKey: "full_name", header: "Employee" },
-    { accessorKey: "designation", header: "Designation" },
-    { accessorKey: "present_days", header: "Present Days" },
-    { accessorKey: "overtime_minutes", header: "Overtime (min)" },
+    { accessorKey: "scheduled_shifts", header: "Shifts" },
+    { accessorKey: "verified_present_days", header: "Present Days" },
+    { accessorKey: "absent_days", header: "Absent" },
+    { accessorKey: "paid_leave_days", header: "Paid Leave" },
+    { accessorKey: "verified_regular_payable_minutes", header: "Payable Hrs", cell: ({ row }) => formatHoursFromMinutes(row.original.verified_regular_payable_minutes) },
+    { accessorKey: "short_minutes", header: "Short Hrs", cell: ({ row }) => formatHoursFromMinutes(row.original.short_minutes) },
+    { accessorKey: "approved_overtime_minutes", header: "Overtime", cell: ({ row }) => formatHoursFromMinutes(row.original.approved_overtime_minutes) },
+    { accessorKey: "readiness_status", header: "Readiness", cell: ({ row }) => <StatusBadge status={row.original.readiness_status} /> },
   ];
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Monthly Attendance" description="Employee-wise monthly payable attendance summary." breadcrumbs={[{ label: "Attendance", to: "/app/admin/attendance" }, { label: "Monthly" }]} />
+      <PageHeader title="Monthly Attendance Aggregation" description="Employee-wise monthly payable summary across all shifts, leaves, holidays and short hours." breadcrumbs={[{ label: "Attendance", to: "/app/admin/attendance" }, { label: "Monthly" }]} />
       <DataTable
-        data={data?.summary ?? []}
+        data={data?.summaries ?? []}
         columns={columns}
         loading={isLoading}
         error={error ? (error as Error).message : null}
-        exportFilename={`attendance-${month}.csv`}
-        toolbarExtra={<Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-9 w-40" />}
+        exportFilename={`attendance-monthly-${month}-${scope}.csv`}
+        toolbarExtra={
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={scope} onChange={(e) => setScope(e.target.value as any)} className="h-9 rounded-lg border border-navy/15 px-2.5 text-xs">
+              <option value="production">Production Scope</option>
+              <option value="test">Test Scope</option>
+            </select>
+            <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-9 w-40" />
+          </div>
+        }
       />
     </div>
   );
@@ -686,9 +881,14 @@ export function MonthlyAttendancePage() {
 export function AttendanceCorrectionsPage() {
   const { can } = useAuth();
   const qc = useQueryClient();
+  const [reviewNotes, setReviewNotes] = useState("");
   const { data, isLoading, error } = useQuery({
     queryKey: ["attendance-corrections"],
     queryFn: () => api<{ corrections: any[] }>("/attendance/admin/corrections"),
+  });
+  const { data: manualReqsData } = useQuery({
+    queryKey: ["operations-manual-attendance"],
+    queryFn: () => api<{ requests: any[] }>("/operations/admin/manual-attendance"),
   });
 
   const reviewMutation = useMutation({
@@ -697,15 +897,44 @@ export function AttendanceCorrectionsPage() {
     onSuccess: () => {
       toast.success("Correction reviewed");
       void qc.invalidateQueries({ queryKey: ["attendance-corrections"] });
+      void qc.invalidateQueries({ queryKey: ["daily-timesheets"] });
+      void qc.invalidateQueries({ queryKey: ["attendance-monthly"] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
+
+  const manualReviewMut = useMutation({
+    mutationFn: ({ id, status, notes }: { id: string; status: "approved" | "rejected"; notes?: string }) =>
+      api(`/operations/admin/manual-attendance/${id}/review`, { method: "POST", json: { status, notes } }),
+    onSuccess: () => {
+      toast.success("Manual attendance decision saved");
+      setReviewNotes("");
+      void qc.invalidateQueries({ queryKey: ["operations-manual-attendance"] });
+      void qc.invalidateQueries({ queryKey: ["daily-timesheets"] });
+      void qc.invalidateQueries({ queryKey: ["attendance-monthly"] });
+      void qc.invalidateQueries({ queryKey: ["attendance-consolidated"] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const pendingManualReqs = (manualReqsData?.requests || []).filter((r) => r.status === "pending");
 
   const columns: ColumnDef<any>[] = [
     { accessorKey: "employee_code", header: "Emp ID", cell: ({ row }) => <span className="font-mono text-xs">{row.original.employee_code}</span> },
     { accessorKey: "full_name", header: "Employee" },
     { accessorKey: "shift_date", header: "Date" },
     { accessorKey: "proposed_status", header: "Proposed" },
+    {
+      id: "evidence",
+      header: "Confirmed Timestamps",
+      cell: ({ row }) => (
+        <span className="text-xs text-slategray">
+          {row.original.proposed_check_in_at || row.original.proposed_check_out_at
+            ? `${row.original.proposed_check_in_at ? new Date(row.original.proposed_check_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"} → ${row.original.proposed_check_out_at ? new Date(row.original.proposed_check_out_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}`
+            : "None"}
+        </span>
+      ),
+    },
     { accessorKey: "reason", header: "Reason" },
     { accessorKey: "status", header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     {
@@ -723,7 +952,42 @@ export function AttendanceCorrectionsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Attendance Corrections" description="Review and approve attendance correction requests with full audit trail." breadcrumbs={[{ label: "Attendance", to: "/app/admin/attendance" }, { label: "Corrections" }]} />
+      <PageHeader title="Attendance Corrections & Manual Requests" description="Review supervisor manual attendance submissions and historical correction requests with full audit trail." breadcrumbs={[{ label: "Attendance", to: "/app/admin/attendance" }, { label: "Corrections" }]} />
+      {pendingManualReqs.length > 0 && (
+        <Card className="space-y-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-sm">Supervisor Manual Attendance Requests ({pendingManualReqs.length} Pending)</CardTitle>
+            <Input
+              placeholder="Optional review notes for approval/rejection..."
+              value={reviewNotes}
+              onChange={(e) => setReviewNotes(e.target.value)}
+              className="h-8 w-72"
+            />
+          </div>
+          <div className="divide-y text-sm">
+            {pendingManualReqs.map((mr) => (
+              <div key={mr.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                <div>
+                  <p className="font-semibold text-navy">
+                    {mr.full_name} ({mr.employee_code}) • {mr.site_name} • {mr.type}
+                  </p>
+                  <p className="text-xs text-slategray">
+                    Duty Date: {mr.duty_date || String(mr.reported_at || "").slice(0, 10)}
+                    {mr.shift_name ? ` • ${mr.shift_name} (${mr.shift_start}–${mr.shift_end})` : ""} • Time: {mr.reported_at}
+                  </p>
+                  <p className="text-xs text-slategray">Reason: {mr.reason} — {mr.notes}</p>
+                </div>
+                {can("attendance", "approve") && (
+                  <div className="flex gap-1.5">
+                    <Button size="sm" disabled={manualReviewMut.isPending} onClick={() => manualReviewMut.mutate({ id: mr.id, status: "approved", notes: reviewNotes || undefined })}>Approve</Button>
+                    <Button size="sm" variant="outline" disabled={manualReviewMut.isPending} onClick={() => manualReviewMut.mutate({ id: mr.id, status: "rejected", notes: reviewNotes || "Rejected by Operations" })}>Reject</Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
       <DataTable data={data?.corrections ?? []} columns={columns} loading={isLoading} error={error ? (error as Error).message : null} />
     </div>
   );
@@ -774,31 +1038,43 @@ export function AttendanceFinalizationPage() {
   const { can } = useAuth();
   const qc = useQueryClient();
   const [periodMonth, setPeriodMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [scope, setScope] = useState<"production" | "test">("production");
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["attendance-periods"],
-    queryFn: () => api<{ periods: any[] }>("/attendance/admin/periods"),
+    queryKey: ["attendance-periods", scope],
+    queryFn: () => api<{ periods: any[] }>(`/attendance/admin/periods?scope=${scope}`),
+  });
+
+  const { data: readinessData, refetch: refetchReadiness } = useQuery({
+    queryKey: ["attendance-readiness", periodMonth, scope],
+    queryFn: () => api<{ readiness: any }>(`/attendance/admin/periods/readiness?month=${periodMonth}&scope=${scope}`),
   });
 
   const finalizeMutation = useMutation({
-    mutationFn: (month: string) => api("/attendance/admin/periods/finalize", { method: "POST", json: { periodMonth: month } }),
+    mutationFn: (month: string) =>
+      api("/attendance/admin/periods/finalize", { method: "POST", json: { periodMonth: month, scope } }),
     onSuccess: () => {
       toast.success("Attendance period finalized and locked for payroll");
       void qc.invalidateQueries({ queryKey: ["attendance-periods"] });
+      void qc.invalidateQueries({ queryKey: ["attendance-readiness"] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
 
   const reopenMutation = useMutation({
-    mutationFn: (month: string) => api("/attendance/admin/periods/reopen", { method: "POST", json: { periodMonth: month, reason: "HR authorized adjustment" } }),
+    mutationFn: (month: string) =>
+      api("/attendance/admin/periods/reopen", { method: "POST", json: { periodMonth: month, scope, reason: "HR authorized adjustment" } }),
     onSuccess: () => {
       toast.success("Period reopened");
       void qc.invalidateQueries({ queryKey: ["attendance-periods"] });
+      void qc.invalidateQueries({ queryKey: ["attendance-readiness"] });
     },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const columns: ColumnDef<any>[] = [
     { accessorKey: "period_month", header: "Period" },
+    { accessorKey: "data_scope", header: "Scope", cell: ({ row }) => <StatusBadge status={row.original.data_scope || "production"} /> },
     { accessorKey: "status", header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     { accessorKey: "finalized_by_name", header: "Finalized By", cell: ({ row }) => row.original.finalized_by_name || "—" },
     { accessorKey: "finalized_at", header: "Finalized At", cell: ({ row }) => row.original.finalized_at ? new Date(row.original.finalized_at).toLocaleString() : "—" },
@@ -814,15 +1090,43 @@ export function AttendanceFinalizationPage() {
     },
   ];
 
+  const r = readinessData?.readiness;
+
   return (
     <div className="space-y-6">
-      <PageHeader title="Attendance Finalization" description="Lock monthly attendance periods as approved input for payroll and billing." breadcrumbs={[{ label: "Attendance", to: "/app/admin/attendance" }, { label: "Finalization" }]} />
+      <PageHeader title="Attendance Finalization" description="Verify period readiness blockers and lock monthly attendance snapshots for canonical payroll generation." breadcrumbs={[{ label: "Attendance", to: "/app/admin/attendance" }, { label: "Finalization" }]} />
       {can("attendance", "finalize") && (
-        <Card className="flex flex-wrap items-center gap-3">
-          <Input type="month" value={periodMonth} onChange={(e) => setPeriodMonth(e.target.value)} className="w-44" />
-          <Button onClick={() => finalizeMutation.mutate(periodMonth)} disabled={finalizeMutation.isPending} className="gap-1.5">
-            <Lock className="h-4 w-4" /> Finalize Period
-          </Button>
+        <Card className="space-y-4 p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <select value={scope} onChange={(e) => setScope(e.target.value as any)} className="h-10 rounded-lg border border-navy/15 px-3 text-sm">
+              <option value="production">Production Scope</option>
+              <option value="test">Test Scope (Isolated)</option>
+            </select>
+            <Input type="month" value={periodMonth} onChange={(e) => setPeriodMonth(e.target.value)} className="w-44" />
+            <Button variant="outline" onClick={() => void refetchReadiness()} className="gap-1.5">
+              <RefreshCw className="h-4 w-4" /> Refresh Readiness
+            </Button>
+            <Button onClick={() => finalizeMutation.mutate(periodMonth)} disabled={finalizeMutation.isPending || (r && !r.isReadyForFinalization)} className="gap-1.5">
+              <Lock className="h-4 w-4" /> Finalize Period
+            </Button>
+          </div>
+          {r && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-navy">
+                  Period Readiness ({r.periodMonth} • {r.dataScope}): {r.readinessPercentage}% ({r.readyEmployees}/{r.employeesEvaluated} employees ready)
+                </span>
+                <StatusBadge status={r.isReadyForFinalization ? "ready" : "blocked"} />
+              </div>
+              {r.blockers?.length > 0 && (
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-red-700">
+                  {r.blockers.map((b: any) => (
+                    <li key={b.code}>{b.message}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </Card>
       )}
       <DataTable data={data?.periods ?? []} columns={columns} loading={isLoading} error={error ? (error as Error).message : null} />

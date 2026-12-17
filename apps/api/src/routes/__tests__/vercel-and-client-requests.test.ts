@@ -1,7 +1,10 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { clientServiceRequestCreateSchema, CLIENT_SERVICE_REQUEST_STAGES } from "@sentricore/shared";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockQueryRows, mockGetRow, mockRun } = vi.hoisted(() => ({
   mockQueryRows: vi.fn(async (..._args: any[]) => [] as any[]),
@@ -35,6 +38,56 @@ import { deriveSynchronizedCustomerStatus } from "../client/attendance-services.
 import { Hono } from "hono";
 
 describe("Vercel nested API routing & public/auth endpoints", () => {
+  const PG_BIN = "/usr/lib/postgresql/12/bin";
+  const HAS_LOCAL_PG_BIN = existsSync(`${PG_BIN}/initdb`) && existsSync(`${PG_BIN}/pg_ctl`);
+  const BRIDGE_PG_PORT = 55440;
+  const BRIDGE_PG_DIR = `/tmp/vitest_sc_bridge_pg_${process.pid}`;
+  let startedBridgePg = false;
+
+  beforeAll(async () => {
+    if (HAS_LOCAL_PG_BIN) {
+      rmSync(BRIDGE_PG_DIR, { recursive: true, force: true });
+      mkdirSync(`${BRIDGE_PG_DIR}/data`, { recursive: true });
+      mkdirSync(`${BRIDGE_PG_DIR}/run`, { recursive: true });
+      execFileSync(`${PG_BIN}/initdb`, ["-D", `${BRIDGE_PG_DIR}/data`, "-U", "postgres", "--auth=trust", "-E", "UTF8"], {
+        stdio: "ignore",
+      });
+      execFileSync(
+        `${PG_BIN}/pg_ctl`,
+        ["-D", `${BRIDGE_PG_DIR}/data`, "-l", `${BRIDGE_PG_DIR}/logfile`, "-o", `-p ${BRIDGE_PG_PORT} -k ${BRIDGE_PG_DIR}/run`, "start"],
+        { stdio: "ignore" },
+      );
+      execFileSync(`${PG_BIN}/createdb`, ["-h", "127.0.0.1", "-p", String(BRIDGE_PG_PORT), "-U", "postgres", "sentricore_bridge_test"], {
+        stdio: "ignore",
+      });
+      execFileSync(
+        `${PG_BIN}/psql`,
+        ["-h", "127.0.0.1", "-p", String(BRIDGE_PG_PORT), "-U", "postgres", "-d", "sentricore_bridge_test", "-v", "ON_ERROR_STOP=1", "-f", resolve(process.cwd(), "src/db/schema.sql")],
+        { stdio: "ignore" },
+      );
+      process.env.DB_HOST = "127.0.0.1";
+      process.env.DB_PORT = String(BRIDGE_PG_PORT);
+      process.env.DB_NAME = "sentricore_bridge_test";
+      process.env.DB_USER = "postgres";
+      process.env.DB_PASSWORD = "";
+      process.env.DB_SSL = "false";
+      process.env.SENTRICORE_DB_INIT_MODE = "external";
+      const distDbPath = new URL("../../../dist/db/index.js", import.meta.url).href;
+      const distDb = (await import(/* @vite-ignore */ distDbPath)) as any;
+      await distDb.markDatabasePrepared();
+      startedBridgePg = true;
+    }
+  }, 45_000);
+
+  afterAll(async () => {
+    const distDbPath = new URL("../../../dist/db/index.js", import.meta.url).href;
+    await import(/* @vite-ignore */ distDbPath).then((m: any) => m?.pool?.end?.()).catch(() => {});
+    if (startedBridgePg) {
+      spawnSync(`${PG_BIN}/pg_ctl`, ["-D", `${BRIDGE_PG_DIR}/data`, "stop", "-m", "fast"], { stdio: "ignore" });
+      rmSync(BRIDGE_PG_DIR, { recursive: true, force: true });
+    }
+  });
+
   beforeEach(() => {
     mockQueryRows.mockReset().mockResolvedValue([]);
     mockGetRow.mockReset().mockResolvedValue(undefined);
@@ -61,6 +114,15 @@ describe("Vercel nested API routing & public/auth endpoints", () => {
   });
 
   it("forwards nested paths, query strings, headers, cookies, and JSON bodies through api/_bridge.ts", async () => {
+    if (startedBridgePg) {
+      process.env.DB_HOST = "127.0.0.1";
+      process.env.DB_PORT = String(BRIDGE_PG_PORT);
+      process.env.DB_NAME = "sentricore_bridge_test";
+      process.env.DB_USER = "postgres";
+      process.env.DB_PASSWORD = "";
+      process.env.DB_SSL = "false";
+      process.env.SENTRICORE_DB_INIT_MODE = "external";
+    }
     const bridgePath = new URL("../../../../../api/_bridge.ts", import.meta.url).href;
     const { handleVercelRequest } = (await import(/* @vite-ignore */ bridgePath)) as {
       handleVercelRequest: (req: IncomingMessage, res: ServerResponse) => Promise<unknown>;

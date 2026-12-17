@@ -1,8 +1,10 @@
 import { Hono } from "hono";
-import { db, id, nowIso } from "../db/index.js";
-import { requireAuth, requireRoles } from "../middleware/auth.js";
-import { audit } from "../services/audit.js";
-import { notifyRole } from "../services/notifications.js";
+import { db, nowIso } from "../db/index.js";
+import { isOrgWideUser, requireAuth, requireRoles } from "../middleware/auth.js";
+import { audit, auditExtended } from "../services/audit.js";
+import { resolveDataScope } from "../services/data-isolation.js";
+import { dispatchNotifications, notifyRole } from "../services/notifications.js";
+import { generateDraftPayrollRunForScope } from "../services/payroll-engine.js";
 import { payrollAdminRoutes } from "./payroll-admin.js";
 
 export const payrollRoutes = new Hono();
@@ -13,146 +15,71 @@ payrollRoutes.post(
   requireAuth,
   requireRoles("hr_manager", "finance_manager", "super_admin"),
   async (c) => {
-    const body = await c.req.json();
+    const body = (await c.req.json().catch(() => ({}))) as {
+      periodMonth?: string;
+      scope?: string;
+      branchId?: string | null;
+    };
     const period = body.periodMonth || new Date().toISOString().slice(0, 7);
     const user = c.get("user");
+    const dataScope = resolveDataScope(body.scope);
 
     if (!user.organization_id) {
       return c.json({ error: "Organization required" }, 403);
     }
 
-    if (typeof period !== "string" ||
-        !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+    if (typeof period !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
       return c.json({ error: "Invalid payroll period" }, 400);
     }
 
-    const periodRow = (await db
-      .prepare(`SELECT status FROM attendance_periods WHERE period_month = ?`)
-      .get(period)) as { status: string } | undefined;
-    if (!periodRow || periodRow.status !== "finalized") {
-      return c.json(
-        { error: `Attendance period ${period} must be finalized before generating payroll` },
-        409,
+    const orgWide = await isOrgWideUser(user);
+    const branchId = body.branchId !== undefined ? body.branchId : orgWide ? null : user.branch_id ?? null;
+
+    const gen = await generateDraftPayrollRunForScope({
+      organizationId: user.organization_id,
+      branchId,
+      dataScope,
+      periodMonth: period,
+      actorUserId: user.id,
+      generationSource: "manual",
+    });
+
+    if (!gen.ok) {
+      return c.json({ error: gen.error }, gen.statusCode as any);
+    }
+    if (gen.alreadyExisted) {
+      return c.json({ error: `Payroll run already exists for ${period} (${dataScope})`, runId: gen.runId }, 409);
+    }
+
+    if (dataScope === "production") {
+      await notifyRole(
+        "finance_manager",
+        {
+          title: "Payroll draft ready",
+          body: `Payroll ${period} (${gen.employeeCount} employees) awaiting finance review`,
+          category: "payroll",
+          meta: { runId: gen.runId, path: "/app/admin/duty/payroll" },
+          dedupeKey: `payroll_draft_notify:${gen.runId}`,
+        },
+        user.organization_id,
       );
     }
 
-    const existingRun = (await db
-      .prepare(
-        `SELECT id, status FROM payroll_runs WHERE organization_id = ? AND period_month = ? AND status != 'rejected'`,
-      )
-      .get(user.organization_id, period)) as { id: string; status: string } | undefined;
-    if (existingRun) {
-      return c.json(
-        { error: `Payroll run already exists for ${period} (status: ${existingRun.status})` },
-        409,
-      );
-    }
-
-    const runId = id("pay_");
-    const defaultBaseSalary = 18000;
-    let total = 0;
-
-    await db.transaction(async () => {
-      const employees = await db.prepare(`
-        SELECT e.id, e.designation,
-          COUNT(DISTINCT CASE
-            WHEN a.type = 'check_in'
-              AND a.validation_status = 'validated'
-            THEN substr(a.recorded_at, 1, 10)
-          END) AS attendance_days,
-          COALESCE(SUM(CASE WHEN a.validation_status = 'validated' THEN a.overtime_minutes ELSE 0 END), 0) AS overtime_minutes
-        FROM employees e
-        LEFT JOIN attendance a
-          ON a.employee_id = e.id
-          AND substr(a.recorded_at, 1, 7) = ?
-        WHERE e.status = 'active'
-          AND e.organization_id = ?
-        GROUP BY e.id, e.designation
-      `).all(period, user.organization_id) as Array<{
-        id: string;
-        designation: string | null;
-        attendance_days: number;
-        overtime_minutes: number;
-      }>;
-
-      const structures = (await db
-        .prepare(`SELECT * FROM salary_structures WHERE status = 'active' ORDER BY effective_from DESC`)
-        .all()) as Array<Record<string, any>>;
-
-      await db.prepare(`
-        INSERT INTO payroll_runs
-          (id, organization_id, period_month, status, total_amount, created_at)
-        VALUES (?, ?, ?, 'draft', 0, ?)
-      `).run(runId, user.organization_id, period, nowIso());
-
-      const rows: any[][] = [];
-
-      for (const emp of employees) {
-        const structure = structures.find(
-          (st) => emp.designation && String(st.designation).toLowerCase() === String(emp.designation).toLowerCase(),
-        );
-        const baseSalary = structure
-          ? Number(structure.basic_salary || 0) +
-            Number(structure.hra || 0) +
-            Number(structure.conveyance || 0) +
-            Number(structure.special_allowance || 0)
-          : defaultBaseSalary;
-        const epfRate = structure ? Number(structure.epf_rate ?? 12) / 100 : 0.12;
-        const esiRate = structure ? Number(structure.esi_rate ?? 0.75) / 100 : 0.0075;
-        const otPerMin = structure ? Number(structure.overtime_hourly_rate ?? 120) / 60 : 2;
-
-        const days = Number(emp.attendance_days || 0);
-        const overtime = Number(emp.overtime_minutes || 0);
-        const presentFactor = Math.min(1, days / 26);
-        const gross = Math.round(
-          baseSalary * Math.max(presentFactor, 0.5) + overtime * otPerMin
-        );
-        const epf = Math.round(gross * epfRate);
-        const esi = Math.round(gross * esiRate);
-        const deductions = epf + esi;
-        const net = gross - deductions;
-
-        total += net;
-
-        rows.push([
-          id("ps_"), runId, emp.id, gross,
-          deductions, net, epf, esi,
-          JSON.stringify({
-            baseSalary,
-            attendanceDays: days,
-            overtimeMinutes: overtime
-          }),
-          nowIso()
-        ]);
-      }
-
-      for (let i = 0; i < rows.length; i += 1000) {
-        const batch = rows.slice(i, i + 1000);
-        const placeholders = batch
-          .map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .join(", ");
-
-        await db.prepare(`
-          INSERT INTO payslips
-            (id, payroll_run_id, employee_id, gross,
-             deductions, net, epf, esi, details, created_at)
-          VALUES ${placeholders}
-        `).run(...batch.flat());
-      }
-
-      await db.prepare(`
-        UPDATE payroll_runs SET total_amount = ? WHERE id = ?
-      `).run(total, runId);
-    })();
-
-    await notifyRole("finance_manager", {
-      title: "Payroll draft ready",
-      body: `Payroll ${period} awaiting finance review`,
-      category: "payroll",
-      meta: { runId },
-    }, c.get("user").organization_id);
-    await audit(c.get("user").id, "create_draft", "payroll_run", runId);
-    return c.json({ runId, period, total, status: "draft" }, 201);
+    await audit(user.id, "create_draft", "payroll_run", gen.runId);
+    return c.json(
+      {
+        runId: gen.runId,
+        period,
+        dataScope,
+        employeeCount: gen.employeeCount,
+        gross: gen.gross,
+        deductions: gen.deductions,
+        total: gen.net,
+        net: gen.net,
+        status: "draft",
+      },
+      201,
+    );
   },
 );
 
@@ -161,10 +88,84 @@ payrollRoutes.post(
   requireAuth,
   requireRoles("finance_manager", "super_admin"),
   async (c) => {
-    await db.prepare(
-      `UPDATE payroll_runs SET status = 'approved', reviewed_by = ? WHERE id = ?`,
-    ).run(c.get("user").id, c.req.param("id"));
-    await audit(c.get("user").id, "approve", "payroll_run", c.req.param("id"));
+    const user = c.get("user");
+    const runId = c.req.param("id");
+    if (!user.organization_id) return c.json({ error: "Organization required" }, 403);
+
+    const outcome = await db.transaction(async () => {
+      const run = (await db
+        .prepare(`SELECT * FROM payroll_runs WHERE id = ? AND organization_id = ? FOR UPDATE`)
+        .get(runId, user.organization_id)) as any;
+
+      if (!run) return { statusCode: 404 as const, error: "Payroll run not found" };
+
+      if (!["draft", "pending_approval"].includes(run.status)) {
+        return { statusCode: 409 as const, error: `Invalid transition: payroll run is already ${run.status}` };
+      }
+
+      const policy = (await db
+        .prepare(
+          `SELECT maker_checker_required FROM payroll_policies WHERE organization_id = ? AND status = 'active' ORDER BY policy_version DESC LIMIT 1`,
+        )
+        .get(user.organization_id)) as { maker_checker_required?: number } | undefined;
+
+      if (policy?.maker_checker_required === 1) {
+        const finalizer = run.attendance_period_id
+          ? ((await db
+              .prepare(`SELECT finalized_by FROM attendance_periods WHERE id = ?`)
+              .get(run.attendance_period_id)) as { finalized_by: string | null } | undefined)
+          : undefined;
+        if (finalizer?.finalized_by && finalizer.finalized_by === user.id) {
+          return {
+            statusCode: 403 as const,
+            error: "Maker-checker separation: the actor who finalized attendance cannot approve the same payroll run",
+          };
+        }
+      }
+
+      const approvedAt = nowIso();
+      await db
+        .prepare(`UPDATE payroll_runs SET status = 'approved', reviewed_by = ?, approved_by = ?, approved_at = ? WHERE id = ?`)
+        .run(user.id, user.id, approvedAt, runId);
+
+      // Release approved payslips to employee view
+      await db.prepare(`UPDATE payslips SET is_draft = 0 WHERE payroll_run_id = ?`).run(runId);
+
+      await auditExtended({
+        actorUserId: user.id,
+        organizationId: user.organization_id,
+        action: "approve",
+        entityType: "payroll_run",
+        entityId: runId,
+        previousValue: { status: run.status },
+        newValue: { status: "approved", approvedAt },
+      });
+
+      return { statusCode: 200 as const, periodMonth: run.period_month, dataScope: run.data_scope };
+    })();
+
+    if ("error" in outcome) {
+      return c.json({ error: outcome.error }, outcome.statusCode);
+    }
+
+    if (outcome.dataScope === "production") {
+      const empUsers = (await db
+        .prepare(
+          `SELECT DISTINCT e.user_id FROM payslips p JOIN employees e ON e.id = p.employee_id WHERE p.payroll_run_id = ? AND e.user_id IS NOT NULL`,
+        )
+        .all(runId)) as Array<{ user_id: string }>;
+      await dispatchNotifications(
+        empUsers.map((u) => ({
+          userId: u.user_id,
+          title: `Payslip available (${outcome.periodMonth})`,
+          body: `Your salary statement for ${outcome.periodMonth} has been approved.`,
+          category: "payroll",
+          meta: { runId, periodMonth: outcome.periodMonth, path: "/app/employee/salary" },
+          dedupeKey: `payslip_avail:${runId}:${u.user_id}`,
+        })),
+      );
+    }
+
     return c.json({ ok: true, status: "approved" });
   },
 );
@@ -174,7 +175,20 @@ payrollRoutes.get(
   requireAuth,
   requireRoles("hr_manager", "finance_manager", "super_admin"),
   async (c) => {
-    const runs = await db.prepare(`SELECT * FROM payroll_runs ORDER BY created_at DESC`).all();
+    const user = c.get("user");
+    const scopeParam = c.req.query("scope");
+    const dataScope = scopeParam ? resolveDataScope(scopeParam) : null;
+    const runs = await db
+      .prepare(
+        `SELECT pr.*, u1.full_name as reviewed_by_name, u2.full_name as approved_by_name
+         FROM payroll_runs pr
+         LEFT JOIN users u1 ON u1.id = pr.reviewed_by
+         LEFT JOIN users u2 ON u2.id = pr.approved_by
+         WHERE pr.organization_id = ?
+           ${dataScope ? "AND pr.data_scope = ?" : ""}
+         ORDER BY pr.period_month DESC, pr.created_at DESC`,
+      )
+      .all(user.organization_id, ...(dataScope ? [dataScope] : []));
     return c.json({ runs });
   },
 );
@@ -184,12 +198,17 @@ payrollRoutes.get(
   requireAuth,
   requireRoles("hr_manager", "finance_manager", "super_admin"),
   async (c) => {
+    const user = c.get("user");
     const payslips = await db
       .prepare(
-        `SELECT p.*, e.full_name, e.employee_code FROM payslips p
-         JOIN employees e ON e.id = p.employee_id WHERE p.payroll_run_id = ?`,
+        `SELECT p.*, e.full_name, e.employee_code, e.designation, r.period_month, r.status as run_status
+         FROM payslips p
+         JOIN payroll_runs r ON r.id = p.payroll_run_id
+         JOIN employees e ON e.id = p.employee_id
+         WHERE p.payroll_run_id = ? AND r.organization_id = ?
+         ORDER BY e.full_name ASC`,
       )
-      .all(c.req.param("id"));
+      .all(c.req.param("id"), user.organization_id);
     return c.json({ payslips });
   },
 );

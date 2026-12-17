@@ -1,8 +1,10 @@
-import { validateManualAttendance } from "../services/attendance-integrity.js";
+import { applyManualAttendanceEntry } from "../services/attendance-integrity.js";
 import { Hono } from "hono";
 import { db, id, nowIso } from "../db/index.js";
-import { requireAdmin, requireAuth, requirePermission } from "../middleware/auth.js";
+import { assertBranchAccess, isOrgWideUser, requireAdmin, requireAuth, requirePermission } from "../middleware/auth.js";
+import { aggregateMonthlyAttendance, syncDailyTimesheetsForScope } from "../services/attendance-timesheet-engine.js";
 import { auditExtended } from "../services/audit.js";
+import { resolveDataScope } from "../services/data-isolation.js";
 
 export const operationsAdminRoutes = new Hono();
 
@@ -408,93 +410,169 @@ operationsAdminRoutes.post("/daily-reports/:id/review", requirePermission("opera
   return c.json({ ok: true, status: body.decision });
 });
 
-operationsAdminRoutes.get("/manual-attendance", requirePermission("attendance", "view"), async (_c) => {
-  const requests = await db
-    .prepare(
-      `SELECT amr.*, e.full_name, e.employee_code, s.name as site_name
-       FROM attendance_manual_requests amr
-       JOIN employees e ON e.id = amr.employee_id
-       JOIN client_sites s ON s.id = amr.site_id
-       ORDER BY amr.created_at DESC`,
-    )
-    .all();
-  return _c.json({ requests });
+operationsAdminRoutes.get("/manual-attendance", requirePermission("attendance", "view"), async (c) => {
+  const user = c.get("user");
+  if (!user.organization_id) return c.json({ error: "Organization required" }, 403);
+  const scopeParam = c.req.query("scope");
+  const orgWide = await isOrgWideUser(user);
+  const params: unknown[] = [user.organization_id];
+  let sql = `
+    SELECT amr.*,
+           e.full_name, e.employee_code, e.branch_id, e.data_scope as emp_scope,
+           s.name as site_name,
+           sh.name as shift_name, sh.start_time as shift_start, sh.end_time as shift_end,
+           req_u.full_name as requested_by_name
+    FROM attendance_manual_requests amr
+    JOIN employees e ON e.id = amr.employee_id
+    JOIN client_sites s ON s.id = amr.site_id
+    LEFT JOIN shifts sh ON sh.id = amr.shift_id
+    LEFT JOIN users req_u ON req_u.id = amr.requested_by
+    WHERE e.organization_id = ?
+  `;
+  if (!orgWide) {
+    sql += ` AND e.branch_id = ?`;
+    params.push(user.branch_id ?? null);
+  }
+  if (scopeParam) {
+    sql += ` AND COALESCE(amr.data_scope, e.data_scope, 'production') = ?`;
+    params.push(resolveDataScope(scopeParam));
+  }
+  sql += ` ORDER BY amr.created_at DESC LIMIT 200`;
+  const requests = await db.prepare(sql).all(...params);
+  return c.json({ requests });
 });
 
 operationsAdminRoutes.post("/manual-attendance/:id/review", requirePermission("attendance", "approve"), async (c) => {
   const user = c.get("user");
   const reqId = c.req.param("id");
-  const body = (await c.req.json().catch(() => ({}))) as { status: "approved" | "rejected"; notes?: string };
-  const row = await db.prepare(`SELECT * FROM attendance_manual_requests WHERE id = ?`).get(reqId) as any;
-  if (!row) return c.json({ error: "Manual request not found" }, 404);
-  if (row.status !== "pending") return c.json({ error: "Already reviewed" }, 409);
+  if (!user.organization_id) return c.json({ error: "Organization required" }, 403);
 
+  const body = (await c.req.json().catch(() => ({}))) as { status: "approved" | "rejected"; notes?: string };
   if (!["approved", "rejected"].includes(body.status)) {
     return c.json({ error: "Invalid review status" }, 400);
   }
 
-  let validationError: string | undefined;
-  let attId: string | null = null;
-  const applied = await db.transaction(async () => {
-    const locked = await db.prepare(`
-      SELECT amr.id
-      FROM attendance_manual_requests amr
-      JOIN employees e ON e.id = amr.employee_id
-      WHERE amr.id = ?
-        AND e.organization_id = ?
-        AND amr.status = 'pending'
-      FOR UPDATE OF amr
-    `).get(reqId, user.organization_id);
+  let syncMeta: { organizationId: string; branchId: string | null; dataScope: "production" | "test"; dutyDate: string } | null = null;
+  const outcome = await db.transaction(async () => {
+    const locked = (await db
+      .prepare(
+        `SELECT amr.*, e.branch_id, e.data_scope as emp_scope
+         FROM attendance_manual_requests amr
+         JOIN employees e ON e.id = amr.employee_id
+         WHERE amr.id = ?
+           AND e.organization_id = ?
+         FOR UPDATE OF amr`,
+      )
+      .get(reqId, user.organization_id)) as any;
 
-    if (!locked) return false;
+    if (!locked) {
+      return { ok: false as const, statusCode: 404 as const, error: "Manual request not found in your organization" };
+    }
+    if (!(await assertBranchAccess(user, locked.branch_id))) {
+      return { ok: false as const, statusCode: 403 as const, error: "Manual request outside authorized branch" };
+    }
+    if (locked.status !== "pending") {
+      return { ok: false as const, statusCode: 409 as const, error: "Manual request already reviewed" };
+    }
 
-    await db.prepare(`
-      SELECT id FROM employees WHERE id = ? FOR UPDATE
-    `).get(row.employee_id);
+    await db.prepare(`SELECT id FROM employees WHERE id = ? FOR UPDATE`).get(locked.employee_id);
+
+    const revAt = nowIso();
+    let attId: string | null = null;
+    let checkInId: string | null = null;
+    let checkOutId: string | null = null;
+    let actualWorkMinutes: number | null = null;
 
     if (body.status === "approved") {
-      const validation = await validateManualAttendance(
-        row.employee_id, row.site_id, row.type,
-        row.reported_at, user.organization_id
-      );
+      const recordedAt = locked.type === "both" ? (locked.check_in_at || locked.reported_at) : locked.reported_at;
+      const applied = await applyManualAttendanceEntry({
+        organizationId: user.organization_id!,
+        actorUserId: user.id,
+        requestedByUserId: locked.requested_by,
+        employeeId: locked.employee_id,
+        siteId: locked.site_id,
+        type: locked.type,
+        recordedAt,
+        checkOutAt: locked.check_out_at ?? null,
+        shiftId: locked.shift_id ?? null,
+        dutyDate: locked.duty_date ?? null,
+        checkInId: locked.check_in_id ?? null,
+        branchId: locked.branch_id ?? null,
+        source: "supervisor_manual_approved",
+        reason: locked.reason,
+        notes: [locked.notes, body.notes].filter(Boolean).join(" — ") || null,
+      });
 
-      if (validation.error) {
-        validationError = validation.error;
-        return false;
+      if (!applied.ok) {
+        return { ok: false as const, statusCode: applied.statusCode, error: applied.error };
       }
-
-      attId = id("att_");
-      await db.prepare(
-        `INSERT INTO attendance (
-           id, employee_id, site_id, shift_id, type, recorded_at, server_validated, validation_status,
-           source, manual_reason, entered_by, verified_by, verified_at, notes, check_in_id
-         ) VALUES (?, ?, ?, ?, ?, ?, 1, 'validated', 'supervisor_manual_approved', ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        attId,
-        row.employee_id,
-        row.site_id,
-        row.shift_id,
-        row.type,
-        row.reported_at,
-        row.reason,
-        row.requested_by,
-        user.id,
-        nowIso(),
-        row.notes,
-        validation.checkInId ?? null,
-      );
+      attId = applied.attendanceId;
+      checkInId = applied.checkInId;
+      checkOutId = applied.checkOutId;
+      actualWorkMinutes = applied.actualWorkMinutes;
+      syncMeta = {
+        organizationId: user.organization_id!,
+        branchId: locked.branch_id ?? null,
+        dataScope: applied.dataScope,
+        dutyDate: applied.dutyDate,
+      };
     }
-    await db.prepare(
-      `UPDATE attendance_manual_requests SET status = ?, reviewed_by = ?, reviewed_at = ?, review_notes = ?, attendance_id = ? WHERE id = ?`,
-    ).run(body.status, user.id, nowIso(), body.notes || null, attId, reqId);
-    return true;
+
+    const updated = await db
+      .prepare(
+        `UPDATE attendance_manual_requests
+         SET status = ?, reviewed_by = ?, reviewed_at = ?, review_notes = ?, attendance_id = ?, updated_at = ?
+         WHERE id = ? AND status = 'pending'`,
+      )
+      .run(body.status, user.id, revAt, body.notes || null, attId, revAt, reqId);
+
+    if (updated.changes !== 1) {
+      throw new Error("Manual attendance request concurrently modified");
+    }
+
+    await auditExtended({
+      actorUserId: user.id,
+      organizationId: user.organization_id,
+      action: `manual_attendance_request_${body.status}`,
+      entityType: "attendance_manual_request",
+      entityId: reqId,
+      reason: body.notes,
+      newValue: { status: body.status, attendanceId: attId, checkInId, checkOutId, actualWorkMinutes },
+    });
+
+    return { ok: true as const, attendanceId: attId, checkInId, checkOutId, actualWorkMinutes };
   })();
 
-  if (!applied) {
-    return c.json({ error: validationError || "Request already reviewed or outside authorized organization" }, 409);
+  if (!outcome.ok) {
+    return c.json({ error: outcome.error }, outcome.statusCode);
   }
 
-  return c.json({ ok: true, status: body.status, attendanceId: attId });
+  if (syncMeta) {
+    const sm = syncMeta as { organizationId: string; branchId: string | null; dataScope: "production" | "test"; dutyDate: string };
+    await syncDailyTimesheetsForScope({
+      organizationId: sm.organizationId,
+      branchId: sm.branchId,
+      dataScope: sm.dataScope,
+      fromDate: sm.dutyDate,
+      toDate: sm.dutyDate,
+      employeeIds: undefined,
+    }).catch(() => {});
+    await aggregateMonthlyAttendance({
+      organizationId: sm.organizationId,
+      branchId: sm.branchId,
+      dataScope: sm.dataScope,
+      periodMonth: sm.dutyDate.slice(0, 7),
+    }).catch(() => {});
+  }
+
+  return c.json({
+    ok: true,
+    status: body.status,
+    attendanceId: outcome.attendanceId,
+    checkInId: outcome.checkInId,
+    checkOutId: outcome.checkOutId,
+    actualWorkMinutes: outcome.actualWorkMinutes,
+  });
 });
 
 operationsAdminRoutes.post("/shift-changes/:id/review", requirePermission("rosters", "edit"), async (c) => {

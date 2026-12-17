@@ -1,4 +1,5 @@
 import { db, id, nowIso } from "../db/index.js";
+import type { DataScope } from "./data-isolation.js";
 import type { NotifyInput } from "./notifications.js";
 
 export type ShiftGroupInput = {
@@ -21,6 +22,7 @@ export type ShiftScheduleScope = {
   clientId: string;
   siteId: string;
   siteName: string;
+  dataScope?: DataScope;
   contractStart: string;
   contractEnd: string;
   actorUserId: string;
@@ -230,6 +232,7 @@ export async function validateAndCreateShiftGroups(
       user_id: string | null;
       deployment_id: string;
       supervisor_id: string | null;
+      data_scope: DataScope;
       dep_start: string;
       dep_end: string;
     }
@@ -245,7 +248,7 @@ export async function validateAndCreateShiftGroups(
 
     const emp = (await db
       .prepare(
-        `SELECT e.id, e.full_name, e.designation, e.status, e.user_id,
+        `SELECT e.id, e.full_name, e.designation, e.status, e.user_id, e.data_scope,
                 d.id AS deployment_id, d.supervisor_id, d.start_date AS dep_start,
                 COALESCE(d.end_date, ?) AS dep_end
          FROM employees e
@@ -268,6 +271,13 @@ export async function validateAndCreateShiftGroups(
     if (emp.status !== "active") {
       return { status: 400, body: { error: `${emp.full_name} is not active` } };
     }
+    const empScope: DataScope = emp.data_scope === "test" ? "test" : "production";
+    if (scope.dataScope && empScope !== scope.dataScope) {
+      return {
+        status: 403,
+        body: { error: `${emp.full_name} belongs to ${empScope} scope and cannot be scheduled under ${scope.dataScope}` },
+      };
+    }
     if (scope.restrictToSupervisorEmployeeId && emp.supervisor_id !== scope.restrictToSupervisorEmployeeId) {
       return {
         status: 403,
@@ -283,6 +293,7 @@ export async function validateAndCreateShiftGroups(
       user_id: emp.user_id ?? null,
       deployment_id: emp.deployment_id,
       supervisor_id: emp.supervisor_id ?? null,
+      data_scope: empScope,
       dep_start: String(emp.dep_start).slice(0, 10),
       dep_end: String(emp.dep_end).slice(0, 10),
     });
@@ -459,6 +470,7 @@ export async function validateAndCreateShiftGroups(
           JSON.stringify(g.workingDays),
           g.breakMinutes,
           g.instructions,
+          info.data_scope,
           nowIso(),
         ]);
 
@@ -486,14 +498,14 @@ export async function validateAndCreateShiftGroups(
   for (let i = 0; i < shiftRows.length; i += 500) {
     const batch = shiftRows.slice(i, i + 500);
     const placeholders = batch
-      .map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .join(", ");
     await db
       .prepare(
         `INSERT INTO shifts (
            id, deployment_id, site_id, employee_id, supervisor_id, shift_group_id,
            shift_date, start_time, end_time, status, uncovered,
-           name, effective_start_date, effective_end_date, recurring, working_days, break_minutes, instructions, updated_at
+           name, effective_start_date, effective_end_date, recurring, working_days, break_minutes, instructions, data_scope, updated_at
          ) VALUES ${placeholders}`,
       )
       .run(...batch.flat());

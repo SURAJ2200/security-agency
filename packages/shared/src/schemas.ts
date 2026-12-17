@@ -421,23 +421,38 @@ export const supervisorShiftChangeSchema = z.object({
   reason: z.string().min(5).max(1000),
 });
 
-export const supervisorManualAttendanceSchema = z.object({
-  employeeId: z.string().min(1),
-  siteId: z.string().min(1),
-  shiftId: z.string().optional().nullable(),
-  type: z.enum(["check_in", "check_out"]),
-  reportedAt: z.string().min(8),
-  reason: z.enum([
-    "phone_unavailable",
-    "gps_failed",
-    "internet_unavailable",
-    "qr_failed",
-    "account_inaccessible",
-    "other",
-  ]),
-  notes: z.string().min(3).max(1000),
-  evidencePath: z.string().max(500).optional().nullable(),
-});
+export const supervisorManualAttendanceSchema = z
+  .object({
+    employeeId: z.string().min(1),
+    siteId: z.string().min(1),
+    shiftId: z.string().optional().nullable(),
+    dutyDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+    type: z.enum(["check_in", "check_out", "both"]),
+    reportedAt: z.string().min(8).optional(),
+    checkInAt: z.string().min(8).optional().nullable(),
+    checkOutAt: z.string().min(8).optional().nullable(),
+    checkInId: z.string().optional().nullable(),
+    reason: z.enum([
+      "phone_unavailable",
+      "gps_failed",
+      "internet_unavailable",
+      "qr_failed",
+      "account_inaccessible",
+      "missing_punch",
+      "wrong_timing",
+      "other",
+    ]),
+    notes: z.string().min(3).max(1000),
+    evidenceNotes: z.string().max(1000).optional().nullable(),
+    evidencePath: z.string().max(500).optional().nullable(),
+  })
+  .refine(
+    (d) =>
+      d.type === "both"
+        ? Boolean(d.checkInAt && d.checkOutAt)
+        : Boolean(d.reportedAt || (d.type === "check_in" ? d.checkInAt : d.checkOutAt)),
+    { message: "Actual confirmed timestamp(s) are required for manual attendance" },
+  );
 
 export const supervisorDailyReportSchema = z.object({
   siteId: z.string().min(1),

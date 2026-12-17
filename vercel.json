@@ -92,5 +92,15 @@
   ],
   "regions": [
     "hnd1"
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/morning",
+      "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/cron/night",
+      "schedule": "0 18 * * *"
+    }
   ]
 }

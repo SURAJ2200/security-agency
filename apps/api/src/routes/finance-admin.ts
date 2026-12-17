@@ -10,10 +10,17 @@ financeAdminRoutes.use("*", requireAdmin);
 financeAdminRoutes.get("/overview", requirePermission("finance", "view"), async (c) => {
   const totals = await db.prepare(`
   SELECT
-    (SELECT COALESCE(SUM(amount + gst_amount), 0) as v FROM invoices) AS "invoiced",
-    (SELECT COALESCE(SUM(amount), 0) as v FROM payments) AS "received",
-    (SELECT COALESCE(SUM(total_amount), 0) as v FROM credit_notes) AS "creditNotes",
-    (SELECT COALESCE(SUM(total_amount), 0) as v FROM payroll_runs WHERE status IN ('approved','finalized')) AS "payrollCost",
+    (SELECT COALESCE(SUM(inv.amount + inv.gst_amount), 0) as v
+       FROM invoices inv JOIN clients cl ON cl.id = inv.client_id
+      WHERE COALESCE(inv.data_scope, 'production') = 'production' AND COALESCE(cl.data_scope, 'production') = 'production') AS "invoiced",
+    (SELECT COALESCE(SUM(p.amount), 0) as v
+       FROM payments p JOIN invoices inv ON inv.id = p.invoice_id JOIN clients cl ON cl.id = inv.client_id
+      WHERE COALESCE(inv.data_scope, 'production') = 'production' AND COALESCE(cl.data_scope, 'production') = 'production') AS "received",
+    (SELECT COALESCE(SUM(cn.total_amount), 0) as v
+       FROM credit_notes cn JOIN invoices inv ON inv.id = cn.invoice_id
+      WHERE COALESCE(inv.data_scope, 'production') = 'production') AS "creditNotes",
+    (SELECT COALESCE(SUM(total_amount), 0) as v
+       FROM payroll_runs WHERE status IN ('approved','payment_pending','partially_paid','paid','closed','finalized') AND COALESCE(data_scope, 'production') = 'production') AS "payrollCost",
     (SELECT COALESCE(SUM(amount), 0) as v FROM expenses) AS "expenses"
   `).get();
   if (!totals) throw new Error("Finance totals unavailable");
