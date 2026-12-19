@@ -38,7 +38,8 @@ export function ClientEnquiriesPage() {
   const enquiriesQuery = useQuery({
     queryKey: ["client-enquiries"],
     queryFn: () => api<{ enquiries: Enquiry[] }>("/leads/my"),
-    refetchInterval: 2000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
 
   useEffect(() => {
@@ -56,7 +57,8 @@ export function ClientEnquiriesPage() {
     queryKey: ["client-enquiry-conversation", selectedId],
     queryFn: () => api<{ enquiry: Enquiry; messages: Message[] }>(`/leads/my/${selectedId}`),
     enabled: Boolean(selectedId),
-    refetchInterval: 2000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
 
   useEffect(() => {

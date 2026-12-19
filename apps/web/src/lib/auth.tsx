@@ -129,7 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === "visible" && getToken()) {
         void refresh();
       }
-    }, 20_000);
+    }, 120_000);
     return () => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("focus", onFocus);

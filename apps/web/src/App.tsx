@@ -266,8 +266,8 @@ function MaintenanceGate({ children }: { children: ReactNode }) {
     queryKey: ["public-maintenance"],
     queryFn: () =>
       api<{ maintenance: MaintenanceInfo; contact: MaintenanceContact }>("/public/maintenance"),
-    staleTime: 30_000,
-    refetchOnWindowFocus: true,
+    staleTime: 300_000,
+    refetchOnWindowFocus: false,
     retry: false,
   });
 

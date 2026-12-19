@@ -26,7 +26,8 @@ export function AnnouncementBanner({ location = "public_website" }: { location?:
   const { data } = useQuery({
     queryKey: ["public-announcements", location],
     queryFn: () => api<PublicAnnouncementsPayload>(`/public/announcements?location=${encodeURIComponent(location)}`),
-    refetchInterval: 45_000,
+    refetchInterval: 120_000,
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     retry: 0,
   });

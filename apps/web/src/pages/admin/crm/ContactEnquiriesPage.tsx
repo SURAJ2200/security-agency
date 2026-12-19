@@ -125,7 +125,8 @@ export function ContactEnquiriesPage() {
     queryKey: ["enquiry-conversation", selectedEnquiry?.id],
     queryFn: () => api<{ messages: ConversationMessage[] }>(`/leads/${selectedEnquiry!.id}/messages`),
     enabled: Boolean(selectedEnquiry?.id),
-    refetchInterval: 2000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
 
   const assignMutation = useMutation({
