@@ -114,7 +114,48 @@ export function RequestDeploymentPage() {
     }));
   }, [user]);
 
-  const set = (key: string, value: unknown) => setForm((f) => ({ ...f, [key]: value }));
+  const set = (key: string, value: unknown) => {
+    setError("");
+    setForm((f) => ({ ...f, [key]: value }));
+  };
+
+  const setInt = (key: string, raw: string, min: number, max: number) => {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isNaN(parsed)) {
+      set(key, min);
+      return;
+    }
+    set(key, Math.min(max, Math.max(min, parsed)));
+  };
+
+  const validateStep2 = (): string | null => {
+    if (form.organizationName.trim().length < 2) return "Enter organization name (at least 2 characters).";
+    if (form.contactName.trim().length < 2) return "Enter contact name (at least 2 characters).";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contactEmail.trim())) return "Enter a valid email address.";
+    if (form.contactPhone.trim().length < 8) return "Enter a valid phone number (at least 8 characters).";
+    if (form.locationAddress.trim().length < 5) return "Enter complete site address (at least 5 characters).";
+    if (form.city.trim().length < 2) return "Enter city name (at least 2 characters).";
+    if (form.state.trim().length < 2) return "Enter state name (at least 2 characters).";
+    const pinLen = form.pincode.trim().length;
+    if (pinLen < 4 || pinLen > 12) return "Enter a valid PIN code (4 to 12 characters).";
+    return null;
+  };
+
+  const validateStep3 = (): string | null => {
+    if (!Number.isInteger(form.guardsRequired) || form.guardsRequired < 0 || form.guardsRequired > 500) {
+      return "Security guards count must be between 0 and 500.";
+    }
+    if (!Number.isInteger(form.supervisorsRequired) || form.supervisorsRequired < 0 || form.supervisorsRequired > 100) {
+      return "Supervisors count must be between 0 and 100.";
+    }
+    if (!Number.isInteger(form.shiftDurationHours) || form.shiftDurationHours < 4 || form.shiftDurationHours > 24) {
+      return "Shift duration must be between 4 and 24 hours.";
+    }
+    if (!Number.isInteger(form.contractMonths) || form.contractMonths < 1 || form.contractMonths > 60) {
+      return "Contract duration must be between 1 and 60 months.";
+    }
+    return null;
+  };
 
   const submit = async () => {
     if (submitting) return;
@@ -217,7 +258,7 @@ export function RequestDeploymentPage() {
                 <h2 className="pub-h3 text-[#171717]">Organization &amp; location</h2>
                 <div className="grid gap-4 md:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">Organization</label>
+                    <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">Organization *</label>
                     <Input className="h-12 rounded-[4px] border-[#DEDEDA]" placeholder="Organization name" value={form.organizationName} onChange={(e) => set("organizationName", e.target.value)} />
                   </div>
                   <div>
@@ -249,9 +290,23 @@ export function RequestDeploymentPage() {
                     <Input className="h-12 rounded-[4px] border-[#DEDEDA]" placeholder="PIN code" value={form.pincode} onChange={(e) => set("pincode", e.target.value)} />
                   </div>
                 </div>
+                {error && <p role="alert" className="text-[14px] font-medium text-[#B42318]">{error}</p>}
                 <div className="flex flex-wrap gap-3">
-                  <PublicButton variant="secondary" onClick={() => setStep(1)}>Back</PublicButton>
-                  <PublicButton variant="primary" onClick={() => setStep(3)}>Continue</PublicButton>
+                  <PublicButton variant="secondary" onClick={() => { setError(""); setStep(1); }}>Back</PublicButton>
+                  <PublicButton
+                    variant="primary"
+                    onClick={() => {
+                      const err = validateStep2();
+                      if (err) {
+                        setError(err);
+                        return;
+                      }
+                      setError("");
+                      setStep(3);
+                    }}
+                  >
+                    Continue
+                  </PublicButton>
                 </div>
               </>
             )}
@@ -262,11 +317,11 @@ export function RequestDeploymentPage() {
                 <div className="grid gap-4 md:grid-cols-2">
                   <label className="text-[14px] font-medium text-[#171717]">
                     Security guards
-                    <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="number" min={0} value={form.guardsRequired} onChange={(e) => set("guardsRequired", Number(e.target.value))} />
+                    <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="number" min={0} max={500} value={form.guardsRequired} onChange={(e) => setInt("guardsRequired", e.target.value, 0, 500)} />
                   </label>
                   <label className="text-[14px] font-medium text-[#171717]">
                     Supervisors
-                    <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="number" min={0} value={form.supervisorsRequired} onChange={(e) => set("supervisorsRequired", Number(e.target.value))} />
+                    <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="number" min={0} max={100} value={form.supervisorsRequired} onChange={(e) => setInt("supervisorsRequired", e.target.value, 0, 100)} />
                   </label>
                   <label className="text-[14px] font-medium text-[#171717]">
                     Gender preference
@@ -279,7 +334,7 @@ export function RequestDeploymentPage() {
                   </label>
                   <label className="text-[14px] font-medium text-[#171717]">
                     Shift duration (hours)
-                    <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="number" min={4} max={24} value={form.shiftDurationHours} onChange={(e) => set("shiftDurationHours", Number(e.target.value))} />
+                    <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="number" min={4} max={24} value={form.shiftDurationHours} onChange={(e) => setInt("shiftDurationHours", e.target.value, 4, 24)} />
                   </label>
                   <label className="text-[14px] font-medium text-[#171717]">
                     Shift type
@@ -295,7 +350,7 @@ export function RequestDeploymentPage() {
                   </label>
                   <label className="text-[14px] font-medium text-[#171717]">
                     Contract duration (months)
-                    <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="number" min={1} value={form.contractMonths} onChange={(e) => set("contractMonths", Number(e.target.value))} />
+                    <input className="mt-1.5 h-12 w-full rounded-[4px] border border-[#DEDEDA] px-3 text-[15px]" type="number" min={1} max={60} value={form.contractMonths} onChange={(e) => setInt("contractMonths", e.target.value, 1, 60)} />
                   </label>
                   <div className="md:col-span-2">
                     <label className="mb-1.5 block text-[14px] font-medium text-[#171717]">Coverage notes</label>
@@ -306,9 +361,23 @@ export function RequestDeploymentPage() {
                     <Textarea className="rounded-[4px] border-[#DEDEDA]" placeholder="Any specific site training or language preferences" value={form.trainingRequirements} onChange={(e) => set("trainingRequirements", e.target.value)} />
                   </div>
                 </div>
+                {error && <p role="alert" className="text-[14px] font-medium text-[#B42318]">{error}</p>}
                 <div className="flex flex-wrap gap-3">
-                  <PublicButton variant="secondary" onClick={() => setStep(2)}>Back</PublicButton>
-                  <PublicButton variant="primary" onClick={() => setStep(4)}>Continue</PublicButton>
+                  <PublicButton variant="secondary" onClick={() => { setError(""); setStep(2); }}>Back</PublicButton>
+                  <PublicButton
+                    variant="primary"
+                    onClick={() => {
+                      const err = validateStep3();
+                      if (err) {
+                        setError(err);
+                        return;
+                      }
+                      setError("");
+                      setStep(4);
+                    }}
+                  >
+                    Continue
+                  </PublicButton>
                 </div>
               </>
             )}

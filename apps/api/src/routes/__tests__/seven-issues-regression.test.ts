@@ -156,6 +156,38 @@ describe("RajCommando Seven-Issue Regression Suite", () => {
     expect(tracked.request.status).toBe("submitted");
   });
 
+  it("accepts 24-hour shift duration, empty startDate, and coerced numeric fields on POST /api/deployment-requests", async () => {
+    mockStore.allRows.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM organizations")) return [{ id: "org_main" }];
+      return [];
+    });
+
+    const res = await app.request("/api/deployment-requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        industryType: "Industrial",
+        organizationName: "Bharat Steel Works",
+        contactName: "Vikram Singh",
+        contactEmail: "vikram@bharatsteel.example",
+        contactPhone: "9876543210",
+        locationAddress: "Phase 2, Industrial Area",
+        city: "Noida",
+        state: "UP",
+        pincode: "201305",
+        guardsRequired: "8",
+        supervisorsRequired: "1",
+        genderPreference: "any",
+        shiftDurationHours: 24,
+        shiftType: "rotational",
+        startDate: "",
+        contractMonths: "12",
+      }),
+    });
+
+    expect(res.status).toBe(201);
+  });
+
   // ── Issue 2: HR Dashboard -> Command Center & Organization Hierarchy + Save Feedback ──
   it("enforces Dashboard parent hierarchy over Command Center and Organization while preserving child config when restored", () => {
     const storedRolePerms = {

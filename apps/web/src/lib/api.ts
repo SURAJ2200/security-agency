@@ -54,6 +54,32 @@ export function getFriendlyErrorMessage(
   return fallback;
 }
 
+function extractApiErrorMessage(data: Record<string, unknown>): string {
+  if (typeof data.error === "string" && data.error.trim()) return data.error;
+  if (data.error && typeof data.error === "object") {
+    const flattened = data.error as {
+      formErrors?: unknown;
+      fieldErrors?: Record<string, unknown>;
+    };
+    const parts: string[] = [];
+    if (Array.isArray(flattened.formErrors)) {
+      for (const msg of flattened.formErrors) {
+        if (typeof msg === "string" && msg.trim()) parts.push(msg);
+      }
+    }
+    if (flattened.fieldErrors && typeof flattened.fieldErrors === "object") {
+      for (const [field, errs] of Object.entries(flattened.fieldErrors)) {
+        if (Array.isArray(errs) && typeof errs[0] === "string" && errs[0].trim()) {
+          parts.push(`${field}: ${errs[0]}`);
+        }
+      }
+    }
+    if (parts.length > 0) return parts.join("; ");
+  }
+  if (typeof data.message === "string" && data.message.trim()) return data.message;
+  return "Request failed";
+}
+
 export async function api<T = unknown>(
   path: string,
   options: RequestInit & { json?: unknown; timeoutMs?: number } = {},
@@ -148,7 +174,7 @@ export async function api<T = unknown>(
       }
     }
     throw new ApiError(
-      typeof data.error === "string" ? data.error : data.message || "Request failed",
+      extractApiErrorMessage(data as Record<string, unknown>),
       res.status,
       data,
       "HTTP",

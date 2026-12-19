@@ -146,29 +146,33 @@ deploymentRequestRoutes.post("/", async (c) => {
     ).run(id("lm_"), leadId, user?.id || null, leadMessage, ts);
   })();
 
-  await auditExtended({
-    actorUserId: user?.id || null,
-    action: "quote_request_created",
-    entityType: "deployment_request",
-    entityId: rowId,
-    organizationId: targetOrgId,
-    newValue: { code, leadId, leadCode, source: "Website – Request a Quote" },
-  });
+  try {
+    await auditExtended({
+      actorUserId: user?.id || null,
+      action: "quote_request_created",
+      entityType: "deployment_request",
+      entityId: rowId,
+      organizationId: targetOrgId,
+      newValue: { code, leadId, leadCode, source: "Website – Request a Quote" },
+    });
 
-  await Promise.all(
-    ["super_admin", "branch_admin", "sales_manager", "operations_manager"].map((role) =>
-      notifyRole(
-        role,
-        {
-          title: "New quote request received",
-          body: `${code} from ${d.organizationName} (${d.city}, ${d.state}) — Lead ${leadCode}`,
-          category: "lead",
-          meta: { id: rowId, code, leadId, leadCode, source: "Website – Request a Quote" },
-        },
-        targetOrgId,
+    await Promise.all(
+      ["super_admin", "branch_admin", "sales_manager", "operations_manager"].map((role) =>
+        notifyRole(
+          role,
+          {
+            title: "New quote request received",
+            body: `${code} from ${d.organizationName} (${d.city}, ${d.state}) — Lead ${leadCode}`,
+            category: "lead",
+            meta: { id: rowId, code, leadId, leadCode, source: "Website – Request a Quote" },
+          },
+          targetOrgId,
+        ),
       ),
-    ),
-  );
+    );
+  } catch (err) {
+    console.error("[deployment-requests] post-commit audit/notify failed:", err);
+  }
 
   return c.json(
     {
