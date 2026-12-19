@@ -446,7 +446,7 @@ clientCommercialRoutes.post("/deployment-requests", requireClientPerm("client.re
         `INSERT INTO leads (
            id, lead_code, name, organization, phone, email, service_requirement,
            industry, location, estimated_manpower, source, priority, status,
-           assigned_to, notes, deployment_request_id, customer_user_id, created_at, updated_at
+           assigned_to, message, deployment_request_id, customer_user_id, created_at, updated_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Client Portal', ?, 'new', NULL, ?, ?, ?, ?, ?)`,
       ).run(
         leadId,
@@ -460,7 +460,7 @@ clientCommercialRoutes.post("/deployment-requests", requireClientPerm("client.re
         `${d.location_address.trim()}, ${d.city.trim()}, ${d.state.trim()} - ${d.pincode.trim()}`,
         manpowerEst,
         d.priority,
-        d.site_requirements?.trim() || d.coverage_notes?.trim() || null,
+        d.site_requirements?.trim() || d.coverage_notes?.trim() || `${d.service_type.trim()} request (${reqCode})`,
         reqId,
         actor.id,
         ts,

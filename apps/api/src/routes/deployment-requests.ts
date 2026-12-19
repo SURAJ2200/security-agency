@@ -118,9 +118,9 @@ deploymentRequestRoutes.post("/", async (c) => {
     await db.prepare(
       `INSERT INTO leads (
         id, lead_code, name, email, phone, organization, industry, service_requirement,
-        estimated_manpower, location, priority, source, status, message, notes,
+        estimated_manpower, location, priority, source, status, message,
         deployment_request_id, customer_user_id, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'medium', 'Website – Request a Quote', 'new', ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'medium', 'Website – Request a Quote', 'new', ?, ?, ?, ?, ?)`,
     ).run(
       leadId,
       leadCode,
@@ -133,7 +133,6 @@ deploymentRequestRoutes.post("/", async (c) => {
       manpowerTotal,
       locationSummary,
       leadMessage,
-      d.siteRequirements || d.coverageNotes || null,
       rowId,
       user?.id || null,
       ts,
