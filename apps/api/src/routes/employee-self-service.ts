@@ -12,6 +12,12 @@ import {
 } from "../services/attendance-timesheet-engine.js";
 import { resolveDataScope } from "../services/data-isolation.js";
 import { addDaysIso, computeShiftDurationMinutes, toMinutes } from "../services/shift-scheduler.js";
+import {
+  buildPaginationMeta,
+  parsePagination,
+  pgIstDateExpr,
+  resolveOperationalShiftStatus,
+} from "../lib/timezone-and-pagination.js";
 
 export const employeeSelfServiceRoutes = new Hono();
 
@@ -438,6 +444,19 @@ employeeSelfServiceRoutes.get("/duty", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
   const today = getIstDate();
+  const from = c.req.query("from") || today;
+  const to = c.req.query("to");
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 120 });
+
+  let shiftWhere = `WHERE sh.employee_id = ? AND sh.shift_date >= ? AND sh.status NOT IN ('draft', 'cancelled')`;
+  const shiftParams: unknown[] = [empId, from];
+  if (to) {
+    shiftWhere += ` AND sh.shift_date <= ?`;
+    shiftParams.push(to);
+  }
+  const shiftCountRow = (await db
+    .prepare(`SELECT COUNT(*) as c FROM shifts sh ${shiftWhere}`)
+    .get(...shiftParams)) as { c: number } | undefined;
 
   const shiftsRaw = (await db
     .prepare(
@@ -454,18 +473,21 @@ employeeSelfServiceRoutes.get("/duty", async (c) => {
        JOIN clients cl ON cl.id = s.client_id
        LEFT JOIN deployments d ON d.id = sh.deployment_id
        LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
-       WHERE sh.employee_id = ? AND sh.shift_date >= ? AND sh.status NOT IN ('draft', 'cancelled')
+       ${shiftWhere}
        ORDER BY sh.shift_date ASC, sh.start_time ASC
-       LIMIT 60`,
+       LIMIT ? OFFSET ?`,
     )
-    .all(empId, today)) as Array<Record<string, any>>;
+    .all(...shiftParams, pagination.limit, pagination.offset)) as Array<Record<string, any>>;
 
   const shifts = shiftsRaw.map((s) => enrichShiftDuty(s)!);
   const todayDuties = shifts.filter((s) => String(s.shift_date).slice(0, 10) === today);
 
   const deploymentRaw = (await db
     .prepare(
-      `SELECT d.id, d.designation, d.shift_start, d.shift_end, d.start_date, d.end_date,
+      `SELECT d.id, d.designation,
+              COALESCE(sh.start_time, CASE WHEN d.pending_shift_assignment = 1 THEN NULL ELSE d.shift_start END) as shift_start,
+              COALESCE(sh.end_time, CASE WHEN d.pending_shift_assignment = 1 THEN NULL ELSE d.shift_end END) as shift_end,
+              d.start_date, d.end_date,
               d.pending_shift_assignment, d.supervisor_id,
               s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
               s.latitude, s.longitude, s.security_instructions,
@@ -475,10 +497,18 @@ employeeSelfServiceRoutes.get("/duty", async (c) => {
        JOIN client_sites s ON s.id = d.site_id
        JOIN clients cl ON cl.id = s.client_id
        LEFT JOIN employees sup ON sup.id = d.supervisor_id
+       LEFT JOIN LATERAL (
+         SELECT sh1.start_time, sh1.end_time
+         FROM shifts sh1
+         WHERE sh1.employee_id = d.employee_id AND sh1.site_id = d.site_id
+           AND sh1.shift_date >= ? AND sh1.status != 'cancelled'
+         ORDER BY sh1.shift_date ASC, sh1.start_time ASC
+         LIMIT 1
+       ) sh ON true
        WHERE d.employee_id = ? AND d.status = 'active'
        ORDER BY d.created_at DESC LIMIT 1`,
     )
-    .get(empId)) as Record<string, any> | undefined;
+    .get(today, empId)) as Record<string, any> | undefined;
 
   const activeDeployment = deploymentRaw
     ? { ...deploymentRaw, is_admin_managed: !deploymentRaw.supervisor_id && !deploymentRaw.supervisor_name }
@@ -494,7 +524,14 @@ employeeSelfServiceRoutes.get("/duty", async (c) => {
     )
     .all(empId);
 
-  return c.json({ today, shifts, todayDuties, activeDeployment, tasks });
+  return c.json({
+    today,
+    shifts,
+    todayDuties,
+    activeDeployment,
+    tasks,
+    pagination: buildPaginationMeta(Number(shiftCountRow?.c || 0), pagination.page, pagination.pageSize),
+  });
 });
 
 employeeSelfServiceRoutes.post("/duty/issues", async (c) => {
@@ -719,6 +756,8 @@ export async function performAttendanceCheck(userId: string, empId: string, type
 
   const recordedAt = nowIso();
   const attId = id("att_");
+  const isFlagged = validationStatus === "needs_review" ? 1 : 0;
+  const flagReason = isFlagged ? notes.join("; ") || "Exception verification required" : null;
 
   if (type === "check_in" && targetShift) {
     const rawShiftDur = computeShiftDurationMinutes(targetShift.start_time, targetShift.end_time);
@@ -732,8 +771,9 @@ export async function performAttendanceCheck(userId: string, empId: string, type
       `INSERT INTO attendance (
          id, employee_id, site_id, shift_id, deployment_id, client_id, supervisor_id,
          type, recorded_at, duty_date, scheduled_start_time, scheduled_end_time, scheduled_work_minutes,
-         server_validated, validation_status, latitude, longitude, accuracy_meters, qr_verified, late_minutes, notes
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'check_in', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+         server_validated, validation_status, flagged, flag_reason,
+         latitude, longitude, accuracy_meters, qr_verified, late_minutes, notes, data_scope
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'check_in', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       attId,
       empId,
@@ -748,12 +788,15 @@ export async function performAttendanceCheck(userId: string, empId: string, type
       targetShift.end_time,
       scheduledWorkMin,
       validationStatus,
+      isFlagged,
+      flagReason,
       data.latitude ?? null,
       data.longitude ?? null,
       data.accuracyMeters ?? null,
       qrVerified,
       lateMinutes,
       notes.join("; ") || null,
+      empScope,
     );
 
     await auditExtended({
@@ -814,8 +857,9 @@ export async function performAttendanceCheck(userId: string, empId: string, type
        id, employee_id, site_id, shift_id, deployment_id, client_id, supervisor_id,
        type, recorded_at, duty_date, scheduled_start_time, scheduled_end_time, scheduled_work_minutes,
        actual_work_minutes, short_minutes, potential_overtime_minutes, overtime_minutes,
-       server_validated, validation_status, latitude, longitude, accuracy_meters, qr_verified, notes, check_in_id
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'check_out', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+       server_validated, validation_status, flagged, flag_reason,
+       latitude, longitude, accuracy_meters, qr_verified, notes, check_in_id, data_scope
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'check_out', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     attId,
     empId,
@@ -834,19 +878,25 @@ export async function performAttendanceCheck(userId: string, empId: string, type
     potentialOvertimeMinutes,
     potentialOvertimeMinutes,
     validationStatus,
+    isFlagged,
+    flagReason,
     data.latitude ?? null,
     data.longitude ?? null,
     data.accuracyMeters ?? null,
     qrVerified,
     notes.join("; ") || null,
     openCheckIn!.id,
+    empScope,
   );
 
   // Pair check-in with check-out and propagate duration + pending verification status
   await db.prepare(
     `UPDATE attendance
      SET check_out_id = ?, actual_work_minutes = ?, short_minutes = ?,
-         potential_overtime_minutes = ?, overtime_minutes = ?, validation_status = ?
+         potential_overtime_minutes = ?, overtime_minutes = ?, validation_status = ?,
+         flagged = CASE WHEN flagged = 1 OR ? = 1 THEN 1 ELSE 0 END,
+         flag_reason = COALESCE(flag_reason, ?),
+         data_scope = COALESCE(data_scope, ?)
      WHERE id = ?`,
   ).run(
     attId,
@@ -855,6 +905,9 @@ export async function performAttendanceCheck(userId: string, empId: string, type
     potentialOvertimeMinutes,
     potentialOvertimeMinutes,
     validationStatus,
+    isFlagged,
+    flagReason,
+    empScope,
     openCheckIn!.id,
   );
 
@@ -1191,44 +1244,103 @@ employeeSelfServiceRoutes.get("/attendance/history", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
-  const history = await db.prepare(`
-    SELECT
-      (
-        SELECT COALESCE(json_agg(q ORDER BY q.recorded_at DESC), '[]'::json)
-        FROM (
-          SELECT a.id, a.type, a.recorded_at, a.duty_date, a.validation_status, a.verification_remarks, a.verified_at,
-                 a.scheduled_start_time, a.scheduled_end_time, a.scheduled_work_minutes,
-                 a.actual_work_minutes, a.short_minutes, a.potential_overtime_minutes,
-                 a.late_minutes, a.overtime_minutes, a.notes, a.source,
-                 s.name as site_name, cl.name as client_name, sh.name as shift_name
-          FROM attendance a
-          JOIN client_sites s ON s.id = a.site_id
-          LEFT JOIN clients cl ON cl.id = s.client_id
-          LEFT JOIN shifts sh ON sh.id = a.shift_id
-          WHERE a.employee_id = ?
-          ORDER BY a.recorded_at DESC
-          LIMIT 60
-        ) q
-      ) AS records,
-      (
-        SELECT COALESCE(json_agg(q ORDER BY q.created_at DESC), '[]'::json)
-        FROM (
-          SELECT id, shift_date, proposed_status, reason,
-                 status, requested_at as created_at
-          FROM attendance_corrections
-          WHERE employee_id = ?
-          ORDER BY requested_at DESC
-          LIMIT 20
-        ) q
-      ) AS corrections
-  `).get(empId, empId);
+  const month = c.req.query("month");
+  const statusFilter = c.req.query("status");
+  const from = c.req.query("from");
+  const to = c.req.query("to");
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 200 });
+  const dutyDateExpr = `COALESCE(NULLIF(a.duty_date, ''), ${pgIstDateExpr("a.recorded_at")})`;
 
-  if (!history) throw new Error("Attendance history unavailable");
+  let whereSql = ` WHERE a.employee_id = ?`;
+  const params: unknown[] = [empId];
+  if (month && /^\d{4}-\d{2}$/.test(month)) {
+    whereSql += ` AND substr(${dutyDateExpr}, 1, 7) = ?`;
+    params.push(month);
+  }
+  if (from) {
+    whereSql += ` AND ${dutyDateExpr} >= ?`;
+    params.push(from);
+  }
+  if (to) {
+    whereSql += ` AND ${dutyDateExpr} <= ?`;
+    params.push(to);
+  }
+  if (statusFilter && statusFilter !== "all") {
+    whereSql += ` AND a.validation_status = ?`;
+    params.push(statusFilter);
+  }
+  if (pagination.search) {
+    whereSql += ` AND (LOWER(COALESCE(s.name, '')) LIKE LOWER(?) OR LOWER(COALESCE(cl.name, '')) LIKE LOWER(?) OR LOWER(COALESCE(sh.name, '')) LIKE LOWER(?))`;
+    const pat = `%${pagination.search}%`;
+    params.push(pat, pat, pat);
+  }
 
-  const records = history.records ?? [];
-  const corrections = history.corrections ?? [];
+  const countRow = (await db
+    .prepare(
+      `SELECT COUNT(*) as c
+       FROM attendance a
+       JOIN client_sites s ON s.id = a.site_id
+       LEFT JOIN clients cl ON cl.id = s.client_id
+       LEFT JOIN shifts sh ON sh.id = a.shift_id
+       ${whereSql}`,
+    )
+    .get(...params)) as { c: number } | undefined;
 
-  return c.json({ records, corrections });
+  const rawRecords = (await db
+    .prepare(
+      `SELECT a.id, a.type, a.recorded_at, ${dutyDateExpr} as duty_date, a.validation_status, a.verification_remarks, a.verified_at,
+              a.scheduled_start_time, a.scheduled_end_time, a.scheduled_work_minutes,
+              a.actual_work_minutes, a.short_minutes, a.potential_overtime_minutes,
+              a.late_minutes, a.overtime_minutes, a.notes, a.source, a.check_in_id, a.check_out_id,
+              s.name as site_name, cl.name as client_name, sh.name as shift_name
+       FROM attendance a
+       JOIN client_sites s ON s.id = a.site_id
+       LEFT JOIN clients cl ON cl.id = s.client_id
+       LEFT JOIN shifts sh ON sh.id = a.shift_id
+       ${whereSql}
+       ORDER BY a.recorded_at DESC
+       LIMIT ? OFFSET ?`,
+    )
+    .all(...params, pagination.limit, pagination.offset)) as Array<Record<string, any>>;
+
+  const nowDate = new Date();
+  const records = rawRecords.map((r) => {
+    const isIncomplete = (r.type === "check_in" && !r.check_out_id) || (r.type === "check_out" && !r.check_in_id);
+    const op = resolveOperationalShiftStatus({
+      dutyDate: r.duty_date,
+      startTime: r.scheduled_start_time,
+      endTime: r.scheduled_end_time,
+      checkInIso: r.type === "check_in" ? r.recorded_at : r.check_in_id ? r.recorded_at : null,
+      checkOutIso: r.type === "check_out" ? r.recorded_at : null,
+      checkInVerificationStatus: r.type === "check_in" ? r.validation_status : r.check_in_id ? r.validation_status : null,
+      checkOutVerificationStatus: r.type === "check_out" ? r.validation_status : null,
+      now: nowDate,
+    });
+    return {
+      ...r,
+      is_incomplete: isIncomplete,
+      operational_status: op.operationalStatus,
+      operational_label: op.operationalLabel,
+      validation_status: isIncomplete && r.validation_status === "validated" ? "pending_verification" : r.validation_status,
+    };
+  });
+
+  const corrections = await db
+    .prepare(
+      `SELECT id, shift_date, proposed_status, reason, status, requested_at as created_at
+       FROM attendance_corrections
+       WHERE employee_id = ?
+       ORDER BY requested_at DESC
+       LIMIT 30`,
+    )
+    .all(empId);
+
+  return c.json({
+    records,
+    corrections,
+    timezone: "Asia/Kolkata",
+    pagination: buildPaginationMeta(Number(countRow?.c || 0), pagination.page, pagination.pageSize),
+  });
 });
 
 employeeSelfServiceRoutes.post("/attendance/corrections", async (c) => {
@@ -1353,6 +1465,35 @@ employeeSelfServiceRoutes.get("/salary", async (c) => {
   const empId = requireEmployeeIdentity(c);
   if (!empId) return c.json({ error: "Employee account not linked" }, 403);
 
+  const month = c.req.query("month");
+  const statusFilter = c.req.query("status");
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 100 });
+
+  let whereSql = `
+    WHERE p.employee_id = ?
+      AND COALESCE(p.is_draft, 0) = 0
+      AND pr.status IN ('approved', 'payment_pending', 'partially_paid', 'paid', 'closed', 'released', 'finalized')
+  `;
+  const params: unknown[] = [empId];
+  if (month && /^\d{4}-\d{2}$/.test(month)) {
+    whereSql += ` AND pr.period_month = ?`;
+    params.push(month);
+  }
+  if (statusFilter && statusFilter !== "all") {
+    whereSql += ` AND COALESCE(sp.status, p.payment_status, pr.status) = ?`;
+    params.push(statusFilter);
+  }
+
+  const countRow = (await db
+    .prepare(
+      `SELECT COUNT(*) as c
+       FROM payslips p
+       JOIN payroll_runs pr ON pr.id = p.payroll_run_id
+       LEFT JOIN salary_payments sp ON sp.payslip_id = p.id
+       ${whereSql}`,
+    )
+    .get(...params)) as { c: number } | undefined;
+
   // Strictly show only approved/paid own non-draft payslips; never expose draft or unrelated employee slips
   const payslips = await db
     .prepare(
@@ -1363,14 +1504,16 @@ employeeSelfServiceRoutes.get("/salary", async (c) => {
        FROM payslips p
        JOIN payroll_runs pr ON pr.id = p.payroll_run_id
        LEFT JOIN salary_payments sp ON sp.payslip_id = p.id
-       WHERE p.employee_id = ?
-         AND COALESCE(p.is_draft, 0) = 0
-         AND pr.status IN ('approved', 'payment_pending', 'partially_paid', 'paid', 'closed', 'released', 'finalized')
-       ORDER BY pr.period_month DESC`,
+       ${whereSql}
+       ORDER BY pr.period_month DESC
+       LIMIT ? OFFSET ?`,
     )
-    .all(empId);
+    .all(...params, pagination.limit, pagination.offset);
 
-  return c.json({ payslips });
+  return c.json({
+    payslips,
+    pagination: buildPaginationMeta(Number(countRow?.c || 0), pagination.page, pagination.pageSize),
+  });
 });
 
 employeeSelfServiceRoutes.post("/salary/complaint", async (c) => {

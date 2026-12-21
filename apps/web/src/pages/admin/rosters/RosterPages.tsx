@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Calendar, CheckCircle2, Clock, Moon, Plus, RefreshCw, Users, X } from "lucide-react";
+import { Calendar, CheckCircle2, Moon, Plus, RefreshCw, Users, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -23,6 +23,7 @@ import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useSubmissionLock } from "@/lib/submission-lock";
+import { todayIST } from "@/lib/utils";
 
 export function ShiftTemplatesPage() {
   const { can } = useAuth();
@@ -117,13 +118,17 @@ export function DutyRosterPage() {
   const { locked: savingBulk, run: runBulkSave } = useSubmissionLock();
 
   const [clientId, setClientId] = useState(searchParams.get("clientId") || "");
-  const [contractId, setContractId] = useState(searchParams.get("contractId") || "");
+  const [contractId] = useState(searchParams.get("contractId") || "");
   const [siteId, setSiteId] = useState(searchParams.get("siteId") || "");
   const [supervisorId, setSupervisorId] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [viewMode, setViewMode] = useState<"daily" | "weekly" | "monthly" | "all">("weekly");
   const [rosterTab, setRosterTab] = useState<"roster" | "pending">("roster");
-  const [focusDate, setFocusDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [presentationMode, setPresentationMode] = useState<"grouped" | "occurrences">("grouped");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [focusDate, setFocusDate] = useState(() => todayIST());
 
   const [showBuilder, setShowBuilder] = useState(searchParams.get("assign") === "1");
   const [builderClientId, setBuilderClientId] = useState(searchParams.get("clientId") || "");
@@ -165,7 +170,7 @@ export function DutyRosterPage() {
   });
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["roster-shifts", clientId, siteId, supervisorId, employeeId, dateRange.from, dateRange.to],
+    queryKey: ["roster-shifts", clientId, siteId, supervisorId, employeeId, dateRange.from, dateRange.to, searchQuery, page, pageSize],
     queryFn: () => {
       const qs = new URLSearchParams();
       if (clientId) qs.set("clientId", clientId);
@@ -174,7 +179,15 @@ export function DutyRosterPage() {
       if (employeeId) qs.set("employeeId", employeeId);
       if (dateRange.from) qs.set("from", dateRange.from);
       if (dateRange.to) qs.set("to", dateRange.to);
-      return api<{ shifts: any[]; pendingDeployments: any[] }>(`/rosters/shifts?${qs.toString()}`);
+      if (searchQuery.trim()) qs.set("search", searchQuery.trim());
+      qs.set("page", String(page));
+      qs.set("pageSize", String(pageSize));
+      return api<{
+        shifts: any[];
+        shiftGroups?: any[];
+        pendingDeployments: any[];
+        pagination?: { total: number; page: number; pageSize: number; totalPages: number; hasMore: boolean };
+      }>(`/rosters/shifts?${qs.toString()}`);
     },
   });
 
@@ -197,7 +210,7 @@ export function DutyRosterPage() {
     if (!builderSiteId && builderCtx.selectedSiteId) setBuilderSiteId(builderCtx.selectedSiteId);
     const cStart = String(builderCtx.contract.start_date || "").slice(0, 10);
     const cEnd = String(builderCtx.contract.end_date || "").slice(0, 10);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayIST();
     const defStart = cStart > today ? cStart : today <= cEnd ? today : cStart;
     setGroups((prev) => (prev.length ? prev : [createEmptyShiftGroup(defStart, cEnd, "06:00", "14:00")]));
   }, [builderCtx, builderContractId, builderSiteId]);
@@ -307,7 +320,9 @@ export function DutyRosterPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const shifts = data?.shifts ?? [];
+  const shifts = useMemo(() => data?.shifts ?? [], [data?.shifts]);
+  const shiftGroupsSummary = data?.shiftGroups ?? [];
+  const rosterPagination = data?.pagination;
   const pendingDeployments = data?.pendingDeployments ?? [];
 
   // Group shifts by Client · Site · Date · Shift Interval · Supervisor
@@ -341,7 +356,7 @@ export function DutyRosterPage() {
     return Array.from(m.entries());
   }, [shifts]);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIST();
 
   return (
     <div className="space-y-6">
@@ -440,7 +455,7 @@ export function DutyRosterPage() {
                 allowSupervisorScheduling={true}
                 minDate={String(builderCtx?.contract?.start_date || "").slice(0, 10)}
                 maxDate={String(builderCtx?.contract?.end_date || "").slice(0, 10)}
-                defaultStart={groups[0]?.effectiveStart || new Date().toISOString().slice(0, 10)}
+                defaultStart={groups[0]?.effectiveStart || todayIST()}
                 defaultEnd={groups[0]?.effectiveEnd || String(builderCtx?.contract?.end_date || "").slice(0, 10)}
               />
               <div className="flex justify-end gap-2 border-t border-navy/10 pt-3">
@@ -463,7 +478,7 @@ export function DutyRosterPage() {
               variant={rosterTab === "roster" ? "default" : "outline"}
               onClick={() => setRosterTab("roster")}
             >
-              Scheduled Roster ({shifts.length})
+              Scheduled Roster ({rosterPagination?.total ?? shifts.length})
             </Button>
             <Button
               size="sm"
@@ -472,24 +487,52 @@ export function DutyRosterPage() {
             >
               Pending Shift Assignments ({pendingDeployments.length})
             </Button>
+            {rosterTab === "roster" && (
+              <>
+                <Button
+                  size="sm"
+                  variant={presentationMode === "grouped" ? "default" : "outline"}
+                  onClick={() => setPresentationMode("grouped")}
+                >
+                  Grouped Schedules ({shiftGroupsSummary.length})
+                </Button>
+                <Button
+                  size="sm"
+                  variant={presentationMode === "occurrences" ? "default" : "outline"}
+                  onClick={() => setPresentationMode("occurrences")}
+                >
+                  Daily Occurrences
+                </Button>
+              </>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {(["daily", "weekly", "monthly", "all"] as const).map((vm) => (
-              <Button key={vm} size="sm" variant={viewMode === vm ? "default" : "outline"} onClick={() => setViewMode(vm)}>
+              <Button key={vm} size="sm" variant={viewMode === vm ? "default" : "outline"} onClick={() => { setViewMode(vm); setPage(1); }}>
                 {vm.charAt(0).toUpperCase() + vm.slice(1)}
               </Button>
             ))}
-            <Input type="date" className="h-9 w-40" value={focusDate} onChange={(e) => setFocusDate(e.target.value)} />
+            <Input type="date" className="h-9 w-40" value={focusDate} onChange={(e) => { setFocusDate(e.target.value); setPage(1); }} />
           </div>
         </div>
 
-        <div className="grid gap-2 md:grid-cols-4">
+        <div className="grid gap-2 md:grid-cols-6">
+          <Input
+            className="h-9"
+            placeholder="Search employee, site, shift..."
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setPage(1);
+            }}
+          />
           <select
             className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
             value={clientId}
             onChange={(e) => {
               setClientId(e.target.value);
               setSiteId("");
+              setPage(1);
             }}
           >
             <option value="">All Clients</option>
@@ -500,7 +543,7 @@ export function DutyRosterPage() {
           <select
             className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
             value={siteId}
-            onChange={(e) => setSiteId(e.target.value)}
+            onChange={(e) => { setSiteId(e.target.value); setPage(1); }}
           >
             <option value="">All Sites</option>
             {(sitesData?.sites || [])
@@ -512,7 +555,7 @@ export function DutyRosterPage() {
           <select
             className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
             value={supervisorId}
-            onChange={(e) => setSupervisorId(e.target.value)}
+            onChange={(e) => { setSupervisorId(e.target.value); setPage(1); }}
           >
             <option value="">All Supervisors</option>
             <option value="admin_managed">Admin-Managed Only</option>
@@ -523,13 +566,29 @@ export function DutyRosterPage() {
           <select
             className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
             value={employeeId}
-            onChange={(e) => setEmployeeId(e.target.value)}
+            onChange={(e) => { setEmployeeId(e.target.value); setPage(1); }}
           >
             <option value="">All Employees</option>
             {employeeFilterOptions.map(([id, name]) => (
               <option key={id} value={id}>{name}</option>
             ))}
           </select>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setClientId("");
+              setSiteId("");
+              setSupervisorId("");
+              setEmployeeId("");
+              setSearchQuery("");
+              setFocusDate(todayIST());
+              setViewMode("weekly");
+              setPage(1);
+            }}
+          >
+            Clear Filters
+          </Button>
         </div>
       </Card>
 
@@ -650,6 +709,61 @@ export function DutyRosterPage() {
           <ListSkeleton rows={5} />
         ) : error ? (
           <Card className="border-rose-300 bg-rose-50 p-4 text-rose-700">{(error as Error).message}</Card>
+        ) : presentationMode === "grouped" && shiftGroupsSummary.length > 0 ? (
+          <Card className="overflow-x-auto p-0">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-navy/10 bg-slate-50 text-xs uppercase text-slategray">
+                <tr>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Client &amp; Site</th>
+                  <th className="px-4 py-3">Shift Timing</th>
+                  <th className="px-4 py-3">Effective Period</th>
+                  <th className="px-4 py-3">Occurrences</th>
+                  <th className="px-4 py-3">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-navy/10">
+                {shiftGroupsSummary.map((g: any, idx: number) => (
+                  <tr key={`${g.group_key}-${idx}`} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-navy">{g.employee_name || "Uncovered"}</p>
+                      <p className="font-mono text-xs text-slategray">{g.employee_code || "—"} {g.designation ? `· ${g.designation}` : ""}</p>
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <p className="font-semibold text-navy">{g.client_name}</p>
+                      <p className="text-slategray">{g.site_name} · Sup: {g.supervisor_name || "Admin"}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-navy">{g.shift_name || `${g.start_time}–${g.end_time}`}</p>
+                      <div className="flex items-center gap-1.5 font-mono text-xs text-royal">
+                        <span>{g.start_time}–{g.end_time}</span>
+                        {g.is_overnight && <Badge variant="warning">Overnight</Badge>}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-slategray">
+                      {g.effective_start_date} → {g.effective_end_date}
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <Badge variant="default">{g.occurrence_count} shifts</Badge>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          if (g.employee_id) setEmployeeId(g.employee_id);
+                          setPresentationMode("occurrences");
+                          setPage(1);
+                        }}
+                      >
+                        View Shifts
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
         ) : groupedBlocks.length === 0 ? (
           <Card className="p-8 text-center text-sm text-slategray">
             No scheduled shifts found for the selected filters. Click <b>Add Shift</b> above to create shift groups.
@@ -764,6 +878,26 @@ export function DutyRosterPage() {
                 </Card>
               );
             })}
+            {rosterPagination && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-navy/10 bg-slate-50 px-4 py-2.5 text-xs text-slategray">
+                <span>
+                  Showing {rosterPagination.total === 0 ? 0 : (rosterPagination.page - 1) * rosterPagination.pageSize + 1}–{Math.min(rosterPagination.total, rosterPagination.page * rosterPagination.pageSize)} of {rosterPagination.total} shifts
+                </span>
+                <div className="flex items-center gap-2">
+                  <select
+                    className="h-7 rounded border border-navy/15 bg-white px-1.5 text-xs"
+                    value={pageSize}
+                    onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+                  >
+                    {[10, 25, 50, 100].map((sz) => (
+                      <option key={sz} value={sz}>{sz} / page</option>
+                    ))}
+                  </select>
+                  <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Previous</Button>
+                  <Button size="sm" variant="outline" disabled={!rosterPagination.hasMore} onClick={() => setPage((p) => p + 1)}>Next</Button>
+                </div>
+              </div>
+            )}
           </div>
         )
       )}

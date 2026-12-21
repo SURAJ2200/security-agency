@@ -1,0 +1,24 @@
+{
+  "modules": [
+    "organization-access.sql",
+    "clients-workforce.sql",
+    "sales-crm.sql",
+    "deployment-attendance.sql",
+    "payroll-finance-inventory.sql",
+    "recruitment-compliance.sql",
+    "platform-admin-comms.sql",
+    "hr-and-operations.sql",
+    "client-portal.sql",
+    "rbac-employee-portal.sql",
+    "supervisor-portal.sql",
+    "schema-extensions.sql",
+    "client-sales-integration.sql",
+    "operational-indexes-messaging.sql",
+    "attendance-workflow.sql",
+    "timesheets-payroll-automation.sql",
+    "cron-reliability.sql",
+    "attendance-stabilization.sql",
+    "sequential-display-ids.sql",
+    "performance-and-stabilization-indexes.sql"
+  ]
+}

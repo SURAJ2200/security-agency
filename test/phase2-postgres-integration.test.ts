@@ -64,9 +64,9 @@ describe("Phase 2 — Complete Real PostgreSQL Automation, Concurrency & Scenari
     db = dbMod.db;
     pool = dbMod.pool;
 
-    // Load baseline schema + all additive Phase 1 & Phase 2 migrations
+    // Load the ordered schema modules + additive Phase 1 & Phase 2 migrations
+    await dbMod.initSchema();
     const files = [
-      "apps/api/src/db/schema.sql",
       "supabase/migrations/20261216000001_simplified_operational_workflow.sql",
       "supabase/migrations/20261216000002_phase2_attendance_payroll_automation.sql",
       "supabase/migrations/20261217000001_cron_reliability_and_dirty_queue.sql",

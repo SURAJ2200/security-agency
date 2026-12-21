@@ -1,0 +1,70 @@
+{
+  "generatedAt": "2026-12-21T08:26:52.180Z",
+  "startedAt": "2026-12-21T08:24:38.143Z",
+  "total": 9,
+  "passed": 9,
+  "failed": 0,
+  "skipped": 0,
+  "steps": [
+    {
+      "name": "Full Monorepo Build",
+      "status": "passed",
+      "durationMs": 21217,
+      "exitCode": 0,
+      "summary": "apps/web build: dist/assets/vendor-react-CsSLALm8.js                                430.92 kB │ gzip: 129.53 kB\napps/web build: dist/assets/vendor-charts-DzMBDiUa.js                               436.02 kB │ gzip: 125.16 kB\napps/web build: ✓ built in 2.17s\napps/web build: PWA v2.0.0\napps/web build: mode      generateSW\napps/web build: precache  184 entries (4180.87 KiB)\napps/web build: files generated\napps/web build:   dist/sw.js\napps/web build:   dist/workbox-701d4355.js\napps/web build: Done\napps/api build: Done\n",
+      "error": null
+    },
+    {
+      "name": "Workspace ESLint & Oxlint",
+      "status": "passed",
+      "durationMs": 1790,
+      "exitCode": 0,
+      "summary": "apps/web lint:  1479 |     if (initialRequestId) {\napps/web lint:  1480 |       setFormMode(\"create\");\napps/web lint:       :       ^^^^^|^^^^^\napps/web lint:       :            `-- Avoid calling setState() directly within an effect\napps/web lint:  1481 |       setEditingQuote(null);\napps/web lint:       `----\napps/web lint:   help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.\napps/web lint:   note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect\napps/web lint: Found 87 warnings and 0 errors.\napps/web lint: Finished in 355ms on 120 files with 116 rules using 8 threads.\napps/web lint: Done\n",
+      "error": null
+    },
+    {
+      "name": "API Unit & Real PostgreSQL Test Suite",
+      "status": "passed",
+      "durationMs": 95380,
+      "exitCode": 0,
+      "summary": " ✓ src/routes/__tests__/phase2-calculation-financial.test.ts (7 tests) 8ms\n ✓ src/routes/__tests__/typography-readability.test.ts (4 tests) 6ms\n ✓ src/routes/__tests__/careers-content.test.ts (4 tests) 7ms\n ✓ src/routes/__tests__/pwa-phase3.test.ts (7 tests) 6ms\n ✓ src/routes/__tests__/rebrand-migration.test.ts (4 tests) 5ms\n\n Test Files  20 passed (20)\n      Tests  114 passed (114)\n   Start at  13:55:02\n   Duration  94.14s (transform 2.13s, setup 0ms, collect 5.47s, tests 83.18s, environment 5ms, prepare 2.15s)\n\n",
+      "error": null
+    },
+    {
+      "name": "Public Landing Page renders cleanly",
+      "status": "passed",
+      "durationMs": 436,
+      "error": null
+    },
+    {
+      "name": "Admin Duty Roster renders Grouped Schedules & Pagination (BUG-013)",
+      "status": "passed",
+      "durationMs": 837,
+      "error": null
+    },
+    {
+      "name": "Admin Consolidated Attendance renders All Dates & Outstanding Requests (BUG-006/007/008)",
+      "status": "passed",
+      "durationMs": 578,
+      "error": null
+    },
+    {
+      "name": "Supervisor My Guards shows authoritative 20:00-08:00 shift (BUG-001/004/005)",
+      "status": "passed",
+      "durationMs": 557,
+      "error": null
+    },
+    {
+      "name": "Employee Attendance History formats timestamps in IST (BUG-003)",
+      "status": "passed",
+      "durationMs": 618,
+      "error": null
+    },
+    {
+      "name": "Client Workforce shows authoritative 20:00-08:00 shift (BUG-001)",
+      "status": "passed",
+      "durationMs": 546,
+      "error": null
+    }
+  ]
+}

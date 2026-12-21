@@ -1,4 +1,4 @@
-import { applyManualAttendanceEntry, isAttendancePeriodFinalizedForScope } from "../services/attendance-integrity.js";
+import { applyManualAttendanceEntry, evaluateAttendanceFlaggedException, isAttendancePeriodFinalizedForScope } from "../services/attendance-integrity.js";
 import { Hono } from "hono";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAdmin, requirePermission, isOrgWideUser, assertBranchAccess } from "../middleware/auth.js";
@@ -7,6 +7,7 @@ import { auditExtended } from "../services/audit.js";
 import { resolveDataScope } from "../services/data-isolation.js";
 import { dispatchNotifications, type NotifyInput } from "../services/notifications.js";
 import { finalizeAttendancePeriodForScope } from "../services/payroll-engine.js";
+import { buildPaginationMeta, currentMonthInTimezone, paginateArray, parsePagination, pgIstDateExpr, resolveOperationalShiftStatus, todayInTimezone } from "../lib/timezone-and-pagination.js";
 
 export const attendanceAdminRoutes = new Hono();
 
@@ -132,6 +133,24 @@ attendanceAdminRoutes.post(
         if (!pairedCo) {
           return { statusCode: 409 as const, error: "Cannot approve incomplete attendance: check-out is missing" };
         }
+      }
+      if (decision === "approved" && att.type === "check_out" && !att.check_in_id) {
+        const pairedCi = await db.prepare(`SELECT id FROM attendance WHERE check_out_id = ? AND type = 'check_in' LIMIT 1`).get(att.id);
+        if (!pairedCi) {
+          return { statusCode: 409 as const, error: "Cannot approve incomplete attendance: check-in is missing" };
+        }
+      }
+
+      const linkedId = att.check_in_id || att.check_out_id;
+      const linkedRow = linkedId
+        ? ((await db.prepare(`SELECT * FROM attendance WHERE id = ?`).get(linkedId)) as Record<string, any> | undefined)
+        : null;
+      const flagCheck = evaluateAttendanceFlaggedException(att, linkedRow);
+      if (flagCheck.flagged && remarks.length < 3) {
+        return {
+          statusCode: 400 as const,
+          error: `A meaningful reason (min 3 chars) is required to ${decision === "approved" ? "approve" : "reject"} flagged/exception attendance (${flagCheck.reasons.join("; ")})`,
+        };
       }
 
       const date = String(att.duty_date || new Date(att.recorded_at)
@@ -263,7 +282,7 @@ attendanceAdminRoutes.post(
     }
 
     const notificationDelivery = await dispatchNotifications(notificationsToSend);
-    const scopeRes = await db.prepare(`SELECT e.data_scope, COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) as d FROM attendance a JOIN employees e ON e.id = a.employee_id WHERE a.id = ?`).get(attId) as { data_scope?: string; d?: string } | undefined;
+    const scopeRes = await db.prepare(`SELECT e.data_scope, COALESCE(NULLIF(a.duty_date, ''), ${pgIstDateExpr("a.recorded_at")}) as d FROM attendance a JOIN employees e ON e.id = a.employee_id WHERE a.id = ?`).get(attId) as { data_scope?: string; d?: string } | undefined;
     if (scopeRes?.d && user.organization_id) {
       await syncDailyTimesheetsForScope({
         organizationId: user.organization_id,
@@ -291,7 +310,7 @@ attendanceAdminRoutes.post(
     const remarks = String(body.remarks || "").trim();
     if (!ids.length) return c.json({ error: "Select at least one attendance record" }, 400);
     if (!["approved", "rejected"].includes(decision || "")) return c.json({ error: "Invalid review decision" }, 400);
-    if (decision === "rejected" && !remarks) return c.json({ error: "Rejection reason is required" }, 400);
+    if (decision === "rejected" && remarks.length < 3) return c.json({ error: "Rejection reason is required (min 3 chars)" }, 400);
 
     const status = decision === "approved" ? "validated" : "rejected";
     const verifiedAt = nowIso();
@@ -299,7 +318,7 @@ attendanceAdminRoutes.post(
     const processed: string[] = [];
     const skipped: Array<{ id: string; reason: string }> = [];
 
-    await db.transaction(async () => {
+    const txResult = await db.transaction(async () => {
       for (const attId of ids) {
         const att = (await db
           .prepare(
@@ -330,6 +349,22 @@ attendanceAdminRoutes.post(
             skipped.push({ id: attId, reason: "Incomplete: check-out missing" });
             continue;
           }
+        }
+        if (decision === "approved" && att.type === "check_out" && !att.check_in_id) {
+          const pairedCi = await db.prepare(`SELECT id FROM attendance WHERE check_out_id = ? AND type = 'check_in' LIMIT 1`).get(att.id);
+          if (!pairedCi) {
+            skipped.push({ id: attId, reason: "Incomplete: check-in missing" });
+            continue;
+          }
+        }
+        const linkedId = att.check_in_id || att.check_out_id;
+        const linkedRow = linkedId
+          ? ((await db.prepare(`SELECT * FROM attendance WHERE id = ?`).get(linkedId)) as Record<string, any> | undefined)
+          : null;
+        const flagCheck = evaluateAttendanceFlaggedException(att, linkedRow);
+        if (flagCheck.flagged && remarks.length < 3) {
+          skipped.push({ id: attId, reason: "Reason required for flagged/exception attendance" });
+          continue;
         }
         const date = String(att.duty_date || new Date(att.recorded_at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })).slice(0, 10);
         const empScope = resolveDataScope(att.data_scope);
@@ -391,6 +426,12 @@ attendanceAdminRoutes.post(
     })();
 
     const notificationDelivery = await dispatchNotifications(notificationsToSend);
+    if (processed.length === 0 && skipped.some((s) => s.reason.toLowerCase().includes("flagged"))) {
+      return c.json(
+        { error: "A meaningful reason (min 3 chars) is required to approve or reject flagged attendance", processed, skipped },
+        400,
+      );
+    }
     return c.json({ ok: true, processed, skipped, notificationDelivery });
   },
 );
@@ -398,6 +439,7 @@ attendanceAdminRoutes.post(
 attendanceAdminRoutes.get("/consolidated", requirePermission("attendance", "view"), async (c) => {
   const user = c.get("user");
   const tab = c.req.query("tab") || "today";
+  const allDates = c.req.query("allDates") === "true" || c.req.query("allDates") === "1";
   const date = c.req.query("date");
   const from = c.req.query("from");
   const to = c.req.query("to");
@@ -407,29 +449,89 @@ attendanceAdminRoutes.get("/consolidated", requirePermission("attendance", "view
   const employeeId = c.req.query("employeeId");
   const shiftId = c.req.query("shiftId");
   const status = c.req.query("status");
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const flaggedOnly = c.req.query("flagged") === "true" || c.req.query("flagged") === "1";
+  const isExport = c.req.query("export") === "true" || c.req.query("export") === "1";
+  const today = todayInTimezone();
+  const pagination = parsePagination(c.req.query(), {
+    defaultPageSize: 25,
+    maxPageSize: isExport ? 5000 : 100,
+    sortAllowlist: ["recorded_at", "duty_date", "employee_name", "site_name"],
+    defaultSortBy: "recorded_at",
+    defaultSortDir: "desc",
+  });
+
+  const dutyDateExpr = `COALESCE(NULLIF(a.duty_date, ''), ${pgIstDateExpr("a.recorded_at")})`;
 
   const orgWide = await isOrgWideUser(user);
-  let sql = `
-    SELECT a.id, a.employee_id, a.site_id, a.shift_id, a.deployment_id,
-           COALESCE(a.client_id, s.client_id) as client_id,
-           COALESCE(a.supervisor_id, sh.supervisor_id, d.supervisor_id) as supervisor_id,
-           a.type, a.recorded_at, COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) as duty_date,
-           COALESCE(a.scheduled_start_time, sh.start_time) as scheduled_start_time,
-           COALESCE(a.scheduled_end_time, sh.end_time) as scheduled_end_time,
-           a.scheduled_work_minutes, a.actual_work_minutes, a.short_minutes, a.potential_overtime_minutes,
-           a.overtime_minutes, a.late_minutes,
-           a.latitude, a.longitude, a.accuracy_meters, a.qr_verified,
-           a.source, a.validation_status, a.flagged, a.flag_reason,
-           a.verified_by, a.verified_at, a.verification_remarks,
-           a.check_in_id, a.check_out_id,
-           e.employee_code, e.full_name, e.designation, e.photo_url,
-           s.name as site_name, cl.name as client_name,
-           sup.full_name as supervisor_name,
-           sh.name as shift_name,
-           verifier.full_name as verified_by_name,
-           ci.recorded_at as paired_check_in_at, ci.latitude as check_in_lat, ci.longitude as check_in_lng, ci.accuracy_meters as check_in_accuracy,
-           co.recorded_at as paired_check_out_at, co.latitude as check_out_lat, co.longitude as check_out_lng, co.accuracy_meters as check_out_accuracy
+  let whereSql = `
+    WHERE e.organization_id = ?
+      AND (a.type = 'check_out' OR (a.type = 'check_in' AND a.check_out_id IS NULL))
+  `;
+  const params: unknown[] = [user.organization_id];
+  if (!orgWide) {
+    whereSql += ` AND e.branch_id = ?`;
+    params.push(user.branch_id ?? null);
+  }
+  if (!allDates) {
+    if (tab === "today" && !from && !to) {
+      whereSql += ` AND ${dutyDateExpr} = ?`;
+      params.push(date || today);
+    } else if (date) {
+      whereSql += ` AND ${dutyDateExpr} = ?`;
+      params.push(date);
+    }
+  }
+  if (from) {
+    whereSql += ` AND ${dutyDateExpr} >= ?`;
+    params.push(from);
+  }
+  if (to) {
+    whereSql += ` AND ${dutyDateExpr} <= ?`;
+    params.push(to);
+  }
+  if (tab === "pending" || tab === "outstanding") {
+    whereSql += ` AND a.validation_status IN ('pending', 'needs_review', 'pending_verification')`;
+  } else if (tab === "approved") {
+    whereSql += ` AND a.validation_status = 'validated' AND NOT (a.type = 'check_in' AND a.check_out_id IS NULL) AND NOT (a.type = 'check_out' AND a.check_in_id IS NULL)`;
+  } else if (tab === "rejected") {
+    whereSql += ` AND a.validation_status = 'rejected'`;
+  } else if (tab === "incomplete") {
+    whereSql += ` AND ((a.type = 'check_in' AND a.check_out_id IS NULL) OR (a.type = 'check_out' AND a.check_in_id IS NULL))`;
+  }
+  if (clientId && clientId !== "all") {
+    whereSql += ` AND s.client_id = ?`;
+    params.push(clientId);
+  }
+  if (siteId && siteId !== "all") {
+    whereSql += ` AND a.site_id = ?`;
+    params.push(siteId);
+  }
+  if (supervisorId && supervisorId !== "all") {
+    whereSql += ` AND COALESCE(a.supervisor_id, sh.supervisor_id, d.supervisor_id) = ?`;
+    params.push(supervisorId);
+  }
+  if (employeeId && employeeId !== "all") {
+    whereSql += ` AND a.employee_id = ?`;
+    params.push(employeeId);
+  }
+  if (shiftId && shiftId !== "all") {
+    whereSql += ` AND a.shift_id = ?`;
+    params.push(shiftId);
+  }
+  if (status && status !== "all") {
+    whereSql += ` AND a.validation_status = ?`;
+    params.push(status);
+  }
+  if (flaggedOnly) {
+    whereSql += ` AND (a.flagged = 1 OR a.validation_status = 'needs_review' OR a.flag_reason IS NOT NULL)`;
+  }
+  if (pagination.search) {
+    whereSql += ` AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(COALESCE(s.name, '')) LIKE LOWER(?) OR LOWER(COALESCE(cl.name, '')) LIKE LOWER(?))`;
+    const pat = `%${pagination.search}%`;
+    params.push(pat, pat, pat, pat);
+  }
+
+  const fromJoin = `
     FROM attendance a
     JOIN employees e ON e.id = a.employee_id
     JOIN client_sites s ON s.id = a.site_id
@@ -440,100 +542,145 @@ attendanceAdminRoutes.get("/consolidated", requirePermission("attendance", "view
     LEFT JOIN users verifier ON verifier.id = a.verified_by
     LEFT JOIN attendance ci ON ci.id = a.check_in_id
     LEFT JOIN attendance co ON co.id = a.check_out_id
-    WHERE e.organization_id = ?
-      AND (a.type = 'check_out' OR (a.type = 'check_in' AND a.check_out_id IS NULL))
   `;
-  const params: unknown[] = [user.organization_id];
-  if (!orgWide) {
-    sql += ` AND e.branch_id = ?`;
-    params.push(user.branch_id ?? null);
-  }
-  if (tab === "today") {
-    sql += ` AND COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) = ?`;
-    params.push(date || today);
-  } else if (date) {
-    sql += ` AND COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) = ?`;
-    params.push(date);
-  }
-  if (from) {
-    sql += ` AND COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) >= ?`;
-    params.push(from);
-  }
-  if (to) {
-    sql += ` AND COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) <= ?`;
-    params.push(to);
-  }
-  if (tab === "pending") {
-    sql += ` AND a.validation_status IN ('pending', 'needs_review', 'pending_verification')`;
-  } else if (tab === "approved") {
-    sql += ` AND a.validation_status = 'validated'`;
-  } else if (tab === "rejected") {
-    sql += ` AND a.validation_status = 'rejected'`;
-  } else if (tab === "incomplete") {
-    sql += ` AND a.type = 'check_in' AND a.check_out_id IS NULL`;
-  }
-  if (clientId) {
-    sql += ` AND s.client_id = ?`;
-    params.push(clientId);
-  }
-  if (siteId) {
-    sql += ` AND a.site_id = ?`;
-    params.push(siteId);
-  }
-  if (supervisorId) {
-    sql += ` AND COALESCE(a.supervisor_id, sh.supervisor_id, d.supervisor_id) = ?`;
-    params.push(supervisorId);
-  }
-  if (employeeId) {
-    sql += ` AND a.employee_id = ?`;
-    params.push(employeeId);
-  }
-  if (shiftId) {
-    sql += ` AND a.shift_id = ?`;
-    params.push(shiftId);
-  }
-  if (status && status !== "all") {
-    sql += ` AND a.validation_status = ?`;
-    params.push(status);
-  }
 
-  sql += ` ORDER BY a.recorded_at DESC LIMIT 300`;
-  const rows = (await db.prepare(sql).all(...params)) as Array<Record<string, any>>;
+  const sortMap: Record<string, string> = {
+    recorded_at: "a.recorded_at",
+    duty_date: dutyDateExpr,
+    employee_name: "e.full_name",
+    site_name: "s.name",
+  };
+  const sortCol = sortMap[pagination.sortBy] || "a.recorded_at";
+  const orderSql = `ORDER BY ${sortCol} ${pagination.sortDir.toUpperCase()}, a.id DESC`;
 
+  const countRow = (await db
+    .prepare(`SELECT COUNT(*) as c ${fromJoin} ${whereSql}`)
+    .get(...params)) as { c: number } | undefined;
+  const total = Number(countRow?.c || 0);
+
+  // Dedicated outstanding pending counter independent of date filter (BUG-007)
+  const outstandingRow = (await db
+    .prepare(
+      `SELECT COUNT(*) as c
+       FROM attendance a
+       JOIN employees e ON e.id = a.employee_id
+       WHERE e.organization_id = ?
+         ${orgWide ? "" : "AND e.branch_id = ?"}
+         AND (a.type = 'check_out' OR (a.type = 'check_in' AND a.check_out_id IS NULL))
+         AND a.validation_status IN ('pending', 'needs_review', 'pending_verification')`,
+    )
+    .get(...(orgWide ? [user.organization_id] : [user.organization_id, user.branch_id ?? null]))) as { c: number } | undefined;
+
+  const sql = `
+    SELECT a.id, a.employee_id, a.site_id, a.shift_id, a.deployment_id,
+           COALESCE(a.client_id, s.client_id) as client_id,
+           COALESCE(a.supervisor_id, sh.supervisor_id, d.supervisor_id) as supervisor_id,
+           a.type, a.recorded_at, ${dutyDateExpr} as duty_date,
+           COALESCE(a.scheduled_start_time, sh.start_time) as scheduled_start_time,
+           COALESCE(a.scheduled_end_time, sh.end_time) as scheduled_end_time,
+           a.scheduled_work_minutes, a.actual_work_minutes, a.short_minutes, a.potential_overtime_minutes,
+           a.overtime_minutes, a.late_minutes,
+           a.latitude, a.longitude, a.accuracy_meters, a.qr_verified,
+           a.source, a.validation_status, a.flagged, a.flag_reason,
+           a.verified_by, a.verified_at, a.verification_remarks,
+           a.check_in_id, a.check_out_id, a.data_scope,
+           e.employee_code, e.full_name, e.designation, e.photo_url,
+           s.name as site_name, cl.name as client_name,
+           sup.full_name as supervisor_name,
+           sh.name as shift_name,
+           verifier.full_name as verified_by_name,
+           ci.recorded_at as paired_check_in_at, ci.latitude as check_in_lat, ci.longitude as check_in_lng,
+           ci.accuracy_meters as check_in_accuracy, ci.validation_status as check_in_validation_status,
+           ci.source as check_in_source, ci.flagged as check_in_flagged, ci.flag_reason as check_in_flag_reason,
+           co.recorded_at as paired_check_out_at, co.latitude as check_out_lat, co.longitude as check_out_lng,
+           co.accuracy_meters as check_out_accuracy, co.validation_status as check_out_validation_status
+    ${fromJoin}
+    ${whereSql}
+    ${orderSql}
+    LIMIT ? OFFSET ?
+  `;
+  const rows = (await db.prepare(sql).all(...params, pagination.limit, pagination.offset)) as Array<Record<string, any>>;
+
+  const nowDate = new Date();
   const sessions = rows.map((r) => {
     const isCheckOut = r.type === "check_out";
+    const checkInIso = isCheckOut ? r.paired_check_in_at : r.recorded_at;
+    const checkOutIso = isCheckOut ? r.recorded_at : null;
+    const isIncomplete = (!isCheckOut && !r.check_out_id) || (isCheckOut && !r.check_in_id);
+    const ciValStatus = isCheckOut ? r.check_in_validation_status : r.validation_status;
+    const coValStatus = isCheckOut ? r.validation_status : r.check_out_validation_status;
+
+    const op = resolveOperationalShiftStatus({
+      dutyDate: r.duty_date,
+      startTime: r.scheduled_start_time,
+      endTime: r.scheduled_end_time,
+      checkInIso,
+      checkOutIso,
+      checkInVerificationStatus: ciValStatus,
+      checkOutVerificationStatus: coValStatus,
+      now: nowDate,
+    });
+    const flagEval = evaluateAttendanceFlaggedException(r, {
+      flagged: r.check_in_flagged,
+      flag_reason: r.check_in_flag_reason,
+      validation_status: r.check_in_validation_status,
+      source: r.check_in_source,
+      accuracy_meters: r.check_in_accuracy,
+    });
+
     return {
       ...r,
       check_in_id: isCheckOut ? r.check_in_id : r.id,
-      check_in_at: isCheckOut ? r.paired_check_in_at : r.recorded_at,
+      check_in_at: checkInIso,
       check_in_lat: isCheckOut ? r.check_in_lat : r.latitude,
       check_in_lng: isCheckOut ? r.check_in_lng : r.longitude,
       check_in_accuracy: isCheckOut ? r.check_in_accuracy : r.accuracy_meters,
       check_out_id: isCheckOut ? r.id : null,
-      check_out_at: isCheckOut ? r.recorded_at : null,
+      check_out_at: checkOutIso,
       check_out_lat: isCheckOut ? r.latitude : null,
       check_out_lng: isCheckOut ? r.longitude : null,
       check_out_accuracy: isCheckOut ? r.accuracy_meters : null,
-      is_incomplete: !isCheckOut && !r.check_out_id,
+      is_incomplete: isIncomplete,
+      // BUG-008: Incomplete attendance never appears as validated/approved
+      validation_status: isIncomplete && r.validation_status === "validated" ? "pending_verification" : r.validation_status,
+      operational_status: op.operationalStatus,
+      operational_label: op.operationalLabel,
+      is_flagged_exception: flagEval.flagged,
+      flag_reasons: flagEval.reasons,
     };
   });
 
-  return c.json({ sessions, today });
+  return c.json({
+    sessions,
+    today,
+    outstandingPendingCount: Number(outstandingRow?.c || 0),
+    pagination: buildPaginationMeta(total, pagination.page, pagination.pageSize),
+  });
 });
 
 attendanceAdminRoutes.get("/daily", requirePermission("attendance", "view"), async (c) => {
-  const date = c.req.query("date") || new Date().toISOString().slice(0, 10);
+  const date = c.req.query("date") || todayInTimezone();
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 500 });
+  const dutyExpr = `COALESCE(NULLIF(a.duty_date, ''), ${pgIstDateExpr("a.recorded_at")})`;
+  const countRow = (await db
+    .prepare(`SELECT COUNT(*) as c FROM attendance a WHERE ${dutyExpr} = ?`)
+    .get(date)) as { c: number } | undefined;
   const records = await db
     .prepare(
       `SELECT a.*, e.full_name, e.employee_code, s.name as site_name
        FROM attendance a
        JOIN employees e ON e.id = a.employee_id
        JOIN client_sites s ON s.id = a.site_id
-       WHERE substr(a.recorded_at, 1, 10) = ?
-       ORDER BY a.recorded_at DESC`,
+       WHERE ${dutyExpr} = ?
+       ORDER BY a.recorded_at DESC
+       LIMIT ? OFFSET ?`,
     )
-    .all(date);
-  return c.json({ date, records });
+    .all(date, pagination.limit, pagination.offset);
+  return c.json({
+    date,
+    records,
+    pagination: buildPaginationMeta(Number(countRow?.c || 0), pagination.page, pagination.pageSize),
+  });
 });
 
 attendanceAdminRoutes.post("/manual", requirePermission("attendance", "create"), async (c) => {
@@ -929,100 +1076,153 @@ attendanceAdminRoutes.post("/overtime/:id/review", requirePermission("attendance
 attendanceAdminRoutes.get("/timesheets", requirePermission("attendance", "view"), async (c) => {
   const user = c.get("user");
   const dataScope = resolveDataScope(c.req.query("scope"));
-  const month = c.req.query("month") || new Date().toISOString().slice(0, 7);
+  const month = c.req.query("month") || currentMonthInTimezone();
   const date = c.req.query("date");
+  const from = c.req.query("from");
+  const to = c.req.query("to");
   const clientId = c.req.query("clientId");
   const siteId = c.req.query("siteId");
   const supervisorId = c.req.query("supervisorId");
   const employeeId = c.req.query("employeeId");
+  const shiftId = c.req.query("shiftId");
   const status = c.req.query("status");
+  const verificationStatus = c.req.query("verificationStatus");
+  const exceptionOnly = c.req.query("exception") === "1" || c.req.query("exception") === "true";
   const payrollEligibleOnly = c.req.query("eligible") === "1";
+  const isExport = c.req.query("export") === "1" || c.req.query("export") === "true";
+  const pagination = parsePagination(c.req.query(), {
+    defaultPageSize: 25,
+    maxPageSize: isExport ? 5000 : 200,
+    defaultSortBy: "duty_date",
+    defaultSortDir: "desc",
+  });
 
   const orgWide = await isOrgWideUser(user);
-  let sql = `
-    SELECT dt.*,
-           e.employee_code, e.full_name, e.designation,
-           cl.name as client_name, s.name as site_name,
-           sup.full_name as supervisor_name, sh.name as shift_name, sh.start_time, sh.end_time
+  const fromJoin = `
     FROM daily_timesheets dt
     JOIN employees e ON e.id = dt.employee_id
     LEFT JOIN clients cl ON cl.id = dt.client_id
     LEFT JOIN client_sites s ON s.id = dt.site_id
     LEFT JOIN employees sup ON sup.id = dt.supervisor_id
     LEFT JOIN shifts sh ON sh.id = dt.shift_id
+  `;
+  let whereSql = `
     WHERE dt.organization_id = ?
       AND dt.data_scope = ?
   `;
   const params: unknown[] = [user.organization_id, dataScope];
   if (!orgWide) {
-    sql += ` AND dt.branch_id = ?`;
+    whereSql += ` AND dt.branch_id = ?`;
     params.push(user.branch_id ?? null);
   }
   if (date) {
-    sql += ` AND dt.duty_date = ?`;
+    whereSql += ` AND dt.duty_date = ?`;
     params.push(date);
+  } else if (from || to) {
+    if (from) {
+      whereSql += ` AND dt.duty_date >= ?`;
+      params.push(from);
+    }
+    if (to) {
+      whereSql += ` AND dt.duty_date <= ?`;
+      params.push(to);
+    }
   } else {
-    sql += ` AND substr(dt.duty_date, 1, 7) = ?`;
+    whereSql += ` AND substr(dt.duty_date, 1, 7) = ?`;
     params.push(month);
   }
-  if (clientId) {
-    sql += ` AND dt.client_id = ?`;
+  if (clientId && clientId !== "all") {
+    whereSql += ` AND dt.client_id = ?`;
     params.push(clientId);
   }
-  if (siteId) {
-    sql += ` AND dt.site_id = ?`;
+  if (siteId && siteId !== "all") {
+    whereSql += ` AND dt.site_id = ?`;
     params.push(siteId);
   }
-  if (supervisorId) {
-    sql += ` AND dt.supervisor_id = ?`;
+  if (supervisorId && supervisorId !== "all") {
+    whereSql += ` AND dt.supervisor_id = ?`;
     params.push(supervisorId);
   }
-  if (employeeId) {
-    sql += ` AND dt.employee_id = ?`;
+  if (employeeId && employeeId !== "all") {
+    whereSql += ` AND dt.employee_id = ?`;
     params.push(employeeId);
   }
+  if (shiftId && shiftId !== "all") {
+    whereSql += ` AND dt.shift_id = ?`;
+    params.push(shiftId);
+  }
   if (status && status !== "all") {
-    sql += ` AND dt.attendance_status = ?`;
+    whereSql += ` AND dt.attendance_status = ?`;
     params.push(status);
   }
-  if (payrollEligibleOnly) {
-    sql += ` AND dt.payroll_eligible = 1`;
+  if (verificationStatus && verificationStatus !== "all") {
+    whereSql += ` AND dt.verification_status = ?`;
+    params.push(verificationStatus);
   }
-  sql += ` ORDER BY dt.duty_date DESC, e.full_name ASC LIMIT 500`;
+  if (exceptionOnly) {
+    whereSql += ` AND dt.exception_code IS NOT NULL AND dt.payroll_eligible != 1`;
+  }
+  if (payrollEligibleOnly) {
+    whereSql += ` AND dt.payroll_eligible = 1`;
+  }
+  if (pagination.search) {
+    whereSql += ` AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(COALESCE(s.name, '')) LIKE LOWER(?) OR LOWER(COALESCE(cl.name, '')) LIKE LOWER(?))`;
+    const pat = `%${pagination.search}%`;
+    params.push(pat, pat, pat, pat);
+  }
 
-  const timesheets = (await db.prepare(sql).all(...params)) as Array<any>;
-  const totals = timesheets.reduce(
-    (acc, t) => {
-      acc.scheduledPayableMinutes += Number(t.scheduled_payable_minutes || 0);
-      acc.actualWorkingMinutes += Number(t.actual_working_minutes || 0);
-      acc.shortMinutes += Number(t.short_minutes || 0);
-      acc.approvedOvertimeMinutes += Number(t.approved_overtime_minutes || 0);
-      if (t.payroll_eligible === 1) {
-        acc.payrollEligibleMinutes += Number(t.regular_payable_minutes || 0);
-      } else {
-        acc.provisionalMinutes += Number(t.actual_working_minutes || 0);
-      }
-      if (t.exception_code && t.payroll_eligible !== 1) acc.exceptionCount += 1;
-      return acc;
-    },
-    {
-      scheduledPayableMinutes: 0,
-      actualWorkingMinutes: 0,
-      payrollEligibleMinutes: 0,
-      provisionalMinutes: 0,
-      shortMinutes: 0,
-      approvedOvertimeMinutes: 0,
-      exceptionCount: 0,
-    },
-  );
+  const aggRow = (await db
+    .prepare(
+      `SELECT COUNT(*) as total_count,
+              COALESCE(SUM(dt.scheduled_payable_minutes), 0) as scheduled_payable_minutes,
+              COALESCE(SUM(dt.actual_working_minutes), 0) as actual_working_minutes,
+              COALESCE(SUM(CASE WHEN dt.payroll_eligible = 1 THEN dt.regular_payable_minutes ELSE 0 END), 0) as payroll_eligible_minutes,
+              COALESCE(SUM(CASE WHEN dt.payroll_eligible != 1 THEN dt.actual_working_minutes ELSE 0 END), 0) as provisional_minutes,
+              COALESCE(SUM(dt.short_minutes), 0) as short_minutes,
+              COALESCE(SUM(dt.approved_overtime_minutes), 0) as approved_overtime_minutes,
+              COUNT(CASE WHEN dt.exception_code IS NOT NULL AND dt.payroll_eligible != 1 THEN 1 END) as exception_count
+       ${fromJoin}
+       ${whereSql}`,
+    )
+    .get(...params)) as Record<string, any> | undefined;
 
-  return c.json({ timesheets, totals, dataScope, month });
+  const total = Number(aggRow?.total_count || 0);
+  const timesheets = (await db
+    .prepare(
+      `SELECT dt.*,
+              e.employee_code, e.full_name, e.designation,
+              cl.name as client_name, s.name as site_name,
+              sup.full_name as supervisor_name, sh.name as shift_name, sh.start_time, sh.end_time
+       ${fromJoin}
+       ${whereSql}
+       ORDER BY dt.duty_date DESC, e.full_name ASC
+       LIMIT ? OFFSET ?`,
+    )
+    .all(...params, pagination.limit, pagination.offset)) as Array<any>;
+
+  const totals = {
+    scheduledPayableMinutes: Number(aggRow?.scheduled_payable_minutes || 0),
+    actualWorkingMinutes: Number(aggRow?.actual_working_minutes || 0),
+    payrollEligibleMinutes: Number(aggRow?.payroll_eligible_minutes || 0),
+    provisionalMinutes: Number(aggRow?.provisional_minutes || 0),
+    shortMinutes: Number(aggRow?.short_minutes || 0),
+    approvedOvertimeMinutes: Number(aggRow?.approved_overtime_minutes || 0),
+    exceptionCount: Number(aggRow?.exception_count || 0),
+  };
+
+  return c.json({
+    timesheets,
+    totals,
+    dataScope,
+    month,
+    pagination: buildPaginationMeta(total, pagination.page, pagination.pageSize),
+  });
 });
 
 attendanceAdminRoutes.post("/timesheets/recalculate", requirePermission("attendance", "edit"), async (c) => {
   const user = c.get("user");
   const body = (await c.req.json().catch(() => ({}))) as { periodMonth?: string; scope?: string };
-  const periodMonth = body.periodMonth || new Date().toISOString().slice(0, 7);
+  const periodMonth = body.periodMonth || currentMonthInTimezone();
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodMonth)) {
     return c.json({ error: "Invalid periodMonth (YYYY-MM)" }, 400);
   }
@@ -1047,29 +1247,71 @@ attendanceAdminRoutes.post("/timesheets/recalculate", requirePermission("attenda
 attendanceAdminRoutes.get("/monthly-summaries", requirePermission("attendance", "view"), async (c) => {
   const user = c.get("user");
   const dataScope = resolveDataScope(c.req.query("scope"));
-  const month = c.req.query("month") || new Date().toISOString().slice(0, 7);
+  const month = c.req.query("month") || currentMonthInTimezone();
+  const branchId = c.req.query("branchId");
+  const readinessFilter = c.req.query("readiness");
+  const isExport = c.req.query("export") === "1" || c.req.query("export") === "true";
+  const pagination = parsePagination(c.req.query(), {
+    defaultPageSize: 25,
+    maxPageSize: isExport ? 5000 : 200,
+  });
   const orgWide = await isOrgWideUser(user);
+
+  let whereSql = `
+    WHERE mas.organization_id = ?
+      AND mas.data_scope = ?
+      AND mas.period_month = ?
+  `;
+  const params: unknown[] = [user.organization_id, dataScope, month];
+  if (!orgWide) {
+    whereSql += ` AND mas.branch_id = ?`;
+    params.push(user.branch_id ?? null);
+  } else if (branchId && branchId !== "all") {
+    whereSql += ` AND mas.branch_id = ?`;
+    params.push(branchId);
+  }
+  if (readinessFilter && readinessFilter !== "all") {
+    whereSql += ` AND mas.readiness_status = ?`;
+    params.push(readinessFilter);
+  }
+  if (pagination.search) {
+    whereSql += ` AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(COALESCE(e.designation, '')) LIKE LOWER(?))`;
+    const pat = `%${pagination.search}%`;
+    params.push(pat, pat, pat);
+  }
+
+  const countRow = (await db
+    .prepare(
+      `SELECT COUNT(*) as c
+       FROM monthly_attendance_summaries mas
+       JOIN employees e ON e.id = mas.employee_id
+       ${whereSql}`,
+    )
+    .get(...params)) as { c: number } | undefined;
 
   const summaries = await db
     .prepare(
       `SELECT mas.*, e.employee_code, e.full_name, e.designation, e.hire_date, e.exit_date
        FROM monthly_attendance_summaries mas
        JOIN employees e ON e.id = mas.employee_id
-       WHERE mas.organization_id = ?
-         AND mas.data_scope = ?
-         AND mas.period_month = ?
-         ${orgWide ? "" : "AND mas.branch_id = ?"}
-       ORDER BY e.full_name ASC`,
+       ${whereSql}
+       ORDER BY e.full_name ASC
+       LIMIT ? OFFSET ?`,
     )
-    .all(user.organization_id, dataScope, month, ...(orgWide ? [] : [user.branch_id ?? null]));
+    .all(...params, pagination.limit, pagination.offset);
 
-  return c.json({ month, dataScope, summaries });
+  return c.json({
+    month,
+    dataScope,
+    summaries,
+    pagination: buildPaginationMeta(Number(countRow?.c || 0), pagination.page, pagination.pageSize),
+  });
 });
 
 attendanceAdminRoutes.get("/periods/readiness", requirePermission("attendance", "view"), async (c) => {
   const user = c.get("user");
   const dataScope = resolveDataScope(c.req.query("scope"));
-  const periodMonth = c.req.query("month") || new Date().toISOString().slice(0, 7);
+  const periodMonth = c.req.query("month") || currentMonthInTimezone();
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodMonth)) {
     return c.json({ error: "Invalid month (YYYY-MM)" }, 400);
   }
@@ -1136,49 +1378,114 @@ attendanceAdminRoutes.post("/periods/reopen", requirePermission("attendance", "r
   const orgWide = await isOrgWideUser(user);
   const resolvedBranch = branchId ?? (orgWide ? null : user.branch_id ?? null);
 
-  const paidOrClosedRun = await db
-    .prepare(
-      `SELECT id, status FROM payroll_runs
-       WHERE organization_id = ? AND COALESCE(branch_id, '') = ? AND data_scope = ?
-         AND period_month = ? AND status IN ('approved', 'payment_pending', 'partially_paid', 'paid', 'closed', 'finalized')
-       LIMIT 1`,
-    )
-    .get(user.organization_id, resolvedBranch ?? "", dataScope, periodMonth) as { id: string; status: string } | undefined;
+    const totalDays = new Date(Date.UTC(Number(periodMonth.slice(0, 4)), Number(periodMonth.slice(5, 7)), 0)).getUTCDate();
+    const reopenRes = await db.transaction(async () => {
+      const targetPeriod = (await db
+        .prepare(
+          `SELECT id, status FROM attendance_periods
+           WHERE organization_id = ? AND COALESCE(branch_id, '') = ? AND data_scope = ? AND period_month = ?
+           FOR UPDATE`,
+        )
+        .get(user.organization_id, resolvedBranch ?? "", dataScope, periodMonth)) as { id: string; status: string } | undefined;
 
-  if (paidOrClosedRun) {
-    return c.json(
-      { error: `Cannot reopen attendance period ${periodMonth}: payroll run ${paidOrClosedRun.id} is already ${paidOrClosedRun.status}` },
-      409,
-    );
-  }
+      if (!targetPeriod) {
+        return { error: `Attendance period ${periodMonth} not found for this branch/scope`, statusCode: 404 as const };
+      }
+      if (targetPeriod.status !== "finalized") {
+        return { error: `Attendance period ${periodMonth} is currently '${targetPeriod.status}' and cannot be reopened`, statusCode: 409 as const };
+      }
 
-  const totalDays = new Date(Date.UTC(Number(periodMonth.slice(0, 4)), Number(periodMonth.slice(5, 7)), 0)).getUTCDate();
-  await db
-    .prepare(
-      `UPDATE attendance_periods SET status = 'reopened', reopen_reason = ?
-       WHERE organization_id = ? AND COALESCE(branch_id, '') = ? AND data_scope = ? AND period_month = ?`,
-    )
-    .run(reason.trim(), user.organization_id, resolvedBranch ?? "", dataScope, periodMonth);
+      const paidOrClosedRun = (await db
+        .prepare(
+          `SELECT id, status FROM payroll_runs
+           WHERE organization_id = ? AND COALESCE(branch_id, '') = ? AND data_scope = ?
+             AND period_month = ? AND status IN ('approved', 'payment_pending', 'partially_paid', 'paid', 'closed', 'finalized')
+           LIMIT 1`,
+        )
+        .get(user.organization_id, resolvedBranch ?? "", dataScope, periodMonth)) as { id: string; status: string } | undefined;
 
-  await db
-    .prepare(
-      `UPDATE daily_timesheets SET is_finalized = 0 WHERE organization_id = ? AND data_scope = ? AND duty_date >= ? AND duty_date <= ?`,
-    )
-    .run(user.organization_id, dataScope, `${periodMonth}-01`, `${periodMonth}-${String(totalDays).padStart(2, "0")}`);
+      if (paidOrClosedRun) {
+        return {
+          error: `Cannot reopen attendance period ${periodMonth}: payroll run ${paidOrClosedRun.id} is already ${paidOrClosedRun.status}`,
+          statusCode: 409 as const,
+        };
+      }
 
-  await db
-    .prepare(
-      `UPDATE monthly_attendance_summaries SET is_finalized = 0 WHERE organization_id = ? AND data_scope = ? AND period_month = ?`,
-    )
-    .run(user.organization_id, dataScope, periodMonth);
+      await db
+        .prepare(
+          `UPDATE attendance_periods SET status = 'reopened', reopen_reason = ?
+           WHERE id = ?`,
+        )
+        .run(reason.trim(), targetPeriod.id);
 
-  await auditExtended({
-    actorUserId: user.id,
-    action: "attendance_period_reopened",
-    entityType: "attendance_period",
-    entityId: `${periodMonth}:${dataScope}`,
-    organizationId: user.organization_id,
-    reason: reason.trim(),
-  });
-  return c.json({ ok: true, periodMonth, dataScope, status: "reopened" });
+      if (resolvedBranch) {
+        await db
+          .prepare(
+            `UPDATE daily_timesheets
+             SET is_finalized = 0, updated_at = ?
+             WHERE organization_id = ? AND data_scope = ? AND branch_id = ?
+               AND duty_date >= ? AND duty_date <= ?`,
+          )
+          .run(nowIso(), user.organization_id, dataScope, resolvedBranch, `${periodMonth}-01`, `${periodMonth}-${String(totalDays).padStart(2, "0")}`);
+
+        await db
+          .prepare(
+            `UPDATE monthly_attendance_summaries
+             SET is_finalized = 0, updated_at = ?
+             WHERE organization_id = ? AND data_scope = ? AND branch_id = ? AND period_month = ?`,
+          )
+          .run(nowIso(), user.organization_id, dataScope, resolvedBranch, periodMonth);
+      } else {
+        // Org-wide reopen: do not unfinalize records belonging to branches with an independently finalized attendance period
+        await db
+          .prepare(
+            `UPDATE daily_timesheets
+             SET is_finalized = 0, updated_at = ?
+             WHERE organization_id = ? AND data_scope = ?
+               AND duty_date >= ? AND duty_date <= ?
+               AND (branch_id IS NULL OR branch_id NOT IN (
+                 SELECT branch_id FROM attendance_periods
+                 WHERE organization_id = ? AND data_scope = ? AND period_month = ? AND branch_id IS NOT NULL AND status = 'finalized'
+               ))`,
+          )
+          .run(
+            nowIso(),
+            user.organization_id,
+            dataScope,
+            `${periodMonth}-01`,
+            `${periodMonth}-${String(totalDays).padStart(2, "0")}`,
+            user.organization_id,
+            dataScope,
+            periodMonth,
+          );
+
+        await db
+          .prepare(
+            `UPDATE monthly_attendance_summaries
+             SET is_finalized = 0, updated_at = ?
+             WHERE organization_id = ? AND data_scope = ? AND period_month = ?
+               AND (branch_id IS NULL OR branch_id NOT IN (
+                 SELECT branch_id FROM attendance_periods
+                 WHERE organization_id = ? AND data_scope = ? AND period_month = ? AND branch_id IS NOT NULL AND status = 'finalized'
+               ))`,
+          )
+          .run(nowIso(), user.organization_id, dataScope, periodMonth, user.organization_id, dataScope, periodMonth);
+      }
+
+      await auditExtended({
+        actorUserId: user.id,
+        action: "attendance_period_reopened",
+        entityType: "attendance_period",
+        entityId: `${periodMonth}:${resolvedBranch ?? "org"}:${dataScope}`,
+        organizationId: user.organization_id,
+        reason: reason.trim(),
+        newValue: { periodMonth, branchId: resolvedBranch, dataScope },
+      });
+      return { ok: true as const };
+    })();
+
+    if ("error" in reopenRes) {
+      return c.json({ error: reopenRes.error }, reopenRes.statusCode);
+    }
+    return c.json({ ok: true, periodMonth, branchId: resolvedBranch, dataScope, status: "reopened" });
 });

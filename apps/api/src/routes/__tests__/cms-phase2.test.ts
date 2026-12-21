@@ -20,6 +20,8 @@ vi.mock("../../db/index.js", () => {
     },
     initDb: vi.fn(async () => {}),
     initSchema: vi.fn(async () => {}),
+    verifyDatabasePrepared: vi.fn(async () => {}),
+    markDatabasePrepared: vi.fn(),
     id: (prefix = "") => `${prefix}cms123456`,
     nowIso: () => "2026-12-10T12:00:00.000Z",
     pool: { query: vi.fn(async () => ({ rows: [{ ok: 1 }] })) },

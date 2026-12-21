@@ -266,6 +266,7 @@ export function ClientWorkforcePage() {
                 <th className="px-4 py-3">Employee</th>
                 <th className="px-4 py-3">Designation</th>
                 <th className="px-4 py-3">Site</th>
+                <th className="px-4 py-3">Shift</th>
                 <th className="px-4 py-3">Training</th>
                 <th className="px-4 py-3">Verification</th>
                 <th className="px-4 py-3">Action</th>
@@ -280,6 +281,9 @@ export function ClientWorkforcePage() {
                   </td>
                   <td className="px-4 py-3 text-slate">{w.role_on_site || w.designation}</td>
                   <td className="px-4 py-3 text-slate">{w.site_name}</td>
+                  <td className="px-4 py-3 font-mono text-xs text-slate">
+                    {w.shift_start && w.shift_end ? `${w.shift_start}–${w.shift_end}` : w.pending_shift_assignment ? "Pending Shift" : "Unscheduled"}
+                  </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={w.training_status} />
                   </td>
@@ -295,7 +299,7 @@ export function ClientWorkforcePage() {
               ))}
               {workforce.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate">
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate">
                     No active workforce assigned.
                   </td>
                 </tr>

@@ -60,10 +60,11 @@ describe("Automatic Sequential Display ID Generation (Real PostgreSQL)", () => {
     pool = dbMod.pool;
 
     // 1. Load baseline schema WITHOUT the sequential display IDs block so we can seed existing G-1..G-25, S-1..S-5, C-1..C-5 first
-    const fullSchemaSql = readFileSync(resolve(process.cwd(), "../../apps/api/src/db/schema.sql"), "utf8");
-    const marker = "-- Persistent Sequential Display IDs (G-#, S-#, C-#)";
-    const baselineSql = fullSchemaSql.includes(marker) ? fullSchemaSql.slice(0, fullSchemaSql.indexOf(marker)) : fullSchemaSql;
-    await pool.query(baselineSql);
+    const schemaDir = resolve(process.cwd(), "src/db/schema");
+    const schemaManifest = JSON.parse(readFileSync(resolve(schemaDir, "modules.json"), "utf8")) as { modules: string[] };
+    for (const moduleName of schemaManifest.modules.filter((name) => name !== "sequential-display-ids.sql")) {
+      await pool.query(readFileSync(resolve(schemaDir, moduleName), "utf8"));
+    }
 
     await pool.query(`
       INSERT INTO organizations (id, name) VALUES ('org_seq', 'Sequential Security');

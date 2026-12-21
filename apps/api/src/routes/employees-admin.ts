@@ -10,6 +10,7 @@ import {
 import { auditExtended } from "../services/audit.js";
 import { prepareAndActivateSyntheticE2EEmployees } from "../services/data-isolation.js";
 import { allocateEmployeeDisplayCode } from "../services/display-id.js";
+import { parsePagination } from "../lib/timezone-and-pagination.js";
 
 export const employeeAdminRoutes = new Hono();
 
@@ -74,7 +75,8 @@ employeeAdminRoutes.get("/", requirePermission("employees", "view"), async (c) =
     return c.json({ error: "Invalid page" }, 400);
   }
 
-  const pageSize = 50;
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 100 });
+  const pageSize = c.req.query("pageSize") !== undefined ? pagination.pageSize : 50;
   const rows = await db.prepare(
     sql + " LIMIT ? OFFSET ?"
   ).all(...params, pageSize + 1, (page - 1) * pageSize);

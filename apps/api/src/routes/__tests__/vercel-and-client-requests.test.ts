@@ -1,6 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { clientServiceRequestCreateSchema, CLIENT_SERVICE_REQUEST_STAGES } from "@sentricore/shared";
@@ -60,11 +59,6 @@ describe("Vercel nested API routing & public/auth endpoints", () => {
       execFileSync(`${PG_BIN}/createdb`, ["-h", "127.0.0.1", "-p", String(BRIDGE_PG_PORT), "-U", "postgres", "sentricore_bridge_test"], {
         stdio: "ignore",
       });
-      execFileSync(
-        `${PG_BIN}/psql`,
-        ["-h", "127.0.0.1", "-p", String(BRIDGE_PG_PORT), "-U", "postgres", "-d", "sentricore_bridge_test", "-v", "ON_ERROR_STOP=1", "-f", resolve(process.cwd(), "src/db/schema.sql")],
-        { stdio: "ignore" },
-      );
       process.env.DB_HOST = "127.0.0.1";
       process.env.DB_PORT = String(BRIDGE_PG_PORT);
       process.env.DB_NAME = "sentricore_bridge_test";
@@ -74,6 +68,7 @@ describe("Vercel nested API routing & public/auth endpoints", () => {
       process.env.SENTRICORE_DB_INIT_MODE = "external";
       const distDbPath = new URL("../../../dist/db/index.js", import.meta.url).href;
       const distDb = (await import(/* @vite-ignore */ distDbPath)) as any;
+      await distDb.initSchema();
       await distDb.markDatabasePrepared();
       startedBridgePg = true;
     }

@@ -616,14 +616,19 @@ export function DynamicShiftBuilder({
                 allGroups={groups}
               />
               {allowSupervisorScheduling && supervisors.length > 0 && (
-                <SearchableEmployeeDropdown
-                  label="Assign Supervisors to This Shift (Admin)"
-                  employees={supervisors}
-                  selectedIds={g.supervisorIds}
-                  onChange={(ids) => updateGroup(g.id, { supervisorIds: ids })}
-                  group={g}
-                  allGroups={groups}
-                />
+                <div className="space-y-1">
+                  <SearchableEmployeeDropdown
+                    label="Supervisor's Own Personal Duty Shift (Optional · Admin-Only)"
+                    employees={supervisors}
+                    selectedIds={g.supervisorIds}
+                    onChange={(ids) => updateGroup(g.id, { supervisorIds: ids })}
+                    group={g}
+                    allGroups={groups}
+                  />
+                  <p className="text-[11px] text-slategray">
+                    Only select a supervisor here for their own personal duty shift (max 16h/day). Reporting oversight is already linked in Step 1.
+                  </p>
+                </div>
               )}
             </div>
           </Card>

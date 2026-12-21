@@ -9,10 +9,19 @@ import {
 } from "../../middleware/supervisor-scope.js";
 import { auditExtended } from "../../services/audit.js";
 import { enqueueTimesheetRecalculation, syncDailyTimesheetsForScope } from "../../services/attendance-timesheet-engine.js";
-import { isAttendancePeriodFinalizedForScope, validateManualAttendance } from "../../services/attendance-integrity.js";
+import { isAttendancePeriodFinalizedForScope, evaluateAttendanceFlaggedException, validateManualAttendance } from "../../services/attendance-integrity.js";
 import { resolveDataScope } from "../../services/data-isolation.js";
 import { dispatchNotifications, notify, notifyRole, type NotifyInput } from "../../services/notifications.js";
 import { resolveSiteScopeIds } from "./helpers.js";
+import {
+  buildPaginationMeta,
+  currentMonthInTimezone,
+  paginateArray,
+  parsePagination,
+  pgIstDateExpr,
+  resolveOperationalShiftStatus,
+  todayInTimezone,
+} from "../../lib/timezone-and-pagination.js";
 
 export const supervisorAttendanceLeaveRoutes = new Hono();
 
@@ -21,29 +30,87 @@ export const supervisorAttendanceLeaveRoutes = new Hono();
 supervisorAttendanceLeaveRoutes.get("/attendance", requireSupervisorPerm("supervisor.attendance.read"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const siteId = c.req.query("siteId");
+  const employeeId = c.req.query("employeeId");
+  const shiftId = c.req.query("shiftId");
+  const from = c.req.query("from");
+  const to = c.req.query("to");
+  const allDates = c.req.query("allDates") === "true" || c.req.query("allDates") === "1";
   const tab = c.req.query("tab") || "today";
-  const date = c.req.query("date") || new Date().toISOString().slice(0, 10);
+  const today = todayInTimezone();
+  const date = c.req.query("date") || today;
+  const pagination = parsePagination(c.req.query(), {
+    defaultPageSize: 25,
+    maxPageSize: 250,
+    defaultSortBy: "recorded_at",
+    defaultSortDir: "desc",
+  });
   if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) {
     return c.json({ error: "Forbidden: site outside assigned scope" }, 403);
   }
   const scopedSites = resolveSiteScopeIds(ctx, siteId);
-  if (scopedSites.length === 0) return c.json({ date, records: [], sessions: [], summary: {} });
+  if (scopedSites.length === 0) {
+    return c.json({ date, records: [], sessions: [], summary: {}, pagination: buildPaginationMeta(0, pagination.page, pagination.pageSize) });
+  }
 
   const { clause, params } = sqlInClause(scopedSites);
+  const dutyDateExpr = `COALESCE(NULLIF(a.duty_date, ''), ${pgIstDateExpr("a.recorded_at")})`;
   const supGuardFilter = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId
     ? ` AND (COALESCE(a.supervisor_id, sh.supervisor_id, d.supervisor_id) = ? OR e.reporting_manager_id = ?)`
     : "";
   const supGuardParams = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? [ctx.supervisorEmployeeId, ctx.user.id] : [];
 
+  let extraFilter = "";
+  const extraParams: unknown[] = [];
+  const filterByExactDate =
+    !allDates &&
+    !from &&
+    !to &&
+    (tab === "today" || Boolean(c.req.query("date")) || !["pending", "outstanding", "approved", "rejected", "incomplete", "all"].includes(tab));
+
+  if (filterByExactDate) {
+    extraFilter += ` AND ${dutyDateExpr} = ?`;
+    extraParams.push(date);
+  }
+  if (from) {
+    extraFilter += ` AND ${dutyDateExpr} >= ?`;
+    extraParams.push(from);
+  }
+  if (to) {
+    extraFilter += ` AND ${dutyDateExpr} <= ?`;
+    extraParams.push(to);
+  }
+  if (tab === "pending" || tab === "outstanding") {
+    extraFilter += ` AND a.validation_status IN ('pending', 'needs_review', 'pending_verification')`;
+  } else if (tab === "approved") {
+    extraFilter += ` AND a.validation_status = 'validated' AND NOT (a.type = 'check_in' AND a.check_out_id IS NULL) AND NOT (a.type = 'check_out' AND a.check_in_id IS NULL)`;
+  } else if (tab === "rejected") {
+    extraFilter += ` AND a.validation_status = 'rejected'`;
+  } else if (tab === "incomplete") {
+    extraFilter += ` AND ((a.type = 'check_in' AND a.check_out_id IS NULL) OR (a.type = 'check_out' AND a.check_in_id IS NULL))`;
+  }
+  if (employeeId && employeeId !== "all") {
+    extraFilter += ` AND a.employee_id = ?`;
+    extraParams.push(employeeId);
+  }
+  if (shiftId && shiftId !== "all") {
+    extraFilter += ` AND a.shift_id = ?`;
+    extraParams.push(shiftId);
+  }
+  if (pagination.search) {
+    extraFilter += ` AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?))`;
+    const pat = `%${pagination.search}%`;
+    extraParams.push(pat, pat, pat);
+  }
+
   const records = await db
     .prepare(
       `SELECT a.id, a.employee_id, a.site_id, a.shift_id, a.type, a.recorded_at,
-              COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) as duty_date,
+              ${dutyDateExpr} as duty_date,
               a.server_validated, a.validation_status, a.latitude, a.longitude, a.accuracy_meters, a.qr_verified,
               a.late_minutes, a.overtime_minutes, a.notes, a.source, a.flagged,
               a.flag_reason, a.verified_by, a.verified_at, a.verification_remarks,
               a.scheduled_work_minutes, a.actual_work_minutes, a.short_minutes, a.potential_overtime_minutes,
-              a.check_in_id, a.check_out_id,
+              a.check_in_id, a.check_out_id, a.data_scope,
               e.employee_code, e.full_name, e.designation, e.photo_url,
               s.name as site_name, cl.name as client_name,
               COALESCE(a.scheduled_start_time, sh.start_time) as scheduled_start,
@@ -51,7 +118,10 @@ supervisorAttendanceLeaveRoutes.get("/attendance", requireSupervisorPerm("superv
               sh.name as shift_name,
               sup.full_name as supervisor_name,
               verifier.full_name as verified_by_name,
-              ci.recorded_at as paired_check_in_at, ci.latitude as check_in_lat, ci.longitude as check_in_lng, ci.accuracy_meters as check_in_accuracy
+              ci.recorded_at as paired_check_in_at, ci.latitude as check_in_lat, ci.longitude as check_in_lng,
+              ci.accuracy_meters as check_in_accuracy, ci.validation_status as check_in_validation_status,
+              ci.source as check_in_source, ci.flagged as check_in_flagged, ci.flag_reason as check_in_flag_reason,
+              co.validation_status as check_out_validation_status
        FROM attendance a
        JOIN employees e ON e.id = a.employee_id
        JOIN client_sites s ON s.id = a.site_id
@@ -61,45 +131,70 @@ supervisorAttendanceLeaveRoutes.get("/attendance", requireSupervisorPerm("superv
        LEFT JOIN employees sup ON sup.id = COALESCE(a.supervisor_id, sh.supervisor_id, d.supervisor_id)
        LEFT JOIN users verifier ON verifier.id = a.verified_by
        LEFT JOIN attendance ci ON ci.id = a.check_in_id
+       LEFT JOIN attendance co ON co.id = a.check_out_id
        WHERE a.site_id IN ${clause}
-         ${tab === "today" || !["pending", "approved", "rejected", "incomplete", "all"].includes(tab) ? "AND COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) = ?" : ""}
-         ${tab === "pending" ? "AND a.validation_status IN ('pending', 'needs_review', 'pending_verification')" : ""}
-         ${tab === "approved" ? "AND a.validation_status = 'validated'" : ""}
-         ${tab === "rejected" ? "AND a.validation_status = 'rejected'" : ""}
-         ${tab === "incomplete" ? "AND a.type = 'check_in' AND a.check_out_id IS NULL" : ""}
+         ${extraFilter}
          ${supGuardFilter}
        ORDER BY a.recorded_at DESC
-       LIMIT 250`,
+       LIMIT 500`,
     )
-    .all(
-      ...params,
-      ...(tab === "today" || !["pending", "approved", "rejected", "incomplete", "all"].includes(tab) ? [date] : []),
-      ...supGuardParams,
-    ) as any[];
+    .all(...params, ...extraParams, ...supGuardParams) as any[];
 
-  const sessions = records
+  const nowDate = new Date();
+  const allSessions = records
     .filter((r) => r.type === "check_out" || (r.type === "check_in" && !r.check_out_id))
     .map((r) => {
       const isCheckOut = r.type === "check_out";
+      const checkInIso = isCheckOut ? r.paired_check_in_at : r.recorded_at;
+      const checkOutIso = isCheckOut ? r.recorded_at : null;
+      const isIncomplete = (!isCheckOut && !r.check_out_id) || (isCheckOut && !r.check_in_id);
+      const ciValStatus = isCheckOut ? r.check_in_validation_status : r.validation_status;
+      const coValStatus = isCheckOut ? r.validation_status : r.check_out_validation_status;
+
+      const op = resolveOperationalShiftStatus({
+        dutyDate: r.duty_date,
+        startTime: r.scheduled_start,
+        endTime: r.scheduled_end,
+        checkInIso,
+        checkOutIso,
+        checkInVerificationStatus: ciValStatus,
+        checkOutVerificationStatus: coValStatus,
+        now: nowDate,
+      });
+      const flagEval = evaluateAttendanceFlaggedException(r, {
+        flagged: r.check_in_flagged,
+        flag_reason: r.check_in_flag_reason,
+        validation_status: r.check_in_validation_status,
+        source: r.check_in_source,
+        accuracy_meters: r.check_in_accuracy,
+      });
+
       return {
         ...r,
         check_in_id: isCheckOut ? r.check_in_id : r.id,
-        check_in_at: isCheckOut ? r.paired_check_in_at : r.recorded_at,
+        check_in_at: checkInIso,
         check_in_lat: isCheckOut ? r.check_in_lat : r.latitude,
         check_in_lng: isCheckOut ? r.check_in_lng : r.longitude,
         check_in_accuracy: isCheckOut ? r.check_in_accuracy : r.accuracy_meters,
         check_out_id: isCheckOut ? r.id : null,
-        check_out_at: isCheckOut ? r.recorded_at : null,
+        check_out_at: checkOutIso,
         check_out_lat: isCheckOut ? r.latitude : null,
         check_out_lng: isCheckOut ? r.longitude : null,
         check_out_accuracy: isCheckOut ? r.accuracy_meters : null,
-        is_incomplete: !isCheckOut && !r.check_out_id,
+        is_incomplete: isIncomplete,
+        validation_status: isIncomplete && r.validation_status === "validated" ? "pending_verification" : r.validation_status,
+        operational_status: op.operationalStatus,
+        operational_label: op.operationalLabel,
+        is_flagged_exception: flagEval.flagged,
+        flag_reasons: flagEval.reasons,
       };
     });
 
+  const pagedSessions = paginateArray(allSessions, pagination);
+
   const scheduledShifts = await db
     .prepare(
-      `SELECT sh.id, sh.employee_id, sh.site_id, sh.start_time, sh.end_time, sh.uncovered,
+      `SELECT sh.id, sh.employee_id, sh.site_id, sh.shift_date, sh.start_time, sh.end_time, sh.status as shift_status, sh.uncovered,
               e.employee_code, e.full_name, e.designation, s.name as site_name
        FROM shifts sh
        JOIN client_sites s ON s.id = sh.site_id
@@ -109,8 +204,14 @@ supervisorAttendanceLeaveRoutes.get("/attendance", requireSupervisorPerm("superv
     )
     .all(...params, date) as any[];
 
-  const checkedInEmpIds = new Set(records.filter((r) => r.type === "check_in").map((r) => r.employee_id));
-  const checkedOutEmpIds = new Set(records.filter((r) => r.type === "check_out").map((r) => r.employee_id));
+  // Look up actual attendance pairs for the target date's scheduled shifts so active shifts aren't falsely flagged absent/missing checkout
+  const dateAttendanceRows = (await db
+    .prepare(
+      `SELECT a.id, a.shift_id, a.employee_id, a.type, a.recorded_at, a.validation_status, a.late_minutes
+       FROM attendance a
+       WHERE a.site_id IN ${clause} AND ${dutyDateExpr} = ?`,
+    )
+    .all(...params, date)) as Array<Record<string, any>>;
 
   const onLeaveIds = new Set(
     (
@@ -124,33 +225,82 @@ supervisorAttendanceLeaveRoutes.get("/attendance", requireSupervisorPerm("superv
     ).map((r) => r.employee_id),
   );
 
-  const missingCheckins = scheduledShifts.filter(
-    (sh) => sh.employee_id && !checkedInEmpIds.has(sh.employee_id) && !onLeaveIds.has(sh.employee_id),
-  );
-  const missingCheckouts = scheduledShifts.filter(
-    (sh) => sh.employee_id && checkedInEmpIds.has(sh.employee_id) && !checkedOutEmpIds.has(sh.employee_id),
-  );
+  const missingCheckins: any[] = [];
+  const missingCheckouts: any[] = [];
+  const upcomingShifts: any[] = [];
+  let checkedInCount = 0;
+  let checkedOutCount = 0;
+  let onDutyCount = 0;
+
+  for (const sh of scheduledShifts) {
+    if (!sh.employee_id) continue;
+    const ci = dateAttendanceRows.find((a) => a.type === "check_in" && (a.shift_id ? a.shift_id === sh.id : a.employee_id === sh.employee_id));
+    const co = dateAttendanceRows.find((a) => a.type === "check_out" && (a.shift_id ? a.shift_id === sh.id : a.employee_id === sh.employee_id));
+    if (ci) checkedInCount += 1;
+    if (co) checkedOutCount += 1;
+
+    const op = resolveOperationalShiftStatus({
+      dutyDate: sh.shift_date,
+      startTime: sh.start_time,
+      endTime: sh.end_time,
+      shiftStatus: sh.shift_status,
+      checkInIso: ci?.recorded_at ?? null,
+      checkOutIso: co?.recorded_at ?? null,
+      checkInVerificationStatus: ci?.validation_status ?? null,
+      checkOutVerificationStatus: co?.validation_status ?? null,
+      leaveStatus: onLeaveIds.has(sh.employee_id) ? "approved_paid" : null,
+      now: nowDate,
+    });
+    if (op.isOnDuty) onDutyCount += 1;
+    if (op.operationalStatus === "upcoming" || op.operationalStatus === "awaiting_checkin") {
+      upcomingShifts.push({ ...sh, operational_status: op.operationalStatus, operational_label: op.operationalLabel });
+    } else if (op.operationalStatus === "absent") {
+      missingCheckins.push({ ...sh, operational_status: op.operationalStatus, operational_label: op.operationalLabel });
+    } else if (op.operationalStatus === "missing_checkout") {
+      missingCheckouts.push({ ...sh, operational_status: op.operationalStatus, operational_label: op.operationalLabel });
+    }
+  }
+
+  const outstandingPendingRow = (await db
+    .prepare(
+      `SELECT COUNT(*) as c
+       FROM attendance a
+       JOIN employees e ON e.id = a.employee_id
+       LEFT JOIN shifts sh ON sh.id = a.shift_id
+       LEFT JOIN deployments d ON d.id = a.deployment_id
+       WHERE a.site_id IN ${clause}
+         ${supGuardFilter}
+         AND (a.type = 'check_out' OR (a.type = 'check_in' AND a.check_out_id IS NULL))
+         AND a.validation_status IN ('pending', 'needs_review', 'pending_verification')`,
+    )
+    .get(...params, ...supGuardParams)) as { c: number } | undefined;
 
   const summary = {
     scheduled: scheduledShifts.filter((s) => s.employee_id).length,
-    checkedIn: checkedInEmpIds.size,
-    checkedOut: checkedOutEmpIds.size,
-    present: checkedInEmpIds.size,
+    checkedIn: checkedInCount,
+    checkedOut: checkedOutCount,
+    onDuty: onDutyCount,
+    upcoming: upcomingShifts.length,
+    present: checkedInCount,
     onLeave: onLeaveIds.size,
     absent: missingCheckins.length,
-    late: records.filter((r) => r.type === "check_in" && (r.late_minutes || 0) > 0).length,
-    pendingVerification: records.filter((r) => ["pending", "needs_review", "pending_verification"].includes(r.validation_status)).length,
-    exceptions: records.filter((r) => r.flagged === 1 || ["flagged", "rejected"].includes(r.validation_status)).length,
+    late: dateAttendanceRows.filter((r) => r.type === "check_in" && (r.late_minutes || 0) > 0).length,
+    pendingVerification: allSessions.filter((r) => ["pending", "needs_review", "pending_verification"].includes(r.validation_status)).length,
+    outstandingPending: Number(outstandingPendingRow?.c || 0),
+    exceptions: allSessions.filter((r) => r.is_flagged_exception || r.validation_status === "rejected").length,
     missingCheckouts: missingCheckouts.length,
   };
 
   return c.json({
     date,
+    today,
     summary,
     records,
-    sessions,
+    sessions: pagedSessions.items,
+    pagination: pagedSessions.pagination,
     missingCheckins,
     missingCheckouts,
+    upcomingShifts,
   });
 });
 
@@ -183,19 +333,21 @@ supervisorAttendanceLeaveRoutes.get("/attendance/live", requireSupervisorPerm("s
 supervisorAttendanceLeaveRoutes.get("/attendance/monthly", requireSupervisorPerm("supervisor.attendance.read"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const siteId = c.req.query("siteId");
-  const month = c.req.query("month") || new Date().toISOString().slice(0, 7);
+  const month = c.req.query("month") || currentMonthInTimezone();
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 200 });
   if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) {
     return c.json({ error: "Forbidden" }, 403);
   }
   const scopedSites = resolveSiteScopeIds(ctx, siteId);
-  if (scopedSites.length === 0) return c.json({ month, summary: [] });
+  if (scopedSites.length === 0) return c.json({ month, summary: [], pagination: buildPaginationMeta(0, 1, pagination.pageSize) });
   const { clause, params } = sqlInClause(scopedSites);
+  const dutyDateExpr = `COALESCE(NULLIF(a.duty_date, ''), ${pgIstDateExpr("a.recorded_at")})`;
 
   const summary = await db
     .prepare(
       `SELECT e.id as employee_id, e.employee_code, e.full_name, e.designation, s.name as site_name,
-              COUNT(DISTINCT CASE WHEN a.type = 'check_in' THEN COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) END) as present_shifts,
-              COUNT(DISTINCT CASE WHEN a.type = 'check_in' AND a.late_minutes > 0 THEN COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) END) as late_arrivals,
+              COUNT(DISTINCT CASE WHEN a.type = 'check_in' THEN ${dutyDateExpr} END) as present_shifts,
+              COUNT(DISTINCT CASE WHEN a.type = 'check_in' AND a.late_minutes > 0 THEN ${dutyDateExpr} END) as late_arrivals,
               COALESCE(SUM(CASE WHEN a.type = 'check_out' AND a.validation_status = 'validated' THEN COALESCE(a.actual_work_minutes, 0) ELSE 0 END), 0) as verified_minutes_from_att,
               COALESCE(SUM(a.overtime_minutes), 0) as overtime_minutes,
               (SELECT COALESCE(mas.verified_regular_payable_minutes, 0) FROM monthly_attendance_summaries mas
@@ -211,26 +363,29 @@ supervisorAttendanceLeaveRoutes.get("/attendance/monthly", requireSupervisorPerm
        FROM deployments d
        JOIN employees e ON e.id = d.employee_id
        JOIN client_sites s ON s.id = d.site_id
-       LEFT JOIN attendance a ON a.employee_id = e.id AND a.site_id = d.site_id AND substr(COALESCE(a.duty_date, a.recorded_at), 1, 7) = ?
+       LEFT JOIN attendance a ON a.employee_id = e.id AND a.site_id = d.site_id AND substr(${dutyDateExpr}, 1, 7) = ?
        WHERE d.site_id IN ${clause} AND d.status = 'active'
        GROUP BY e.id, e.organization_id, e.data_scope, s.id
        ORDER BY s.name, e.full_name`,
     )
     .all(month, month, ...params, month, month, month, month, month, ...params) as any[];
 
+  const mapped = summary.map((row) => {
+    const actualMin = Number(row.ts_actual_minutes || row.verified_minutes_from_att || 0);
+    const verifiedMin = Number(row.ts_verified_minutes || row.verified_minutes_from_att || 0);
+    return {
+      ...row,
+      absent_shifts: Math.max(0, (row.scheduled_shifts || 0) - (row.present_shifts || 0) - (row.approved_leaves || 0)),
+      actual_hours: Number((actualMin / 60).toFixed(2)),
+      verified_hours: Number((verifiedMin / 60).toFixed(2)),
+      recorded_hours: Number((verifiedMin / 60).toFixed(2)),
+    };
+  });
+  const paged = paginateArray(mapped, pagination);
   return c.json({
     month,
-    summary: summary.map((row) => {
-      const actualMin = Number(row.ts_actual_minutes || row.verified_minutes_from_att || 0);
-      const verifiedMin = Number(row.ts_verified_minutes || row.verified_minutes_from_att || 0);
-      return {
-        ...row,
-        absent_shifts: Math.max(0, (row.scheduled_shifts || 0) - (row.present_shifts || 0) - (row.approved_leaves || 0)),
-        actual_hours: Number((actualMin / 60).toFixed(2)),
-        verified_hours: Number((verifiedMin / 60).toFixed(2)),
-        recorded_hours: Number((verifiedMin / 60).toFixed(2)),
-      };
-    }),
+    summary: pagination.hasExplicitPagination ? paged.items : mapped,
+    pagination: paged.pagination,
   });
 });
 
@@ -280,6 +435,26 @@ supervisorAttendanceLeaveRoutes.post(
       if (!pairedCo) {
         return c.json({ error: "Cannot approve incomplete attendance: check-out is missing" }, 409);
       }
+    }
+    if (!rejected && att.type === "check_out" && !att.check_in_id) {
+      const pairedCi = await db.prepare(`SELECT id FROM attendance WHERE check_out_id = ? AND type = 'check_in' LIMIT 1`).get(att.id);
+      if (!pairedCi) {
+        return c.json({ error: "Cannot approve incomplete attendance: check-in is missing" }, 409);
+      }
+    }
+
+    const linkedId = att.check_in_id || att.check_out_id;
+    const linkedRow = linkedId
+      ? ((await db.prepare(`SELECT * FROM attendance WHERE id = ?`).get(linkedId)) as Record<string, any> | undefined)
+      : null;
+    const flagCheck = evaluateAttendanceFlaggedException(att, linkedRow);
+    if (flagCheck.flagged && remarks.length < 3) {
+      return c.json(
+        {
+          error: `A meaningful reason (min 3 chars) is required to ${rejected ? "reject" : "approve"} flagged/exception attendance (${flagCheck.reasons.join("; ")})`,
+        },
+        400,
+      );
     }
 
     const date = String(att.duty_date || new Date(att.recorded_at)
@@ -461,6 +636,22 @@ supervisorAttendanceLeaveRoutes.post(
             continue;
           }
         }
+        if (!rejected && att.type === "check_out" && !att.check_in_id) {
+          const pairedCi = await db.prepare(`SELECT id FROM attendance WHERE check_out_id = ? AND type = 'check_in' LIMIT 1`).get(att.id);
+          if (!pairedCi) {
+            skipped.push({ id: attId, reason: "Incomplete: check-in missing" });
+            continue;
+          }
+        }
+        const linkedId = att.check_in_id || att.check_out_id;
+        const linkedRow = linkedId
+          ? ((await db.prepare(`SELECT * FROM attendance WHERE id = ?`).get(linkedId)) as Record<string, any> | undefined)
+          : null;
+        const flagCheck = evaluateAttendanceFlaggedException(att, linkedRow);
+        if (flagCheck.flagged && remarks.length < 3) {
+          skipped.push({ id: attId, reason: "Reason required for flagged/exception attendance" });
+          continue;
+        }
         const date = String(att.duty_date || new Date(att.recorded_at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })).slice(0, 10);
         const empMetaBulk = (await db
           .prepare(`SELECT organization_id, branch_id, data_scope FROM employees WHERE id = ?`)
@@ -527,6 +718,12 @@ supervisorAttendanceLeaveRoutes.post(
     })();
 
     const notificationDelivery = await dispatchNotifications(notificationsToSend);
+    if (processed.length === 0 && skipped.some((s) => s.reason.toLowerCase().includes("flagged"))) {
+      return c.json(
+        { error: "A meaningful reason (min 3 chars) is required to approve or reject flagged attendance", processed, skipped },
+        400,
+      );
+    }
     return c.json({ ok: true, processed, skipped, notificationDelivery });
   },
 );

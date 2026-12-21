@@ -25,8 +25,10 @@ export const USER_NOTIFICATIONS_QUERY_KEY = ["user-notifications"] as const;
 export function useUserNotifications() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const userIdRef = useRef<string | null>(null);
-  userIdRef.current = user?.id ?? null;
+  const userIdRef = useRef<string | null>(user?.id ?? null);
+  useEffect(() => {
+    userIdRef.current = user?.id ?? null;
+  }, [user?.id]);
 
   const query = useQuery({
     queryKey: [...USER_NOTIFICATIONS_QUERY_KEY, user?.id],

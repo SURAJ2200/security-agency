@@ -564,3 +564,30 @@ export async function applyManualAttendanceEntry(params: {
     potentialOvertimeMinutes,
   };
 }
+
+export function evaluateAttendanceFlaggedException(
+  att: Record<string, any> | null | undefined,
+  pairedAtt?: Record<string, any> | null,
+): { flagged: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  for (const row of [att, pairedAtt]) {
+    if (!row) continue;
+    if (Number(row.flagged) === 1 || row.flagged === true) {
+      reasons.push(String(row.flag_reason || "Flagged attendance exception"));
+    }
+    if (row.flag_reason && Number(row.flagged) !== 1) {
+      reasons.push(String(row.flag_reason));
+    }
+    if (row.validation_status === "needs_review") {
+      reasons.push("Marked for exception review");
+    }
+    if (["offline_sync", "offline_queue", "manual", "supervisor_manual"].includes(String(row.source || ""))) {
+      reasons.push(`Manual/offline source (${row.source})`);
+    }
+    if (row.accuracy_meters != null && Number(row.accuracy_meters) > 120) {
+      reasons.push(`Weak GPS accuracy (${Math.round(Number(row.accuracy_meters))}m)`);
+    }
+  }
+  const unique = Array.from(new Set(reasons.filter(Boolean)));
+  return { flagged: unique.length > 0, reasons: unique };
+}

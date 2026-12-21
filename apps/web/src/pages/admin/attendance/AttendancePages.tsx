@@ -15,6 +15,7 @@ import { ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatDateTimeIST, todayIST } from "@/lib/utils";
 
 function formatHoursFromMinutes(mins: number | null | undefined): string {
   if (mins === null || mins === undefined) return "—";
@@ -43,15 +44,19 @@ export function ConsolidatedAttendancePage() {
   const { can } = useAuth();
   const qc = useQueryClient();
   const [searchParams] = useSearchParams();
-  const [tab, setTab] = useState<"today" | "pending" | "approved" | "rejected" | "incomplete" | "corrections" | "historical">("today");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [tab, setTab] = useState<"today" | "pending" | "outstanding" | "approved" | "rejected" | "incomplete" | "corrections" | "historical">("today");
+  const [date, setDate] = useState(() => todayIST());
+  const [allDates, setAllDates] = useState(false);
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [clientId, setClientId] = useState(searchParams.get("clientId") || "");
   const [siteId, setSiteId] = useState(searchParams.get("siteId") || "");
   const [supervisorId, setSupervisorId] = useState("");
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [rejectModal, setRejectModal] = useState<{ ids: string[]; label: string } | null>(null);
-  const [rejectReason, setRejectReason] = useState("");
+  const [reviewModal, setReviewModal] = useState<{ ids: string[]; decision: "approved" | "rejected"; label: string; flaggedReasons?: string[] } | null>(null);
+  const [reviewReason, setReviewReason] = useState("");
 
   const { data: clientsData } = useQuery({
     queryKey: ["att-clients-filter"],
@@ -64,16 +69,27 @@ export function ConsolidatedAttendancePage() {
 
   const effectiveApiTab = tab === "historical" ? "all" : tab;
   const { data, isLoading, error } = useQuery({
-    queryKey: ["attendance-consolidated", effectiveApiTab, date, clientId, siteId, supervisorId],
+    queryKey: ["attendance-consolidated", effectiveApiTab, date, allDates, flaggedOnly, clientId, siteId, supervisorId, employeeSearch, page, pageSize],
     enabled: tab !== "corrections",
     queryFn: () => {
       const qs = new URLSearchParams();
       qs.set("tab", effectiveApiTab);
-      if (tab === "today") qs.set("date", date);
+      if (allDates) qs.set("allDates", "true");
+      else if (tab === "today") qs.set("date", date);
+      else if (tab !== "pending" && tab !== "outstanding" && date) qs.set("date", date);
+      if (flaggedOnly) qs.set("flagged", "true");
       if (clientId) qs.set("clientId", clientId);
       if (siteId) qs.set("siteId", siteId);
       if (supervisorId) qs.set("supervisorId", supervisorId);
-      return api<{ sessions: any[]; today: string }>(`/attendance/admin/consolidated?${qs.toString()}`);
+      if (employeeSearch.trim()) qs.set("search", employeeSearch.trim());
+      qs.set("page", String(page));
+      qs.set("pageSize", String(pageSize));
+      return api<{
+        sessions: any[];
+        today: string;
+        outstandingPendingCount?: number;
+        pagination?: { total: number; page: number; pageSize: number; totalPages: number; hasMore: boolean };
+      }>(`/attendance/admin/consolidated?${qs.toString()}`);
     },
   });
 
@@ -91,8 +107,8 @@ export function ConsolidatedAttendancePage() {
       api(`/attendance/admin/records/${id}/review`, { method: "POST", json: { decision, remarks } }),
     onSuccess: () => {
       toast.success("Attendance decision saved");
-      setRejectModal(null);
-      setRejectReason("");
+      setReviewModal(null);
+      setReviewReason("");
       void invalidateAtt();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -104,23 +120,16 @@ export function ConsolidatedAttendancePage() {
     onSuccess: (res) => {
       toast.success(`Processed ${res?.processed?.length ?? 0} record(s)${res?.skipped?.length ? ` (${res.skipped.length} skipped)` : ""}`);
       setSelectedIds([]);
-      setRejectModal(null);
-      setRejectReason("");
+      setReviewModal(null);
+      setReviewReason("");
       void invalidateAtt();
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const sessions = useMemo(() => {
-    const raw = data?.sessions || [];
-    const q = employeeSearch.trim().toLowerCase();
-    if (!q) return raw;
-    return raw.filter(
-      (r) =>
-        String(r.full_name || "").toLowerCase().includes(q) ||
-        String(r.employee_code || "").toLowerCase().includes(q),
-    );
-  }, [data?.sessions, employeeSearch]);
+  const sessions = useMemo(() => data?.sessions || [], [data?.sessions]);
+  const paginationMeta = data?.pagination;
+  const outstandingPendingCount = Number(data?.outstandingPendingCount || 0);
 
   const supervisorOptions = useMemo(() => {
     const m = new Map<string, string>();
@@ -148,7 +157,8 @@ export function ConsolidatedAttendancePage() {
         {(
           [
             { id: "today", label: "Today's Attendance" },
-            { id: "pending", label: "Pending Verification" },
+            { id: "pending", label: `Pending Verification${outstandingPendingCount > 0 ? ` (${outstandingPendingCount})` : ""}` },
+            { id: "outstanding", label: `Outstanding Requests (${outstandingPendingCount})` },
             { id: "approved", label: "Approved" },
             { id: "rejected", label: "Rejected" },
             { id: "incomplete", label: "Incomplete (Missing Out)" },
@@ -162,7 +172,10 @@ export function ConsolidatedAttendancePage() {
             variant={tab === t.id ? "default" : "outline"}
             onClick={() => {
               setTab(t.id);
+              setPage(1);
               setSelectedIds([]);
+              if (t.id === "outstanding" || t.id === "historical") setAllDates(true);
+              if (t.id === "today") setAllDates(false);
             }}
           >
             {t.label}
@@ -174,49 +187,99 @@ export function ConsolidatedAttendancePage() {
         <AttendanceCorrectionsPage />
       ) : (
         <>
-          <Card className="grid gap-2 p-3 md:grid-cols-5">
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-9" />
-            <select
-              className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
-              value={clientId}
-              onChange={(e) => {
-                setClientId(e.target.value);
-                setSiteId("");
-              }}
-            >
-              <option value="">All Clients</option>
-              {(clientsData?.clients || []).map((cl) => (
-                <option key={cl.id} value={cl.id}>{cl.name}</option>
-              ))}
-            </select>
-            <select
-              className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
-              value={siteId}
-              onChange={(e) => setSiteId(e.target.value)}
-            >
-              <option value="">All Sites</option>
-              {(sitesData?.sites || [])
-                .filter((s) => !clientId || s.client_id === clientId)
-                .map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
+          <Card className="space-y-2 p-3">
+            <div className="grid gap-2 md:grid-cols-6">
+              <Input
+                type="date"
+                disabled={allDates}
+                value={date}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  setPage(1);
+                }}
+                className="h-9"
+              />
+              <select
+                className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
+                value={clientId}
+                onChange={(e) => {
+                  setClientId(e.target.value);
+                  setSiteId("");
+                  setPage(1);
+                }}
+              >
+                <option value="">All Clients</option>
+                {(clientsData?.clients || []).map((cl) => (
+                  <option key={cl.id} value={cl.id}>{cl.name}</option>
                 ))}
-            </select>
-            <select
-              className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
-              value={supervisorId}
-              onChange={(e) => setSupervisorId(e.target.value)}
-            >
-              <option value="">All Supervisors</option>
-              {supervisorOptions.map(([id, name]) => (
-                <option key={id} value={id}>{name}</option>
-              ))}
-            </select>
-            <Input
-              placeholder="Search guard name or ID..."
-              value={employeeSearch}
-              onChange={(e) => setEmployeeSearch(e.target.value)}
-              className="h-9"
-            />
+              </select>
+              <select
+                className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
+                value={siteId}
+                onChange={(e) => {
+                  setSiteId(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All Sites</option>
+                {(sitesData?.sites || [])
+                  .filter((s) => !clientId || s.client_id === clientId)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+              </select>
+              <select
+                className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
+                value={supervisorId}
+                onChange={(e) => {
+                  setSupervisorId(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All Supervisors</option>
+                {supervisorOptions.map(([id, name]) => (
+                  <option key={id} value={id}>{name}</option>
+                ))}
+              </select>
+              <Input
+                placeholder="Search guard name or ID..."
+                value={employeeSearch}
+                onChange={(e) => {
+                  setEmployeeSearch(e.target.value);
+                  setPage(1);
+                }}
+                className="h-9"
+              />
+              <div className="flex items-center gap-2 text-xs">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-navy">
+                  <input
+                    type="checkbox"
+                    checked={allDates}
+                    onChange={(e) => {
+                      setAllDates(e.target.checked);
+                      setPage(1);
+                    }}
+                  />
+                  All Dates
+                </label>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setDate(todayIST());
+                    setAllDates(false);
+                    setFlaggedOnly(false);
+                    setClientId("");
+                    setSiteId("");
+                    setSupervisorId("");
+                    setEmployeeSearch("");
+                    setPage(1);
+                  }}
+                >
+                  Clear
+                </Button>
+              </div>
+            </div>
           </Card>
 
           {can("attendance", "approve") && eligibleForBulk.length > 0 && (
@@ -236,7 +299,19 @@ export function ConsolidatedAttendancePage() {
                   size="sm"
                   className="bg-emerald-700 text-white hover:bg-emerald-800"
                   disabled={!selectedIds.length || bulkReviewMut.isPending}
-                  onClick={() => bulkReviewMut.mutate({ ids: selectedIds, decision: "approved" })}
+                  onClick={() => {
+                    const selectedFlagged = sessions.filter((s) => selectedIds.includes(s.id) && s.is_flagged_exception);
+                    if (selectedFlagged.length > 0) {
+                      setReviewModal({
+                        ids: selectedIds,
+                        decision: "approved",
+                        label: `${selectedIds.length} selected record(s) (${selectedFlagged.length} flagged)`,
+                        flaggedReasons: Array.from(new Set(selectedFlagged.flatMap((s) => s.flag_reasons || []))),
+                      });
+                    } else {
+                      bulkReviewMut.mutate({ ids: selectedIds, decision: "approved" });
+                    }
+                  }}
                 >
                   Approve Selected ({selectedIds.length})
                 </Button>
@@ -244,7 +319,7 @@ export function ConsolidatedAttendancePage() {
                   size="sm"
                   variant="danger"
                   disabled={!selectedIds.length || bulkReviewMut.isPending}
-                  onClick={() => setRejectModal({ ids: selectedIds, label: `${selectedIds.length} selected record(s)` })}
+                  onClick={() => setReviewModal({ ids: selectedIds, decision: "rejected", label: `${selectedIds.length} selected record(s)` })}
                 >
                   Reject Selected ({selectedIds.length})
                 </Button>
@@ -252,32 +327,37 @@ export function ConsolidatedAttendancePage() {
             </div>
           )}
 
-          {rejectModal && (
-            <Card className="space-y-3 border-rose-300 bg-rose-50 p-4">
+          {reviewModal && (
+            <Card className={`space-y-3 p-4 ${reviewModal.decision === "rejected" ? "border-rose-300 bg-rose-50" : "border-amber-300 bg-amber-50"}`}>
               <div className="flex items-center justify-between">
-                <p className="text-sm font-bold text-rose-900">Reject Attendance: {rejectModal.label}</p>
-                <Button size="sm" variant="ghost" onClick={() => setRejectModal(null)}>Cancel</Button>
+                <p className={`text-sm font-bold ${reviewModal.decision === "rejected" ? "text-rose-900" : "text-amber-900"}`}>
+                  {reviewModal.decision === "rejected" ? "Reject Attendance" : "Reason Required for Flagged Approval"}: {reviewModal.label}
+                </p>
+                <Button size="sm" variant="ghost" onClick={() => setReviewModal(null)}>Cancel</Button>
               </div>
+              {reviewModal.flaggedReasons && reviewModal.flaggedReasons.length > 0 && (
+                <p className="text-xs text-amber-800">Exceptions: {reviewModal.flaggedReasons.join(" · ")}</p>
+              )}
               <Input
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                placeholder="Enter mandatory rejection reason (shown to employee) *"
+                value={reviewReason}
+                onChange={(e) => setReviewReason(e.target.value)}
+                placeholder="Enter mandatory verification reason / audit remarks (min 3 chars) *"
                 className="bg-white"
               />
               <div className="flex justify-end gap-2">
                 <Button
                   size="sm"
-                  variant="danger"
-                  disabled={!rejectReason.trim() || singleReviewMut.isPending || bulkReviewMut.isPending}
+                  variant={reviewModal.decision === "rejected" ? "danger" : "default"}
+                  disabled={reviewReason.trim().length < 3 || singleReviewMut.isPending || bulkReviewMut.isPending}
                   onClick={() => {
-                    if (rejectModal.ids.length === 1) {
-                      singleReviewMut.mutate({ id: rejectModal.ids[0], decision: "rejected", remarks: rejectReason.trim() });
+                    if (reviewModal.ids.length === 1) {
+                      singleReviewMut.mutate({ id: reviewModal.ids[0], decision: reviewModal.decision, remarks: reviewReason.trim() });
                     } else {
-                      bulkReviewMut.mutate({ ids: rejectModal.ids, decision: "rejected", remarks: rejectReason.trim() });
+                      bulkReviewMut.mutate({ ids: reviewModal.ids, decision: reviewModal.decision, remarks: reviewReason.trim() });
                     }
                   }}
                 >
-                  Confirm Rejection
+                  {reviewModal.decision === "rejected" ? "Confirm Rejection" : "Confirm Approval with Reason"}
                 </Button>
               </div>
             </Card>
@@ -352,13 +432,15 @@ export function ConsolidatedAttendancePage() {
                           <p className="text-[11px] text-slategray">Plan: {formatHoursFromMinutes(s.scheduled_work_minutes)}</p>
                         </td>
                         <td className="px-3 py-3 font-mono text-[11px]">
-                          <p>In: {s.check_in_at ? new Date(s.check_in_at).toLocaleString() : "—"}</p>
+                          <p>In: {s.check_in_at ? formatDateTimeIST(s.check_in_at) : "—"}</p>
                           <p>
                             Out:{" "}
                             {s.check_out_at ? (
-                              new Date(s.check_out_at).toLocaleString()
+                              formatDateTimeIST(s.check_out_at)
+                            ) : s.operational_status === "on_duty" || s.operational_status === "awaiting_checkout" ? (
+                              <span className="font-sans font-semibold text-royal">{s.operational_label || "On Duty"}</span>
                             ) : (
-                              <span className="font-sans font-semibold text-rose-600">Missing Check-out</span>
+                              <span className="font-sans font-semibold text-rose-600">{s.operational_label || "Missing Checkout"}</span>
                             )}
                           </p>
                         </td>
@@ -374,7 +456,8 @@ export function ConsolidatedAttendancePage() {
                           <p className="text-emerald-700">OT: {formatHoursFromMinutes(s.potential_overtime_minutes)}</p>
                         </td>
                         <td className="px-3 py-3 space-y-1">
-                          <StatusBadge status={s.is_incomplete ? "warning" : s.validation_status} label={s.is_incomplete ? "Incomplete" : s.validation_status} />
+                          <StatusBadge status={s.is_incomplete ? "warning" : s.validation_status} label={s.is_incomplete ? (s.operational_label || "Incomplete") : (s.operational_label || s.validation_status)} />
+                          {s.is_flagged_exception && <Badge variant="warning">Flagged Exception</Badge>}
                           {s.source === "offline_sync" && <Badge variant="warning">Offline Sync</Badge>}
                           {s.verification_remarks && <p className="max-w-[160px] truncate text-[11px] text-slategray" title={s.verification_remarks}>{s.verification_remarks}</p>}
                           {s.verified_by_name && <p className="text-[10px] text-slategray">By: {s.verified_by_name}</p>}
@@ -387,7 +470,18 @@ export function ConsolidatedAttendancePage() {
                                 className="h-7 bg-emerald-700 px-2 text-xs text-white hover:bg-emerald-800"
                                 disabled={s.is_incomplete || singleReviewMut.isPending}
                                 title={s.is_incomplete ? "Cannot approve when check-out is missing" : "Approve attendance"}
-                                onClick={() => singleReviewMut.mutate({ id: s.id, decision: "approved" })}
+                                onClick={() => {
+                                  if (s.is_flagged_exception) {
+                                    setReviewModal({
+                                      ids: [s.id],
+                                      decision: "approved",
+                                      label: `${s.full_name} (${s.duty_date})`,
+                                      flaggedReasons: s.flag_reasons || [],
+                                    });
+                                  } else {
+                                    singleReviewMut.mutate({ id: s.id, decision: "approved" });
+                                  }
+                                }}
                               >
                                 <CheckCircle2 className="mr-1 h-3 w-3" /> Approve
                               </Button>
@@ -396,7 +490,7 @@ export function ConsolidatedAttendancePage() {
                                 variant="outline"
                                 className="h-7 border-rose-300 px-2 text-xs text-rose-700 hover:bg-rose-50"
                                 disabled={singleReviewMut.isPending}
-                                onClick={() => setRejectModal({ ids: [s.id], label: `${s.full_name} (${s.duty_date})` })}
+                                onClick={() => setReviewModal({ ids: [s.id], decision: "rejected", label: `${s.full_name} (${s.duty_date})`, flaggedReasons: s.flag_reasons || [] })}
                               >
                                 <XCircle className="mr-1 h-3 w-3" /> Reject
                               </Button>
@@ -410,6 +504,29 @@ export function ConsolidatedAttendancePage() {
                   })}
                 </tbody>
               </table>
+              {paginationMeta && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-navy/10 bg-slate-50/70 px-4 py-2.5 text-xs text-slategray">
+                  <span>
+                    Showing {paginationMeta.total === 0 ? 0 : (paginationMeta.page - 1) * paginationMeta.pageSize + 1}–{Math.min(paginationMeta.total, paginationMeta.page * paginationMeta.pageSize)} of {paginationMeta.total} records
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <select
+                      className="h-7 rounded border border-navy/15 bg-white px-1.5 text-xs"
+                      value={pageSize}
+                      onChange={(e) => {
+                        setPageSize(Number(e.target.value));
+                        setPage(1);
+                      }}
+                    >
+                      {[10, 25, 50, 100].map((sz) => (
+                        <option key={sz} value={sz}>{sz} / page</option>
+                      ))}
+                    </select>
+                    <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Previous</Button>
+                    <Button size="sm" variant="outline" disabled={!paginationMeta.hasMore} onClick={() => setPage((p) => p + 1)}>Next</Button>
+                  </div>
+                </div>
+              )}
             </Card>
           )}
         </>
@@ -458,7 +575,7 @@ export function LiveAttendancePage() {
     { accessorKey: "full_name", header: "Employee" },
     { accessorKey: "site_name", header: "Site" },
     { accessorKey: "type", header: "Event", cell: ({ row }) => <span className="capitalize">{row.original.type.replace("_", " ")}</span> },
-    { accessorKey: "recorded_at", header: "Timestamp", cell: ({ row }) => new Date(row.original.recorded_at).toLocaleString() },
+    { accessorKey: "recorded_at", header: "Timestamp", cell: ({ row }) => formatDateTimeIST(row.original.recorded_at) },
     { accessorKey: "source", header: "Source", cell: ({ row }) => <StatusBadge status={row.original.source === "admin_manual" ? "warning" : "info"} label={row.original.source} /> },
     {
       id: "location",
@@ -505,7 +622,7 @@ export function LiveAttendancePage() {
           </p>
 
           <p>{review.site_name}</p>
-          <p>{new Date(review.recorded_at).toLocaleString()}</p>
+          <p>{formatDateTimeIST(review.recorded_at)}</p>
           <StatusBadge status={review.validation_status} />
 
           <AttendanceLocation record={review} />
@@ -1077,7 +1194,7 @@ export function AttendanceFinalizationPage() {
     { accessorKey: "data_scope", header: "Scope", cell: ({ row }) => <StatusBadge status={row.original.data_scope || "production"} /> },
     { accessorKey: "status", header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     { accessorKey: "finalized_by_name", header: "Finalized By", cell: ({ row }) => row.original.finalized_by_name || "—" },
-    { accessorKey: "finalized_at", header: "Finalized At", cell: ({ row }) => row.original.finalized_at ? new Date(row.original.finalized_at).toLocaleString() : "—" },
+    { accessorKey: "finalized_at", header: "Finalized At", cell: ({ row }) => row.original.finalized_at ? formatDateTimeIST(row.original.finalized_at) : "—" },
     {
       id: "actions",
       header: "Action",

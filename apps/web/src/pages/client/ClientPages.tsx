@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { formatDateTimeIST } from "@/lib/utils";
 import { formatINR } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { DashboardSkeleton } from "@/components/ui/skeleton";
@@ -131,7 +132,7 @@ export function ClientAttendance() {
           <Card key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-4">
             <div>
               <p className="font-semibold">{r.full_name}</p>
-              <p className="text-xs text-slategray">{r.site_name} · {r.type} · {new Date(r.recorded_at).toLocaleString()}</p>
+              <p className="text-xs text-slategray">{r.site_name} · {r.type} · {formatDateTimeIST(r.recorded_at)}</p>
             </div>
             <Badge>{r.validation_status}</Badge>
           </Card>

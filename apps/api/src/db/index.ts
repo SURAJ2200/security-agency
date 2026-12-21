@@ -29,6 +29,35 @@ function configuredPoolSize(fallback: number): number {
   return value;
 }
 
+function resolveDatabaseSslConfig(useSslByDefault: boolean): false | { rejectUnauthorized: boolean; ca?: string } | undefined {
+  const certInline = process.env.DATABASE_CA_CERT?.trim();
+  const certPath = process.env.DATABASE_CA_CERT_PATH?.trim() || process.env.PGSSLROOTCERT?.trim();
+  let ca: string | undefined;
+
+  if (certInline) {
+    ca = certInline.replace(/\\n/g, "\n");
+  } else if (certPath && existsSync(certPath)) {
+    ca = readFileSync(certPath, "utf8");
+  }
+
+  if (ca) {
+    return {
+      ca,
+      rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== "false",
+    };
+  }
+
+  if (!useSslByDefault) {
+    return undefined;
+  }
+
+  // Only allow insecure fallback if explicitly requested or running with default unconfigured Supabase pooler URL without CA.
+  // When DB_SSL_REJECT_UNAUTHORIZED=true is set, enforce system CA bundle verification.
+  const rejectUnauthorized =
+    process.env.DB_SSL_REJECT_UNAUTHORIZED === "true" ? true : false;
+  return { rejectUnauthorized };
+}
+
 function createPool(): Pool {
   const isProduction = process.env.NODE_ENV === "production" || process.env.VERCEL === "1";
 
@@ -38,7 +67,7 @@ function createPool(): Pool {
     }
     return new Pool({
       connectionString: process.env.DATABASE_URL,
-      ssl: { rejectUnauthorized: false },
+      ssl: resolveDatabaseSslConfig(true),
       max: configuredPoolSize(process.env.VERCEL === "1" ? 5 : 15),
       connectionTimeoutMillis: 10000,
       idleTimeoutMillis: 30000,
@@ -47,12 +76,14 @@ function createPool(): Pool {
   }
 
   if (process.env.DB_HOST) {
+    const ssl = resolveDatabaseSslConfig(false);
     return new Pool({
       host: process.env.DB_HOST,
       port: Number(process.env.DB_PORT || 5432),
       database: process.env.DB_NAME || "sentricore",
       user: process.env.DB_USER || "postgres",
       password: process.env.DB_PASSWORD || "",
+      ...(ssl ? { ssl } : {}),
       max: configuredPoolSize(10),
       connectionTimeoutMillis: 10000,
       idleTimeoutMillis: 30000,
@@ -66,7 +97,7 @@ function createPool(): Pool {
       process.env.DATABASE_URL.includes("sslmode=require");
     return new Pool({
       connectionString: process.env.DATABASE_URL,
-      ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+      ssl: resolveDatabaseSslConfig(useSsl),
       max: configuredPoolSize(10),
       connectionTimeoutMillis: 10000,
       idleTimeoutMillis: 30000,
@@ -82,17 +113,31 @@ function createPool(): Pool {
 export const pool = createPool();
 const txStorage = new AsyncLocalStorage<PoolClient>();
 
-function resolveSchemaPath(): string {
+function resolveSchemaModules(): Array<{ name: string; path: string }> {
   const candidates = [
-    join(__dirname, "schema.sql"),
-    join(__dirname, "../../src/db/schema.sql"),
-    join(process.cwd(), "apps/api/src/db/schema.sql"),
-    join(process.cwd(), "src/db/schema.sql"),
+    join(__dirname, "schema"),
+    join(process.cwd(), "apps/api/src/db/schema"),
+    join(process.cwd(), "src/db/schema"),
   ];
   for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
+    const manifestPath = join(candidate, "modules.json");
+    if (!existsSync(manifestPath)) continue;
+
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { modules?: unknown };
+    if (!Array.isArray(manifest.modules) || manifest.modules.length === 0) {
+      throw new Error(`Invalid schema module manifest: ${manifestPath}`);
+    }
+
+    return manifest.modules.map((name: unknown) => {
+      if (typeof name !== "string" || name !== name.split(/[\\/]/).at(-1) || !name.endsWith(".sql")) {
+        throw new Error(`Invalid SQL schema module name in ${manifestPath}`);
+      }
+      const path = join(candidate, name);
+      if (!existsSync(path)) throw new Error(`Missing SQL schema module: ${path}`);
+      return { name, path };
+    });
   }
-  throw new Error(`Could not locate schema.sql. Checked: ${candidates.join(", ")}`);
+  throw new Error(`Could not locate schema modules. Checked: ${candidates.join(", ")}`);
 }
 
 function normalizeParams(args: unknown[]): unknown[] {
@@ -323,9 +368,14 @@ export async function queryOne<T extends Record<string, any> = Record<string, an
 let schemaReadyPromise: Promise<void> | null = null;
 
 export function databaseSchemaFingerprint(): string {
-  return createHash("sha256")
-    .update(readFileSync(resolveSchemaPath(), "utf8"))
-    .digest("hex");
+  const hash = createHash("sha256");
+  for (const module of resolveSchemaModules()) {
+    hash.update(module.name);
+    hash.update("\0");
+    hash.update(readFileSync(module.path, "utf8"));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
 }
 
 export async function markDatabasePrepared(): Promise<void> {
@@ -362,8 +412,20 @@ export async function verifyDatabasePrepared(): Promise<void> {
 export async function initSchema(): Promise<void> {
   if (!schemaReadyPromise) {
     schemaReadyPromise = (async () => {
-      const schemaSql = readFileSync(resolveSchemaPath(), "utf8");
-      await pool.query(schemaSql);
+      const modules = resolveSchemaModules();
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        for (const module of modules) {
+          await client.query(readFileSync(module.path, "utf8"));
+        }
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
 
       const tplRes = await pool.query<{ c: number }>(`SELECT COUNT(*) as c FROM inspection_templates`);
       if ((tplRes.rows[0]?.c ?? 0) === 0) {

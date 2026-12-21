@@ -556,22 +556,25 @@ export async function finalizeAttendancePeriodForScope(params: {
         );
     }
 
+    const branchFilterClause = params.branchId ? "AND branch_id = ?" : "";
+    const branchParams = params.branchId ? [params.branchId] : [];
+
     await db
       .prepare(
         `UPDATE daily_timesheets
          SET is_finalized = 1, updated_at = ?
-         WHERE organization_id = ? AND data_scope = ?
+         WHERE organization_id = ? AND data_scope = ? ${branchFilterClause}
            AND duty_date >= ? AND duty_date <= ?`,
       )
-      .run(finAt, params.organizationId, params.dataScope, monthStart, monthEnd);
+      .run(finAt, params.organizationId, params.dataScope, ...branchParams, monthStart, monthEnd);
 
     await db
       .prepare(
         `UPDATE monthly_attendance_summaries
          SET is_finalized = 1, updated_at = ?
-         WHERE organization_id = ? AND data_scope = ? AND period_month = ?`,
+         WHERE organization_id = ? AND data_scope = ? ${branchFilterClause} AND period_month = ?`,
       )
-      .run(finAt, params.organizationId, params.dataScope, params.periodMonth);
+      .run(finAt, params.organizationId, params.dataScope, ...branchParams, params.periodMonth);
 
     await auditExtended({
       actorUserId: params.actorUserId,
@@ -579,7 +582,12 @@ export async function finalizeAttendancePeriodForScope(params: {
       action: "attendance_period_finalized",
       entityType: "attendance_period",
       entityId: periodId,
-      newValue: { periodMonth: params.periodMonth, dataScope: params.dataScope, readyEmployees: readiness.readyEmployees },
+      newValue: {
+        periodMonth: params.periodMonth,
+        branchId: params.branchId ?? null,
+        dataScope: params.dataScope,
+        readyEmployees: readiness.readyEmployees,
+      },
     });
 
     return { ok: true as const, attendancePeriodId: periodId, readiness };

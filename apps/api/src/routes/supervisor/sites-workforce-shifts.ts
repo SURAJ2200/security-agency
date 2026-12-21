@@ -23,6 +23,14 @@ import {
   type ShiftGroupInput,
 } from "../../services/shift-scheduler.js";
 import { resolveSiteScopeIds } from "./helpers.js";
+import {
+  buildPaginationMeta,
+  paginateArray,
+  parsePagination,
+  pgIstDateExpr,
+  resolveOperationalShiftStatus,
+  todayInTimezone,
+} from "../../lib/timezone-and-pagination.js";
 
 export const supervisorWorkforceShiftRoutes = new Hono();
 
@@ -76,7 +84,7 @@ supervisorWorkforceShiftRoutes.get("/sites/:id", requireSupervisorPerm("supervis
     return c.json({ error: "Forbidden: site is not assigned to your supervisor account" }, 403);
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTimezone();
   // Explicitly omit contract financial rates or billing terms
   const site = await db
     .prepare(
@@ -104,13 +112,25 @@ supervisorWorkforceShiftRoutes.get("/sites/:id", requireSupervisorPerm("supervis
   const workforce = await db
     .prepare(
       `SELECT e.id, e.employee_code, e.full_name, e.designation, e.photo_url, e.phone, e.status,
-              e.training_status, e.verification_status, d.shift_start, d.shift_end, d.start_date
+              e.training_status, e.verification_status,
+              COALESCE(sh.start_time, CASE WHEN d.pending_shift_assignment = 1 THEN NULL ELSE d.shift_start END) as shift_start,
+              COALESCE(sh.end_time, CASE WHEN d.pending_shift_assignment = 1 THEN NULL ELSE d.shift_end END) as shift_end,
+              sh.id as active_shift_id, sh.name as active_shift_name, sh.shift_date as active_shift_date,
+              d.pending_shift_assignment, d.start_date
        FROM deployments d
        JOIN employees e ON e.id = d.employee_id
+       LEFT JOIN LATERAL (
+         SELECT sh1.id, sh1.name, sh1.shift_date, sh1.start_time, sh1.end_time
+         FROM shifts sh1
+         WHERE sh1.employee_id = d.employee_id AND sh1.site_id = d.site_id
+           AND sh1.shift_date >= ? AND sh1.status != 'cancelled'
+         ORDER BY sh1.shift_date ASC, sh1.start_time ASC
+         LIMIT 1
+       ) sh ON true
        WHERE d.site_id = ? AND d.status = 'active'
        ORDER BY e.full_name`,
     )
-    .all(siteId);
+    .all(today, siteId);
 
   const shifts = await db
     .prepare(
@@ -263,69 +283,132 @@ supervisorWorkforceShiftRoutes.get("/workforce", requireSupervisorPerm("supervis
   const ctx = c.get("supervisorCtx");
   const siteId = c.req.query("siteId");
   const statusFilter = c.req.query("status");
+  const shiftFilter = c.req.query("shiftTiming");
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 200 });
   if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) {
     return c.json({ error: "Forbidden: site outside scope" }, 403);
   }
 
   const scopedSites = resolveSiteScopeIds(ctx, siteId);
-  if (scopedSites.length === 0) return c.json({ workforce: [] });
+  if (scopedSites.length === 0) return c.json({ workforce: [], pagination: buildPaginationMeta(0, 1, pagination.pageSize) });
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTimezone();
   const { clause, params } = sqlInClause(scopedSites);
+  const dutyDateExpr = `COALESCE(NULLIF(a.duty_date, ''), ${pgIstDateExpr("a.recorded_at")})`;
   const supFilterSql = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? " AND d.supervisor_id = ?" : "";
   const supParams = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? [ctx.supervisorEmployeeId] : [];
+  const searchSql = pagination.search
+    ? " AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?))"
+    : "";
+  const searchParams = pagination.search
+    ? [`%${pagination.search}%`, `%${pagination.search}%`, `%${pagination.search}%`]
+    : [];
 
   // Explicit safe projection — excludes salary, bank account, IFSC, UAN, ESIC, private address, Aadhaar
+  // BUG-001: Resolve today's / next scheduled shift from authoritative shifts table instead of stale deployment defaults
   const rows = await db
     .prepare(
       `SELECT DISTINCT e.id, e.employee_code, e.full_name, e.designation, e.photo_url, e.phone,
               e.training_status, e.verification_status, e.status,
               d.id as deployment_id, d.contract_id, ctr.contract_code, d.site_id, s.name as site_name,
-              d.shift_start, d.shift_end, d.start_date, d.end_date, d.pending_shift_assignment,
-              (SELECT a.type FROM attendance a WHERE a.employee_id = e.id AND a.site_id = d.site_id AND substr(a.recorded_at, 1, 10) = ? ORDER BY a.recorded_at DESC LIMIT 1) as latest_att_type,
-              (SELECT a.validation_status FROM attendance a WHERE a.employee_id = e.id AND a.site_id = d.site_id AND substr(a.recorded_at, 1, 10) = ? ORDER BY a.recorded_at DESC LIMIT 1) as latest_att_status,
+              COALESCE(sh.start_time, CASE WHEN d.pending_shift_assignment = 1 THEN NULL ELSE d.shift_start END) as shift_start,
+              COALESCE(sh.end_time, CASE WHEN d.pending_shift_assignment = 1 THEN NULL ELSE d.shift_end END) as shift_end,
+              d.shift_start as deployment_shift_start, d.shift_end as deployment_shift_end,
+              sh.id as active_shift_id, sh.name as active_shift_name, sh.shift_date as active_shift_date,
+              sh.status as active_shift_status,
+              d.start_date, d.end_date, d.pending_shift_assignment,
+              ci.recorded_at as today_check_in_at, ci.validation_status as today_check_in_status,
+              co.recorded_at as today_check_out_at, co.validation_status as today_check_out_status,
+              ci.type as latest_att_type,
+              COALESCE(co.validation_status, ci.validation_status) as latest_att_status,
               (SELECT COUNT(*) FROM leave_requests lr WHERE lr.employee_id = e.id AND lr.status = 'approved' AND lr.start_date <= ? AND lr.end_date >= ?) as on_leave_today,
-              (SELECT COUNT(*) FROM shifts sh WHERE sh.employee_id = e.id AND sh.site_id = d.site_id AND sh.shift_date = ? AND sh.status != 'cancelled') as scheduled_today,
-              (SELECT sh.name || ' (' || sh.start_time || '-' || sh.end_time || ')' FROM shifts sh WHERE sh.employee_id = e.id AND sh.site_id = d.site_id AND sh.shift_date >= ? AND sh.status != 'cancelled' ORDER BY sh.shift_date ASC, sh.start_time ASC LIMIT 1) as upcoming_shift_label
+              (SELECT COUNT(*) FROM shifts shc WHERE shc.employee_id = e.id AND shc.site_id = d.site_id AND shc.shift_date = ? AND shc.status != 'cancelled') as scheduled_today,
+              (SELECT COALESCE(shn.name, shn.start_time || '-' || shn.end_time) || ' (' || shn.start_time || '-' || shn.end_time || ')' FROM shifts shn WHERE shn.employee_id = e.id AND shn.site_id = d.site_id AND shn.shift_date >= ? AND shn.status != 'cancelled' ORDER BY shn.shift_date ASC, shn.start_time ASC LIMIT 1) as upcoming_shift_label
        FROM deployments d
        JOIN employees e ON e.id = d.employee_id
        JOIN client_sites s ON s.id = d.site_id
        LEFT JOIN contracts ctr ON ctr.id = d.contract_id
-       WHERE d.site_id IN ${clause} AND d.status = 'active'${supFilterSql}
+       LEFT JOIN LATERAL (
+         SELECT sh1.id, sh1.name, sh1.shift_date, sh1.start_time, sh1.end_time, sh1.status
+         FROM shifts sh1
+         WHERE sh1.employee_id = e.id AND sh1.site_id = d.site_id
+           AND sh1.shift_date >= ? AND sh1.status != 'cancelled'
+         ORDER BY CASE WHEN sh1.shift_date = ? THEN 0 ELSE 1 END, sh1.shift_date ASC, sh1.start_time ASC
+         LIMIT 1
+       ) sh ON true
+       LEFT JOIN LATERAL (
+         SELECT a.id, a.type, a.recorded_at, a.validation_status
+         FROM attendance a
+         WHERE a.employee_id = e.id AND a.site_id = d.site_id AND a.type = 'check_in'
+           AND ${dutyDateExpr} = ?
+           AND (sh.id IS NULL OR a.shift_id IS NULL OR a.shift_id = sh.id)
+         ORDER BY a.recorded_at DESC
+         LIMIT 1
+       ) ci ON true
+       LEFT JOIN LATERAL (
+         SELECT a.id, a.recorded_at, a.validation_status
+         FROM attendance a
+         WHERE a.employee_id = e.id AND a.site_id = d.site_id AND a.type = 'check_out'
+           AND ((ci.id IS NOT NULL AND a.check_in_id = ci.id) OR (${dutyDateExpr} = ? AND (sh.id IS NULL OR a.shift_id = sh.id)))
+         ORDER BY a.recorded_at DESC
+         LIMIT 1
+       ) co ON true
+       WHERE d.site_id IN ${clause} AND d.status = 'active'${supFilterSql}${searchSql}
        ORDER BY s.name, e.full_name`,
     )
-    .all(today, today, today, today, today, today, ...params, ...supParams) as Array<any>;
+    .all(today, today, today, today, today, today, today, today, ...params, ...supParams, ...searchParams) as Array<any>;
 
+  const nowDate = new Date();
   const enriched = rows
     .map((r) => {
+      const op = resolveOperationalShiftStatus({
+        dutyDate: r.active_shift_date || (r.scheduled_today > 0 ? today : null),
+        startTime: r.shift_start,
+        endTime: r.shift_end,
+        shiftStatus: r.active_shift_status,
+        checkInIso: r.today_check_in_at,
+        checkOutIso: r.today_check_out_at,
+        checkInVerificationStatus: r.today_check_in_status,
+        checkOutVerificationStatus: r.today_check_out_status,
+        leaveStatus: r.on_leave_today > 0 ? "approved_paid" : null,
+        now: nowDate,
+      });
+
       const dutyStatus =
         r.on_leave_today > 0
           ? "on_leave"
-          : r.latest_att_type === "check_in"
+          : op.isOnDuty
             ? "on_duty"
-            : r.latest_att_type === "check_out"
-              ? "off_duty"
+            : op.operationalStatus === "upcoming" || op.operationalStatus === "awaiting_checkin"
+              ? "upcoming"
               : "off_duty";
-      const attendanceStatus =
-        r.on_leave_today > 0
-          ? "on_leave"
-          : r.latest_att_type
-            ? "present"
-            : r.scheduled_today > 0
-              ? "absent"
-              : "unscheduled";
+
       return {
         ...r,
+        is_overnight: r.shift_start && r.shift_end ? isOvernightShift(r.shift_start, r.shift_end) : false,
         duty_status: dutyStatus,
-        attendance_status: attendanceStatus,
+        attendance_status: op.operationalStatus,
+        operational_status: op.operationalStatus,
+        operational_label: op.operationalLabel,
+        is_on_duty: op.isOnDuty,
+        is_late: op.isLate,
+        late_minutes: op.lateMinutes,
       };
     })
     .filter((r) => {
+      if (shiftFilter && shiftFilter !== "all" && `${r.shift_start || ""}-${r.shift_end || ""}` !== shiftFilter) {
+        return false;
+      }
       if (!statusFilter || statusFilter === "all") return true;
-      return r.duty_status === statusFilter || r.attendance_status === statusFilter;
+      return r.duty_status === statusFilter || r.attendance_status === statusFilter || r.operational_status === statusFilter;
     });
 
-  return c.json({ workforce: enriched });
+  const paged = paginateArray(enriched, pagination);
+  return c.json({
+    workforce: pagination.hasExplicitPagination ? paged.items : enriched,
+    pagination: paged.pagination,
+    today,
+  });
 });
 
 supervisorWorkforceShiftRoutes.get("/workforce/:id", requireSupervisorPerm("supervisor.workforce.read"), async (c) => {
@@ -499,32 +582,54 @@ supervisorWorkforceShiftRoutes.post(
 supervisorWorkforceShiftRoutes.get("/shifts", requireSupervisorPerm("supervisor.rosters.read"), async (c) => {
   const ctx = c.get("supervisorCtx");
   const siteId = c.req.query("siteId");
+  const employeeId = c.req.query("employeeId");
+  const shiftStatus = c.req.query("status");
   const dateFrom = c.req.query("from");
   const dateTo = c.req.query("to");
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 250 });
   if (siteId && siteId !== "all" && !assertSiteInScope(ctx, siteId)) {
     return c.json({ error: "Forbidden: site outside scope" }, 403);
   }
 
   const scopedSites = resolveSiteScopeIds(ctx, siteId);
-  if (scopedSites.length === 0) return c.json({ shifts: [], changeRequests: [], pendingGuards: [] });
+  if (scopedSites.length === 0) {
+    return c.json({ shifts: [], shiftGroups: [], changeRequests: [], pendingGuards: [], pagination: buildPaginationMeta(0, 1, pagination.pageSize) });
+  }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTimezone();
+  const dutyDateExpr = `COALESCE(NULLIF(a.duty_date, ''), ${pgIstDateExpr("a.recorded_at")})`;
   const { clause, params } = sqlInClause(scopedSites);
   const supFilterSql = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? " AND (d.supervisor_id = ? OR sh.supervisor_id = ?)" : "";
   const supParams = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? [ctx.supervisorEmployeeId, ctx.supervisorEmployeeId] : [];
 
-  let sql = `
-    SELECT sh.id, sh.deployment_id, sh.site_id, sh.employee_id, sh.shift_date,
-           sh.start_time, sh.end_time, sh.status, sh.uncovered,
-           sh.shift_group_id, sh.name, sh.effective_start_date, sh.effective_end_date,
-           sh.recurring, sh.working_days, sh.break_minutes, sh.instructions,
-           d.contract_id, ctr.contract_code,
-           s.name as site_name, s.security_instructions, cl.name as client_name,
-           e.full_name as employee_name, e.employee_code, e.designation, e.photo_url as employee_photo_url,
-           sup.full_name as supervisor_name,
-           (SELECT a.type FROM attendance a WHERE a.employee_id = sh.employee_id AND a.site_id = sh.site_id AND substr(a.recorded_at, 1, 10) = sh.shift_date ORDER BY a.recorded_at DESC LIMIT 1) as latest_att_type,
-           (SELECT a.validation_status FROM attendance a WHERE a.employee_id = sh.employee_id AND a.site_id = sh.site_id AND substr(a.recorded_at, 1, 10) = sh.shift_date ORDER BY a.recorded_at DESC LIMIT 1) as att_validation_status,
-           (SELECT rr.status FROM replacement_requests rr WHERE rr.shift_id = sh.id ORDER BY rr.created_at DESC LIMIT 1) as replacement_status
+  let whereSql = ` WHERE sh.site_id IN ${clause} AND sh.status != 'draft'${supFilterSql}`;
+  const sqlParams: unknown[] = [...params, ...supParams];
+  if (dateFrom) {
+    whereSql += ` AND sh.shift_date >= ?`;
+    sqlParams.push(dateFrom);
+  } else {
+    whereSql += ` AND sh.shift_date >= (NULLIF(?, '')::date - interval '7 days')::date::text`;
+    sqlParams.push(today);
+  }
+  if (dateTo) {
+    whereSql += ` AND sh.shift_date <= ?`;
+    sqlParams.push(dateTo);
+  }
+  if (employeeId && employeeId !== "all") {
+    whereSql += ` AND sh.employee_id = ?`;
+    sqlParams.push(employeeId);
+  }
+  if (shiftStatus && shiftStatus !== "all") {
+    whereSql += ` AND sh.status = ?`;
+    sqlParams.push(shiftStatus);
+  }
+  if (pagination.search) {
+    whereSql += ` AND (LOWER(COALESCE(e.full_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?))`;
+    const pat = `%${pagination.search}%`;
+    sqlParams.push(pat, pat, pat);
+  }
+
+  const fromJoin = `
     FROM shifts sh
     JOIN client_sites s ON s.id = sh.site_id
     JOIN clients cl ON cl.id = s.client_id
@@ -532,28 +637,55 @@ supervisorWorkforceShiftRoutes.get("/shifts", requireSupervisorPerm("supervisor.
     LEFT JOIN contracts ctr ON ctr.id = d.contract_id
     LEFT JOIN employees e ON e.id = sh.employee_id
     LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
-    WHERE sh.site_id IN ${clause} AND sh.status != 'draft'${supFilterSql}
   `;
-  const sqlParams: unknown[] = [...params, ...supParams];
-  if (dateFrom) {
-    sql += ` AND sh.shift_date >= ?`;
-    sqlParams.push(dateFrom);
-  } else {
-    sql += ` AND sh.shift_date >= (NULLIF(?, '')::date - interval '7 days')::date::text`;
-    sqlParams.push(today);
-  }
-  if (dateTo) {
-    sql += ` AND sh.shift_date <= ?`;
-    sqlParams.push(dateTo);
-  }
-  sql += ` ORDER BY sh.shift_date ASC, sh.start_time ASC LIMIT 300`;
 
-  const rawShifts = (await db.prepare(sql).all(...sqlParams)) as Array<Record<string, any>>;
+  const countRow = (await db.prepare(`SELECT COUNT(*) as c ${fromJoin} ${whereSql}`).get(...sqlParams)) as { c: number } | undefined;
+  const total = Number(countRow?.c || 0);
+
+  const rawShifts = (await db
+    .prepare(
+      `SELECT sh.id, sh.deployment_id, sh.site_id, sh.employee_id, sh.shift_date,
+              sh.start_time, sh.end_time, sh.status, sh.uncovered,
+              sh.shift_group_id, sh.name, sh.effective_start_date, sh.effective_end_date,
+              sh.recurring, sh.working_days, sh.break_minutes, sh.instructions,
+              d.contract_id, ctr.contract_code,
+              s.name as site_name, s.security_instructions, cl.name as client_name,
+              e.full_name as employee_name, e.employee_code, e.designation, e.photo_url as employee_photo_url,
+              sup.full_name as supervisor_name,
+              (SELECT a.type FROM attendance a WHERE a.employee_id = sh.employee_id AND a.site_id = sh.site_id AND ${dutyDateExpr} = sh.shift_date ORDER BY a.recorded_at DESC LIMIT 1) as latest_att_type,
+              (SELECT a.validation_status FROM attendance a WHERE a.employee_id = sh.employee_id AND a.site_id = sh.site_id AND ${dutyDateExpr} = sh.shift_date ORDER BY a.recorded_at DESC LIMIT 1) as att_validation_status,
+              (SELECT rr.status FROM replacement_requests rr WHERE rr.shift_id = sh.id ORDER BY rr.created_at DESC LIMIT 1) as replacement_status
+       ${fromJoin}
+       ${whereSql}
+       ORDER BY sh.shift_date ASC, sh.start_time ASC
+       LIMIT ? OFFSET ?`,
+    )
+    .all(...sqlParams, pagination.limit, pagination.offset)) as Array<Record<string, any>>;
+
   const shifts = rawShifts.map((sh) => ({
     ...sh,
     duration_minutes: computeShiftDurationMinutes(sh.start_time, sh.end_time),
     is_overnight: isOvernightShift(sh.start_time, sh.end_time),
   }));
+
+  const shiftGroups = (await db
+    .prepare(
+      `SELECT COALESCE(NULLIF(sh.shift_group_id, ''), COALESCE(sh.employee_id, 'uncovered') || ':' || sh.site_id || ':' || sh.start_time || ':' || sh.end_time) as group_key,
+              MAX(sh.name) as shift_name,
+              sh.site_id, MAX(s.name) as site_name,
+              sh.employee_id, MAX(e.full_name) as employee_name, MAX(e.employee_code) as employee_code,
+              sh.start_time, sh.end_time,
+              MIN(sh.shift_date) as effective_start_date,
+              MAX(sh.shift_date) as effective_end_date,
+              COUNT(*) as occurrence_count
+       ${fromJoin}
+       ${whereSql}
+       GROUP BY COALESCE(NULLIF(sh.shift_group_id, ''), COALESCE(sh.employee_id, 'uncovered') || ':' || sh.site_id || ':' || sh.start_time || ':' || sh.end_time),
+                sh.site_id, sh.employee_id, sh.start_time, sh.end_time
+       ORDER BY MIN(sh.shift_date) ASC, sh.start_time ASC
+       LIMIT 150`,
+    )
+    .all(...sqlParams)) as Array<Record<string, any>>;
 
   const pendingSql = `
     SELECT d.id, d.contract_id, d.site_id, d.employee_id, d.start_date, d.end_date,
@@ -585,7 +717,17 @@ supervisorWorkforceShiftRoutes.get("/shifts", requireSupervisorPerm("supervisor.
     )
     .all(...params);
 
-  return c.json({ shifts, pendingGuards, changeRequests });
+  return c.json({
+    shifts,
+    shiftGroups: shiftGroups.map((g) => ({
+      ...g,
+      duration_minutes: computeShiftDurationMinutes(g.start_time, g.end_time),
+      is_overnight: isOvernightShift(g.start_time, g.end_time),
+    })),
+    pendingGuards,
+    changeRequests,
+    pagination: buildPaginationMeta(total, pagination.page, pagination.pageSize),
+  });
 });
 
 supervisorWorkforceShiftRoutes.get("/shifts/eligible", requireSupervisorPerm("supervisor.rosters.read"), async (c) => {
@@ -594,7 +736,7 @@ supervisorWorkforceShiftRoutes.get("/shifts/eligible", requireSupervisorPerm("su
   if (!siteId || !assertSiteInScope(ctx, siteId)) {
     return c.json({ error: "Forbidden: valid assigned siteId is required" }, 403);
   }
-  const effectiveStart = (c.req.query("effectiveStart") || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const effectiveStart = (c.req.query("effectiveStart") || todayInTimezone()).slice(0, 10);
   const effectiveEnd = (c.req.query("effectiveEnd") || effectiveStart).slice(0, 10);
 
   const supFilterSql = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? " AND d.supervisor_id = ?" : "";
@@ -782,7 +924,7 @@ supervisorWorkforceShiftRoutes.patch("/shifts/:id", requireSupervisorPerm("super
     return c.json({ error: "Forbidden: guard is not under your supervision" }, 403);
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTimezone();
   if (String(existing.shift_date).slice(0, 10) < today || ["completed", "cancelled"].includes(String(existing.status))) {
     return c.json({ error: "Historical or completed shifts cannot be modified" }, 409);
   }
@@ -819,6 +961,21 @@ supervisorWorkforceShiftRoutes.patch("/shifts/:id", requireSupervisorPerm("super
     .prepare(`UPDATE shifts SET name = ?, start_time = ?, end_time = ?, break_minutes = ?, instructions = ?, updated_at = ? WHERE id = ?`)
     .run(nextName, nextStart, nextEnd, nextBreak, body.instructions !== undefined ? body.instructions : existing.instructions, nowIso(), shiftId);
 
+  await auditExtended({
+    actorUserId: ctx.user.id,
+    action: "supervisor_shift_updated",
+    entityType: "shift",
+    entityId: shiftId,
+    organizationId: ctx.user.organization_id,
+    previousValue: {
+      startTime: existing.start_time,
+      endTime: existing.end_time,
+      name: existing.name,
+      breakMinutes: existing.break_minutes,
+    },
+    newValue: { startTime: nextStart, endTime: nextEnd, name: nextName, breakMinutes: nextBreak },
+  });
+
   if (existing.employee_user_id) {
     await dispatchNotifications([
       {
@@ -854,11 +1011,20 @@ supervisorWorkforceShiftRoutes.post("/shifts/:id/cancel", requireSupervisorPerm(
   if (existing.employee_id && !(await employeeInSupervisorScope(ctx, existing.employee_id, existing.site_id))) {
     return c.json({ error: "Forbidden: guard is not under your supervision" }, 403);
   }
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTimezone();
   if (String(existing.shift_date).slice(0, 10) < today || existing.status === "completed") {
     return c.json({ error: "Historical or completed shifts cannot be cancelled" }, 409);
   }
   await db.prepare(`UPDATE shifts SET status = 'cancelled', updated_at = ? WHERE id = ?`).run(nowIso(), shiftId);
+  await auditExtended({
+    actorUserId: ctx.user.id,
+    action: "supervisor_shift_cancelled",
+    entityType: "shift",
+    entityId: shiftId,
+    organizationId: ctx.user.organization_id,
+    previousValue: { status: existing.status, shiftDate: existing.shift_date },
+    newValue: { status: "cancelled" },
+  });
   if (existing.employee_user_id) {
     await dispatchNotifications([
       {

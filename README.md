@@ -43,7 +43,7 @@ cp .env.example .env
 pnpm dev
 ```
 
-On first API boot (when `SENTRICORE_ALLOW_DEMO_SEED=1`), the API applies its PostgreSQL schema and seeds demo organizations, sites, contracts, shifts, and accounts. The schema is maintained as functional SQL modules in `apps/api/src/db/schema/`; run `pnpm --filter @sentricore/api db:schema:build` to rebuild the standalone `apps/api/src/db/schema.sql` entrypoint. That generated file remains directly executable in DBeaver or Supabase SQL Editor.
+On first API boot, the API reads the ordered SQL modules in `apps/api/src/db/schema/` and applies them to PostgreSQL. Build packaging validates the module list and copies the files individually; there is no duplicate, generated monolithic `schema.sql`.
 
 ### Database migrations (local and production)
 
@@ -252,7 +252,8 @@ apps/api/
 | `src/services/messaging.ts` / `notifications.ts` | Notification creation and delivery logging (in-app now; email/SMS adapters record queued logs until credentials are configured). |
 | `src/db/index.ts` | Database layer: `pg` pool (env-driven, SSL for Supabase), a `db.prepare(sql).get/all/run` + `db.transaction()` wrapper, `?` → `$n` placeholder translation, SQLite-compat SQL translation (`datetime('now')`, `INSERT OR IGNORE`), password/token hashing helpers, and schema fingerprinting (`verifyDatabasePrepared`). |
 | `src/db/schema/` | Ordered SQL modules grouped by domain (organization/access, clients/workforce, sales/CRM, deployment/attendance, payroll/finance, portals, schema extensions, automation, and display IDs). |
-| `src/db/schema.sql` | Generated standalone PostgreSQL schema bundle (all tables, indexes, functions, and triggers). Applied by `initSchema()` and bundled into Vercel via `vercel.json` `includeFiles`; regenerate with `pnpm --filter @sentricore/api db:schema:build`. |
+| `src/db/schema/modules.json` | Explicit order in which the SQL modules are applied; keeps table dependencies correct. |
+| `src/db/schema/*.sql` | Functional SQL modules for tables, indexes, database functions, and triggers. Loaded directly by `initSchema()` and copied individually into the Vercel bundle. Run `pnpm --filter @sentricore/api db:schema:build` to validate and package them. |
 | `src/db/migrate.ts` | Explicit application-schema preparation for direct PostgreSQL (requires `SENTRICORE_CONFIRM_MIGRATION=1`): init schema → seed foundation → ensure RBAC roles → store fingerprint. Supabase versioned migrations are applied separately with the CLI. |
 | `src/db/seed.ts` / `seed-foundation.ts` / `populate-cms.ts` | Demo/foundation seeding (organisations, demo users, sites, leaves, CMS pages) — only runs when `SENTRICORE_ALLOW_DEMO_SEED=1` / on empty DB. |
 | `src/lib/geo.ts` | Haversine/geofence distance calculations for attendance validation. |
@@ -506,7 +507,7 @@ This project is a **pnpm monorepo** with three packages — `@sentricore/web` (f
 | **Node.js (>= 20)** | JavaScript runtime that runs the API server. | `apps/api/src/index.ts` (local server on `:8787`); required by root `package.json` `engines` |
 | **Hono 4** | Lightweight web framework. Defines routes, middleware (CORS, rate-limit, auth), and JSON responses — fast and Vercel-friendly. | App + middleware stack in `apps/api/src/app.ts`; every endpoint in `apps/api/src/routes/*.ts` (`/auth`, `/crm`, `/client`, `/supervisor`, `/public`, …) |
 | **`@hono/node-server`** | Adapter that runs Hono on Node locally and as a Vercel serverless function in production. | `src/index.ts` (local), `src/vercel.ts` (Vercel `handle()` export) |
-| **PostgreSQL via `pg`** | Relational database driver. Stores organisations, users, employees, attendance, payroll, CMS — with real SQL queries. | Connection pool + `db.prepare()` wrapper in `apps/api/src/db/index.ts`; schema in `src/db/schema.sql` |
+| **PostgreSQL via `pg`** | Relational database driver. Stores organisations, users, employees, attendance, payroll, CMS — with real SQL queries. | Connection pool + `db.prepare()` wrapper in `apps/api/src/db/index.ts`; schema modules in `apps/api/src/db/schema/` |
 | **Supabase** | Hosted PostgreSQL (+ optional Auth/Storage/Realtime SDK). Production database is Supabase Postgres reached over its pooler `DATABASE_URL`. | Timestamped migrations and RLS in `supabase/migrations/`, local config in `supabase/config.toml`; `@supabase/supabase-js` dependency in `apps/api/package.json` for SDK features |
 | **Redis** (optional) | In-memory store used as a shared rate-limit counter when `SENTRICORE_RATE_LIMIT_STORE=redis`. | Counter option in `apps/api/src/middleware/rate-limit.ts`, selected in `src/app.ts` |
 | **Zod** (also frontend/shared) | Validates every incoming request body on the server before any business logic or SQL runs. | Shared schemas in `packages/shared/src/schemas.ts`, enforced in route handlers (e.g. `routes/auth.ts`) |

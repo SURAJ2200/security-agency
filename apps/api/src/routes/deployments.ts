@@ -15,6 +15,7 @@ import {
   validateAndCreateShiftGroups,
   type ShiftGroupInput,
 } from "../services/shift-scheduler.js";
+import { buildPaginationMeta, parsePagination, todayInTimezone } from "../lib/timezone-and-pagination.js";
 
 export const deploymentRoutes = new Hono();
 export const rosterRoutes = new Hono();
@@ -634,15 +635,17 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
   const supervisorId = c.req.query("supervisorId");
   const employeeId = c.req.query("employeeId");
   const statusFilter = c.req.query("status");
+  const shiftType = c.req.query("shiftType"); // 'day' | 'overnight'
+  const isExport = c.req.query("export") === "true" || c.req.query("export") === "1";
+  const pagination = parsePagination(c.req.query(), {
+    defaultPageSize: 25,
+    maxPageSize: isExport ? 5000 : 200,
+    sortAllowlist: ["shift_date", "start_time", "employee_name", "site_name"],
+    defaultSortBy: "shift_date",
+    defaultSortDir: "asc",
+  });
 
-  let sql = `
-    SELECT sh.*,
-           e.full_name as employee_name, e.employee_code, e.designation, e.photo_url as employee_photo_url,
-           s.name as site_name, s.address as site_address, s.client_id,
-           cl.name as client_name,
-           d.contract_id, ctr.contract_code,
-           COALESCE(sh.supervisor_id, d.supervisor_id) as supervisor_id,
-           sup.full_name as supervisor_name, sup.employee_code as supervisor_code
+  const fromJoin = `
     FROM shifts sh
     LEFT JOIN employees e ON e.id = sh.employee_id
     JOIN client_sites s ON s.id = sh.site_id
@@ -650,52 +653,122 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
     LEFT JOIN deployments d ON d.id = sh.deployment_id
     LEFT JOIN contracts ctr ON ctr.id = d.contract_id
     LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
-    WHERE cl.organization_id = ?
   `;
+
+  let whereSql = ` WHERE cl.organization_id = ?`;
   const params: unknown[] = [user.organization_id];
   if (date) {
-    sql += ` AND sh.shift_date = ?`;
+    whereSql += ` AND sh.shift_date = ?`;
     params.push(date);
   }
   if (from) {
-    sql += ` AND sh.shift_date >= ?`;
+    whereSql += ` AND sh.shift_date >= ?`;
     params.push(from);
   }
   if (to) {
-    sql += ` AND sh.shift_date <= ?`;
+    whereSql += ` AND sh.shift_date <= ?`;
     params.push(to);
   }
-  if (clientId) {
-    sql += ` AND s.client_id = ?`;
+  if (clientId && clientId !== "all") {
+    whereSql += ` AND s.client_id = ?`;
     params.push(clientId);
   }
-  if (siteId) {
-    sql += ` AND sh.site_id = ?`;
+  if (siteId && siteId !== "all") {
+    whereSql += ` AND sh.site_id = ?`;
     params.push(siteId);
   }
-  if (supervisorId) {
+  if (supervisorId && supervisorId !== "all") {
     if (supervisorId === "admin_managed") {
-      sql += ` AND COALESCE(sh.supervisor_id, d.supervisor_id) IS NULL`;
+      whereSql += ` AND COALESCE(sh.supervisor_id, d.supervisor_id) IS NULL`;
     } else {
-      sql += ` AND COALESCE(sh.supervisor_id, d.supervisor_id) = ?`;
+      whereSql += ` AND COALESCE(sh.supervisor_id, d.supervisor_id) = ?`;
       params.push(supervisorId);
     }
   }
-  if (employeeId) {
-    sql += ` AND sh.employee_id = ?`;
+  if (employeeId && employeeId !== "all") {
+    whereSql += ` AND sh.employee_id = ?`;
     params.push(employeeId);
   }
   if (statusFilter && statusFilter !== "all") {
-    sql += ` AND sh.status = ?`;
+    whereSql += ` AND sh.status = ?`;
     params.push(statusFilter);
   }
-  sql += ` ORDER BY sh.shift_date ASC, sh.start_time ASC, s.name ASC LIMIT 500`;
-  const rawShifts = (await db.prepare(sql).all(...params)) as Array<Record<string, any>>;
+  if (shiftType === "overnight") {
+    whereSql += ` AND sh.end_time <= sh.start_time`;
+  } else if (shiftType === "day") {
+    whereSql += ` AND sh.end_time > sh.start_time`;
+  }
+  if (pagination.search) {
+    whereSql += ` AND (LOWER(COALESCE(e.full_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?) OR LOWER(cl.name) LIKE LOWER(?) OR LOWER(COALESCE(sh.name, '')) LIKE LOWER(?))`;
+    const pat = `%${pagination.search}%`;
+    params.push(pat, pat, pat, pat, pat);
+  }
+
+  const countRow = (await db.prepare(`SELECT COUNT(*) as c ${fromJoin} ${whereSql}`).get(...params)) as { c: number } | undefined;
+  const total = Number(countRow?.c || 0);
+
+  const sortMap: Record<string, string> = {
+    shift_date: "sh.shift_date",
+    start_time: "sh.start_time",
+    employee_name: "e.full_name",
+    site_name: "s.name",
+  };
+  const sortCol = sortMap[pagination.sortBy] || "sh.shift_date";
+  const orderSql = `ORDER BY ${sortCol} ${pagination.sortDir.toUpperCase()}, sh.start_time ASC, s.name ASC`;
+
+  const rawShifts = (await db
+    .prepare(
+      `SELECT sh.*,
+              e.full_name as employee_name, e.employee_code, e.designation, e.photo_url as employee_photo_url,
+              s.name as site_name, s.address as site_address, s.client_id,
+              cl.name as client_name,
+              d.contract_id, ctr.contract_code,
+              COALESCE(sh.supervisor_id, d.supervisor_id) as supervisor_id,
+              sup.full_name as supervisor_name, sup.employee_code as supervisor_code
+       ${fromJoin}
+       ${whereSql}
+       ${orderSql}
+       LIMIT ? OFFSET ?`,
+    )
+    .all(...params, pagination.limit, pagination.offset)) as Array<Record<string, any>>;
+
   const shifts = rawShifts.map((sh) => ({
     ...sh,
     duration_minutes: computeShiftDurationMinutes(sh.start_time, sh.end_time),
     is_overnight: isOvernightShift(sh.start_time, sh.end_time),
   }));
+
+  // Collapsed recurring shift-groups summary (BUG-013) computed efficiently in SQL
+  const shiftGroups = (await db
+    .prepare(
+      `SELECT COALESCE(NULLIF(sh.shift_group_id, ''), COALESCE(sh.employee_id, 'uncovered') || ':' || sh.site_id || ':' || sh.start_time || ':' || sh.end_time) as group_key,
+              MAX(sh.name) as shift_name,
+              sh.site_id,
+              MAX(s.name) as site_name,
+              MAX(s.client_id) as client_id,
+              MAX(cl.name) as client_name,
+              sh.employee_id,
+              MAX(e.full_name) as employee_name,
+              MAX(e.employee_code) as employee_code,
+              MAX(e.designation) as designation,
+              COALESCE(sh.supervisor_id, d.supervisor_id) as supervisor_id,
+              MAX(sup.full_name) as supervisor_name,
+              sh.start_time,
+              sh.end_time,
+              MIN(sh.shift_date) as effective_start_date,
+              MAX(sh.shift_date) as effective_end_date,
+              COUNT(*) as occurrence_count,
+              COUNT(CASE WHEN sh.status = 'scheduled' THEN 1 END) as scheduled_count,
+              COUNT(CASE WHEN sh.status = 'completed' THEN 1 END) as completed_count,
+              COUNT(CASE WHEN sh.status = 'cancelled' THEN 1 END) as cancelled_count
+       ${fromJoin}
+       ${whereSql}
+       GROUP BY COALESCE(NULLIF(sh.shift_group_id, ''), COALESCE(sh.employee_id, 'uncovered') || ':' || sh.site_id || ':' || sh.start_time || ':' || sh.end_time),
+                sh.site_id, sh.employee_id, COALESCE(sh.supervisor_id, d.supervisor_id), sh.start_time, sh.end_time
+       ORDER BY MIN(sh.shift_date) ASC, sh.start_time ASC
+       LIMIT 200`,
+    )
+    .all(...params)) as Array<Record<string, any>>;
 
   let pendingSql = `
     SELECT d.id, d.contract_id, d.client_id, d.site_id, d.employee_id, d.supervisor_id,
@@ -712,26 +785,35 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
     WHERE cl.organization_id = ? AND d.status = 'active' AND d.pending_shift_assignment = 1
   `;
   const pendingParams: unknown[] = [user.organization_id];
-  if (clientId) {
+  if (clientId && clientId !== "all") {
     pendingSql += ` AND d.client_id = ?`;
     pendingParams.push(clientId);
   }
-  if (siteId) {
+  if (siteId && siteId !== "all") {
     pendingSql += ` AND d.site_id = ?`;
     pendingParams.push(siteId);
   }
-  if (supervisorId && supervisorId !== "admin_managed") {
+  if (supervisorId && supervisorId !== "all" && supervisorId !== "admin_managed") {
     pendingSql += ` AND d.supervisor_id = ?`;
     pendingParams.push(supervisorId);
   }
-  if (employeeId) {
+  if (employeeId && employeeId !== "all") {
     pendingSql += ` AND d.employee_id = ?`;
     pendingParams.push(employeeId);
   }
   pendingSql += ` ORDER BY cl.name ASC, s.name ASC, e.full_name ASC`;
   const pendingDeployments = await db.prepare(pendingSql).all(...pendingParams);
 
-  return c.json({ shifts, pendingDeployments });
+  return c.json({
+    shifts,
+    shiftGroups: shiftGroups.map((g) => ({
+      ...g,
+      duration_minutes: computeShiftDurationMinutes(g.start_time, g.end_time),
+      is_overnight: isOvernightShift(g.start_time, g.end_time),
+    })),
+    pendingDeployments,
+    pagination: buildPaginationMeta(total, pagination.page, pagination.pageSize),
+  });
 });
 
 rosterRoutes.get("/eligible-employees", requirePermission("rosters", "view"), async (c) => {
@@ -909,7 +991,7 @@ rosterRoutes.patch("/shifts/:id", requirePermission("rosters", "edit"), async (c
     .get(shiftId, user.organization_id)) as Record<string, any> | undefined;
   if (!existing) return c.json({ error: "Shift not found" }, 404);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTimezone();
   if (String(existing.shift_date).slice(0, 10) < today || ["completed", "cancelled"].includes(String(existing.status))) {
     return c.json({ error: "Completed, cancelled, or historical shifts cannot be modified" }, 409);
   }
@@ -974,7 +1056,14 @@ rosterRoutes.patch("/shifts/:id", requirePermission("rosters", "edit"), async (c
     entityType: "shift",
     entityId: shiftId,
     organizationId: user.organization_id,
-    newValue: { startTime: nextStart, endTime: nextEnd, name: nextName, employeeId: targetEmpId },
+    previousValue: {
+      startTime: existing.start_time,
+      endTime: existing.end_time,
+      name: existing.name,
+      employeeId: existing.employee_id,
+      breakMinutes: existing.break_minutes,
+    },
+    newValue: { startTime: nextStart, endTime: nextEnd, name: nextName, employeeId: targetEmpId, breakMinutes: nextBreak },
   });
 
   if (targetEmpId) {
@@ -1025,7 +1114,7 @@ rosterRoutes.post("/shifts/:id/cancel", requirePermission("rosters", "edit"), as
     .get(shiftId, user.organization_id)) as Record<string, any> | undefined;
   if (!existing) return c.json({ error: "Shift not found" }, 404);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTimezone();
   if (String(existing.shift_date).slice(0, 10) < today || existing.status === "completed") {
     return c.json({ error: "Historical or completed shifts cannot be cancelled" }, 409);
   }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db, id } from "../../db/index.js";
 import { assertSiteAllowed, requireClientPerm, siteFilterSql } from "../../middleware/client-scope.js";
 import { auditExtended } from "../../services/audit.js";
+import { buildPaginationMeta, paginateArray, parsePagination, todayInTimezone } from "../../lib/timezone-and-pagination.js";
 
 export const clientWorkforceRoutes = new Hono();
 
@@ -11,31 +12,54 @@ export const clientWorkforceRoutes = new Hono();
 clientWorkforceRoutes.get("/deployments", requireClientPerm("client.deployments.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const siteId = c.req.query("siteId");
-  if (siteId && !await assertSiteAllowed(ctx, siteId)) {
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 100 });
+  if (siteId && siteId !== "all" && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
 
+  const today = todayInTimezone();
   const filter = siteFilterSql(ctx, "d.site_id");
-  const siteClause = siteId ? " AND d.site_id = ?" : "";
-  const params: any[] = [ctx.clientId, ...filter.params];
-  if (siteId) params.push(siteId);
+  const siteClause = siteId && siteId !== "all" ? " AND d.site_id = ?" : "";
+  const searchClause = pagination.search
+    ? " AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?))"
+    : "";
+  const params: any[] = [today, ctx.clientId, ...filter.params];
+  if (siteId && siteId !== "all") params.push(siteId);
+  if (pagination.search) {
+    const pat = `%${pagination.search}%`;
+    params.push(pat, pat, pat);
+  }
 
-  const deployments = await db
+  const rawDeployments = (await db
     .prepare(
       `SELECT d.id, d.contract_id, d.client_id, d.site_id, s.name as site_name,
               d.employee_id, e.employee_code, e.full_name, e.designation as employee_designation,
               e.photo_url, e.training_status, e.verification_status,
-              d.designation as role_on_site, d.shift_start, d.shift_end, d.start_date, d.end_date, d.status,
+              d.designation as role_on_site,
+              COALESCE(sh.start_time, CASE WHEN d.pending_shift_assignment = 1 THEN NULL ELSE d.shift_start END) as shift_start,
+              COALESCE(sh.end_time, CASE WHEN d.pending_shift_assignment = 1 THEN NULL ELSE d.shift_end END) as shift_end,
+              sh.id as active_shift_id, sh.name as active_shift_name, sh.shift_date as active_shift_date,
+              d.pending_shift_assignment,
+              d.start_date, d.end_date, d.status,
               sup.full_name as supervisor_name
        FROM deployments d
        JOIN client_sites s ON s.id = d.site_id
        JOIN employees e ON e.id = d.employee_id
        LEFT JOIN employees sup ON sup.id = d.supervisor_id
-       WHERE d.client_id = ?${filter.clause}${siteClause}
+       LEFT JOIN LATERAL (
+         SELECT sh1.id, sh1.name, sh1.shift_date, sh1.start_time, sh1.end_time
+         FROM shifts sh1
+         WHERE sh1.employee_id = d.employee_id AND sh1.site_id = d.site_id
+           AND sh1.shift_date >= ? AND sh1.status != 'cancelled'
+         ORDER BY sh1.shift_date ASC, sh1.start_time ASC
+         LIMIT 1
+       ) sh ON true
+       WHERE d.client_id = ?${filter.clause}${siteClause}${searchClause}
        ORDER BY d.status ASC, s.name ASC, e.full_name ASC`,
     )
-    .all(...params);
+    .all(...params)) as Array<Record<string, any>>;
 
+  const paged = paginateArray(rawDeployments, pagination);
   const crFilter = siteFilterSql(ctx, "dcr.site_id");
   const changeRequests = await db
     .prepare(
@@ -47,7 +71,11 @@ clientWorkforceRoutes.get("/deployments", requireClientPerm("client.deployments.
     )
     .all(ctx.clientId, ...crFilter.params);
 
-  return c.json({ deployments, changeRequests });
+  return c.json({
+    deployments: pagination.hasExplicitPagination ? paged.items : rawDeployments,
+    pagination: paged.pagination,
+    changeRequests,
+  });
 });
 
 const deploymentChangeSchema = z.object({
@@ -91,33 +119,58 @@ clientWorkforceRoutes.post("/deployments/change-requests", requireClientPerm("cl
 clientWorkforceRoutes.get("/workforce", requireClientPerm("client.workforce.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const siteId = c.req.query("siteId");
-  if (siteId && !await assertSiteAllowed(ctx, siteId)) {
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 100 });
+  if (siteId && siteId !== "all" && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
 
+  const today = todayInTimezone();
   const filter = siteFilterSql(ctx, "d.site_id");
-  const siteClause = siteId ? " AND d.site_id = ?" : "";
-  const params: any[] = [ctx.clientId, ...filter.params];
-  if (siteId) params.push(siteId);
+  const siteClause = siteId && siteId !== "all" ? " AND d.site_id = ?" : "";
+  const searchClause = pagination.search
+    ? " AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?))"
+    : "";
+  const params: any[] = [today, ctx.clientId, ...filter.params];
+  if (siteId && siteId !== "all") params.push(siteId);
+  if (pagination.search) {
+    const pat = `%${pagination.search}%`;
+    params.push(pat, pat, pat);
+  }
 
   // Strictly client-safe columns: NO Aadhaar, PAN, bank, private address, salary, or payslips
-  const workforce = await db
+  const workforce = (await db
     .prepare(
       `SELECT e.id, e.employee_code, e.full_name, e.designation, e.gender, e.photo_url,
               e.training_status, e.verification_status, e.hire_date,
               d.id as deployment_id, d.site_id, s.name as site_name,
-              d.designation as role_on_site, d.shift_start, d.shift_end, d.start_date,
+              d.designation as role_on_site,
+              COALESCE(sh.start_time, CASE WHEN d.pending_shift_assignment = 1 THEN NULL ELSE d.shift_start END) as shift_start,
+              COALESCE(sh.end_time, CASE WHEN d.pending_shift_assignment = 1 THEN NULL ELSE d.shift_end END) as shift_end,
+              sh.id as active_shift_id, sh.name as active_shift_name, sh.shift_date as active_shift_date,
+              d.pending_shift_assignment, d.start_date,
               sup.full_name as supervisor_name, sup.phone as supervisor_phone
        FROM deployments d
        JOIN employees e ON e.id = d.employee_id
        JOIN client_sites s ON s.id = d.site_id
        LEFT JOIN employees sup ON sup.id = d.supervisor_id
-       WHERE d.client_id = ? AND d.status = 'active'${filter.clause}${siteClause}
+       LEFT JOIN LATERAL (
+         SELECT sh1.id, sh1.name, sh1.shift_date, sh1.start_time, sh1.end_time
+         FROM shifts sh1
+         WHERE sh1.employee_id = d.employee_id AND sh1.site_id = d.site_id
+           AND sh1.shift_date >= ? AND sh1.status != 'cancelled'
+         ORDER BY sh1.shift_date ASC, sh1.start_time ASC
+         LIMIT 1
+       ) sh ON true
+       WHERE d.client_id = ? AND d.status = 'active'${filter.clause}${siteClause}${searchClause}
        ORDER BY s.name ASC, e.full_name ASC`,
     )
-    .all(...params);
+    .all(...params)) as Array<Record<string, any>>;
 
-  return c.json({ workforce });
+  const paged = paginateArray(workforce, pagination);
+  return c.json({
+    workforce: pagination.hasExplicitPagination ? paged.items : workforce,
+    pagination: paged.pagination,
+  });
 });
 
 clientWorkforceRoutes.get("/supervisors", requireClientPerm("client.workforce.read"), async (c) => {
@@ -143,20 +196,32 @@ clientWorkforceRoutes.get("/workforce/:employeeId", requireClientPerm("client.wo
   const employeeId = c.req.param("employeeId") ?? "";
   const filter = siteFilterSql(ctx, "d.site_id");
 
+  const today = todayInTimezone();
   const deployment = await db
     .prepare(
       `SELECT d.id as deployment_id, d.site_id, s.name as site_name, d.designation as role_on_site,
-              d.shift_start, d.shift_end, d.start_date, d.status as deployment_status,
+              COALESCE(sh.start_time, CASE WHEN d.pending_shift_assignment = 1 THEN NULL ELSE d.shift_start END) as shift_start,
+              COALESCE(sh.end_time, CASE WHEN d.pending_shift_assignment = 1 THEN NULL ELSE d.shift_end END) as shift_end,
+              sh.name as active_shift_name,
+              d.pending_shift_assignment, d.start_date, d.status as deployment_status,
               e.id, e.employee_code, e.full_name, e.designation, e.gender, e.photo_url,
               e.training_status, e.verification_status, e.hire_date
        FROM deployments d
        JOIN employees e ON e.id = d.employee_id
        JOIN client_sites s ON s.id = d.site_id
+       LEFT JOIN LATERAL (
+         SELECT sh1.name, sh1.start_time, sh1.end_time
+         FROM shifts sh1
+         WHERE sh1.employee_id = d.employee_id AND sh1.site_id = d.site_id
+           AND sh1.shift_date >= ? AND sh1.status != 'cancelled'
+         ORDER BY sh1.shift_date ASC, sh1.start_time ASC
+         LIMIT 1
+       ) sh ON true
        WHERE d.client_id = ? AND d.employee_id = ?${filter.clause}
        ORDER BY d.created_at DESC
        LIMIT 1`,
     )
-    .get(ctx.clientId, employeeId, ...filter.params);
+    .get(today, ctx.clientId, employeeId, ...filter.params);
 
   if (!deployment) return c.json({ error: "Personnel not found for your sites" }, 404);
 

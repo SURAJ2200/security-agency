@@ -19,6 +19,7 @@ import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useSubmissionLock } from "@/lib/submission-lock";
 import { translateSupStatus } from "@/lib/supervisor-i18n";
+import { todayIST } from "@/lib/utils";
 
 // ─── MODULE 02: ASSIGNED SITES LIST ───────────────────────────────────────────
 
@@ -337,7 +338,7 @@ export function SupervisorSiteDetailPage() {
                   <td className="py-2 font-mono text-xs">{w.employee_code}</td>
                   <td className="font-semibold">{w.full_name}</td>
                   <td>{w.designation}</td>
-                  <td>{w.shift_start}–{w.shift_end}</td>
+                  <td>{w.shift_start && w.shift_end ? `${w.shift_start}–${w.shift_end}` : w.pending_shift_assignment ? "Pending Shift" : "Unscheduled"}</td>
                   <td><Badge>{w.verification_status}</Badge></td>
                   <td><Badge>{w.training_status}</Badge></td>
                 </tr>
@@ -450,6 +451,8 @@ export function SupervisorWorkforcePage() {
   const qc = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
   const [obsCategory, setObsCategory] = useState("punctuality");
   const [obsSeverity, setObsSeverity] = useState("info");
@@ -457,10 +460,13 @@ export function SupervisorWorkforcePage() {
   const [obsSiteId, setObsSiteId] = useState("");
 
   const { data, isLoading } = useQuery({
-    queryKey: ["supervisor", "workforce", selectedSiteId, statusFilter],
+    queryKey: ["supervisor", "workforce", selectedSiteId, statusFilter, search, page, pageSize],
     queryFn: () =>
-      api<{ workforce: any[] }>(
-        `/supervisor/workforce?siteId=${encodeURIComponent(selectedSiteId)}&status=${encodeURIComponent(statusFilter)}`,
+      api<{
+        workforce: any[];
+        pagination?: { total: number; page: number; pageSize: number; totalPages: number; hasMore: boolean };
+      }>(
+        `/supervisor/workforce?siteId=${encodeURIComponent(selectedSiteId)}&status=${encodeURIComponent(statusFilter)}&search=${encodeURIComponent(search.trim())}&page=${page}&pageSize=${pageSize}`,
       ),
   });
 
@@ -477,7 +483,7 @@ export function SupervisorWorkforcePage() {
         json: {
           siteId: obsSiteId || detailData?.currentAssignments?.[0]?.site_id,
           category: obsCategory,
-          observationDate: new Date().toISOString().slice(0, 10),
+          observationDate: todayIST(),
           severity: obsSeverity,
           description: obsDesc,
           escalateToOps: obsSeverity === "serious",
@@ -493,12 +499,8 @@ export function SupervisorWorkforcePage() {
 
   if (isLoading) return <ListSkeleton rows={5} withAction />;
 
-  const list = (data?.workforce || []).filter(
-    (w) =>
-      !search.trim() ||
-      String(w.full_name).toLowerCase().includes(search.toLowerCase()) ||
-      String(w.employee_code).toLowerCase().includes(search.toLowerCase()),
-  );
+  const list = data?.workforce || [];
+  const paginationMeta = data?.pagination;
 
   return (
     <div className="space-y-5">
@@ -508,17 +510,20 @@ export function SupervisorWorkforcePage() {
           <p className="text-xs text-slate">Operational deployment profiles only (payroll, bank & confidential docs excluded)</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Input className="w-56" placeholder="Search name or ID..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input className="w-56" placeholder="Search name or ID..." value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
             className="h-10 rounded-md border px-3 text-sm"
           >
             <option value="all">All Statuses</option>
             <option value="on_duty">On Duty</option>
+            <option value="upcoming">Upcoming Shift</option>
+            <option value="awaiting_checkin">Awaiting Check-in</option>
+            <option value="awaiting_checkout">Awaiting Checkout</option>
             <option value="off_duty">Off Duty</option>
-            <option value="present">Present Today</option>
-            <option value="absent">Absent Today</option>
+            <option value="verified">Verified</option>
+            <option value="absent">Absent</option>
             <option value="on_leave">On Leave</option>
           </select>
         </div>
@@ -548,11 +553,18 @@ export function SupervisorWorkforcePage() {
                     </td>
                     <td className="px-4 py-3 text-xs">
                       <p className="font-semibold">{w.site_name}</p>
-                      <p className="text-slate">{w.shift_start}–{w.shift_end}</p>
+                      <p className="text-slate">
+                        {w.shift_start && w.shift_end
+                          ? `${w.shift_start}–${w.shift_end}${w.is_overnight ? " (Overnight)" : ""}`
+                          : w.pending_shift_assignment
+                            ? "Pending Shift Assignment"
+                            : "Unscheduled"}
+                      </p>
+                      {w.active_shift_name && <p className="text-[11px] text-slate">{w.active_shift_name}</p>}
                     </td>
                     <td className="px-4 py-3">
-                      <Badge variant={w.duty_status === "on_duty" ? "success" : w.duty_status === "on_leave" ? "warning" : "default"}>
-                        {translateSupStatus(w.duty_status, lang)}
+                      <Badge variant={w.duty_status === "on_duty" || w.operational_status === "verified" ? "success" : w.duty_status === "on_leave" || w.operational_status === "late" || w.operational_status === "missing_checkout" ? "warning" : "default"}>
+                        {w.operational_label || translateSupStatus(w.duty_status, lang)}
                       </Badge>
                     </td>
                     <td className="px-4 py-3 text-xs">
@@ -583,6 +595,20 @@ export function SupervisorWorkforcePage() {
                 )}
               </tbody>
             </table>
+            {paginationMeta && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-slate-50 px-4 py-2.5 text-xs text-slate">
+                <span>
+                  Showing {paginationMeta.total === 0 ? 0 : (paginationMeta.page - 1) * paginationMeta.pageSize + 1}–{Math.min(paginationMeta.total, paginationMeta.page * paginationMeta.pageSize)} of {paginationMeta.total}
+                </span>
+                <div className="flex items-center gap-2">
+                  <select className="h-7 rounded border bg-white px-1.5 text-xs" value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}>
+                    {[10, 25, 50, 100].map((sz) => <option key={sz} value={sz}>{sz} / page</option>)}
+                  </select>
+                  <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Previous</Button>
+                  <Button size="sm" variant="outline" disabled={!paginationMeta.hasMore} onClick={() => setPage((p) => p + 1)}>Next</Button>
+                </div>
+              </div>
+            )}
           </Card>
         </div>
 

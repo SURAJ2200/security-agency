@@ -10,12 +10,21 @@ import {
   type VisibilityState,
 } from "@tanstack/react-table";
 import { ArrowUpDown, Columns3, Download, FileText, Search } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TableSkeleton, UpdatingIndicator } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { downloadTablePdf } from "@/lib/tablePdf";
+
+export interface ServerPaginationConfig {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange?: (pageSize: number) => void;
+}
 
 export function DataTable<T extends object>({
   data,
@@ -30,6 +39,11 @@ export function DataTable<T extends object>({
   reportTitle,
   reportFilters,
   toolbarExtra,
+  defaultPageSize = 25,
+  serverPagination,
+  onSearchChange,
+  onClearFilters,
+  onExportAll,
 }: {
   data: T[];
   columns: ColumnDef<T, any>[];
@@ -43,6 +57,11 @@ export function DataTable<T extends object>({
   reportTitle?: string;
   reportFilters?: string;
   toolbarExtra?: React.ReactNode;
+  defaultPageSize?: number;
+  serverPagination?: ServerPaginationConfig;
+  onSearchChange?: (search: string) => void;
+  onClearFilters?: () => void;
+  onExportAll?: () => Promise<T[]>;
 }) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
@@ -50,10 +69,18 @@ export function DataTable<T extends object>({
   const [showCols, setShowCols] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
 
+  useEffect(() => {
+    if (!onSearchChange) return;
+    const timer = window.setTimeout(() => {
+      onSearchChange(globalFilter);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [globalFilter, onSearchChange]);
+
   const table = useReactTable({
     data,
     columns,
-    state: { sorting, globalFilter, columnVisibility },
+    state: { sorting, globalFilter: onSearchChange ? "" : globalFilter, columnVisibility },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
     onColumnVisibilityChange: setColumnVisibility,
@@ -61,8 +88,16 @@ export function DataTable<T extends object>({
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
-    initialState: { pagination: { pageSize: 10 } },
+    manualPagination: Boolean(serverPagination),
+    pageCount: serverPagination ? serverPagination.totalPages : undefined,
+    initialState: { pagination: { pageSize: serverPagination?.pageSize ?? defaultPageSize } },
   });
+
+  useEffect(() => {
+    if (serverPagination?.pageSize && table.getState().pagination.pageSize !== serverPagination.pageSize) {
+      table.setPageSize(serverPagination.pageSize);
+    }
+  }, [serverPagination?.pageSize, table]);
 
   const formatCellExport = (val: unknown) => {
     if (val === null || val === undefined) return "";
@@ -76,20 +111,30 @@ export function DataTable<T extends object>({
     return String(val);
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     const visibleCols = table.getVisibleLeafColumns().filter((c) => c.id !== "actions");
     const headers = visibleCols.map((c) =>
       typeof c.columnDef.header === "string" ? c.columnDef.header : c.id,
     );
-    const rows = table.getFilteredRowModel().rows.map((row) =>
-      visibleCols
-        .map((col) => {
-          const str = formatCellExport(row.getValue(col.id));
-          return `"${str.replaceAll('"', '""')}"`;
-        })
-        .join(","),
-    );
-    const csv = [headers.join(","), ...rows].join("\n");
+    const sourceRows = onExportAll
+      ? (await onExportAll()).map((item) =>
+          visibleCols
+            .map((col) => {
+              const key = (col.columnDef as any).accessorKey || col.id;
+              const str = formatCellExport((item as any)[key]);
+              return `"${str.replaceAll('"', '""')}"`;
+            })
+            .join(","),
+        )
+      : table.getFilteredRowModel().rows.map((row) =>
+          visibleCols
+            .map((col) => {
+              const str = formatCellExport(row.getValue(col.id));
+              return `"${str.replaceAll('"', '""')}"`;
+            })
+            .join(","),
+        );
+    const csv = [headers.join(","), ...sourceRows].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -257,28 +302,76 @@ export function DataTable<T extends object>({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slategray">
-        <span>
-          Page {table.getState().pagination.pageIndex + 1} of {Math.max(1, table.getPageCount())} ·{" "}
-          {table.getFilteredRowModel().rows.length} records
-        </span>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => table.previousPage()}
-            disabled={!table.getCanPreviousPage()}
-          >
-            Previous
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => table.nextPage()}
-            disabled={!table.getCanNextPage()}
-          >
-            Next
-          </Button>
-        </div>
+        {(() => {
+          const curPage = serverPagination ? serverPagination.page : table.getState().pagination.pageIndex + 1;
+          const curPageSize = serverPagination ? serverPagination.pageSize : table.getState().pagination.pageSize;
+          const totalRecords = serverPagination ? serverPagination.total : table.getFilteredRowModel().rows.length;
+          const totalPages = serverPagination ? serverPagination.totalPages : Math.max(1, table.getPageCount());
+          const rangeStart = totalRecords === 0 ? 0 : (curPage - 1) * curPageSize + 1;
+          const rangeEnd = Math.min(totalRecords, curPage * curPageSize);
+          return (
+            <>
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  Showing {rangeStart}–{rangeEnd} of {totalRecords} records · Page {curPage} of {totalPages}
+                </span>
+                <label className="inline-flex items-center gap-1.5">
+                  <span>Rows:</span>
+                  <select
+                    aria-label="Rows per page"
+                    value={curPageSize}
+                    onChange={(e) => {
+                      const nextSize = Number(e.target.value);
+                      if (serverPagination?.onPageSizeChange) {
+                        serverPagination.onPageSizeChange(nextSize);
+                      } else {
+                        table.setPageSize(nextSize);
+                      }
+                    }}
+                    className="h-7 rounded border border-navy/15 bg-white px-1.5 text-xs text-navy"
+                  >
+                    {[10, 25, 50, 100].map((sz) => (
+                      <option key={sz} value={sz}>
+                        {sz}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {onClearFilters && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setGlobalFilter("");
+                      onClearFilters();
+                    }}
+                    className="h-7 px-2 text-xs"
+                  >
+                    Clear Filters
+                  </Button>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => (serverPagination ? serverPagination.onPageChange(Math.max(1, curPage - 1)) : table.previousPage())}
+                  disabled={serverPagination ? curPage <= 1 : !table.getCanPreviousPage()}
+                >
+                  Previous
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => (serverPagination ? serverPagination.onPageChange(Math.min(totalPages, curPage + 1)) : table.nextPage())}
+                  disabled={serverPagination ? curPage >= totalPages : !table.getCanNextPage()}
+                >
+                  Next
+                </Button>
+              </div>
+            </>
+          );
+        })()}
       </div>
     </div>
   );

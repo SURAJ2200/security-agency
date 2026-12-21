@@ -6,6 +6,7 @@ import { requireAdmin, requirePermission, isOrgWideUser, assertBranchAccess } fr
 import { auditExtended } from "../services/audit.js";
 import { allocateClientDisplayCode } from "../services/display-id.js";
 import { notifyRole } from "../services/notifications.js";
+import { buildPaginationMeta, parsePagination } from "../lib/timezone-and-pagination.js";
 
 export const clientAdminRoutes = new Hono();
 
@@ -83,7 +84,8 @@ clientAdminRoutes.get("/", requirePermission("clients", "view"), async (c) => {
   const extraWhereSql = filterClauses.length ? " AND " + filterClauses.join(" AND ") : "";
   const rawPage = c.req.query("page");
   const page = rawPage === undefined ? null : Number(rawPage);
-  const pageSize = 50;
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 100 });
+  const pageSize = c.req.query("pageSize") !== undefined ? pagination.pageSize : 50;
 
   if (page !== null &&
       (!Number.isSafeInteger(page) || page < 1 || page > 100000)) {

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -39,8 +39,7 @@ describe("POST /api/deployment-requests Real PostgreSQL End-to-End", () => {
 
     const dbMod = await import("../../db/index.js");
     pool = dbMod.pool;
-    const schemaSql = readFileSync(resolve(process.cwd(), "../../apps/api/src/db/schema.sql"), "utf8");
-    await pool.query(schemaSql);
+    await dbMod.initSchema();
     await dbMod.markDatabasePrepared();
 
     await pool.query(`

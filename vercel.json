@@ -6,11 +6,11 @@
   "outputDirectory": "apps/web/dist",
   "functions": {
     "api/index.ts": {
-      "includeFiles": "apps/api/dist/**,apps/api/src/db/schema.sql,apps/web/dist/index.html",
+      "includeFiles": "apps/api/dist/**,apps/web/dist/index.html",
       "maxDuration": 30
     },
     "api/[...route].ts": {
-      "includeFiles": "apps/api/dist/**,apps/api/src/db/schema.sql,apps/web/dist/index.html",
+      "includeFiles": "apps/api/dist/**,apps/web/dist/index.html",
       "maxDuration": 30
     }
   },

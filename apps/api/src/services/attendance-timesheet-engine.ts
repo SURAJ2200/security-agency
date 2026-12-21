@@ -468,12 +468,13 @@ export function computeShiftAttendanceMetrics(input: ShiftAttendanceCalcInput): 
     Math.max(0, Math.round(Number(input.approvedOvertimeMinutes || 0))),
   );
 
-  // Determine verification status across pair
-  const statuses = [input.checkInVerificationStatus, input.checkOutVerificationStatus].filter(Boolean);
+  // Determine verification status across pair — BOTH punches must be explicitly validated
+  const checkInVerified = input.checkInVerificationStatus === "validated";
+  const checkOutVerified = input.checkOutVerificationStatus === "validated";
   let verificationStatus: "verified" | "pending" | "rejected" = "pending";
-  if (statuses.includes("rejected")) {
+  if (input.checkInVerificationStatus === "rejected" || input.checkOutVerificationStatus === "rejected") {
     verificationStatus = "rejected";
-  } else if (statuses.length > 0 && statuses.every((s) => s === "validated")) {
+  } else if (checkInVerified && checkOutVerified) {
     verificationStatus = "verified";
   }
 

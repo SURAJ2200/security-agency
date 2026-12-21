@@ -5,6 +5,7 @@ import { db, id, nowIso } from "../../db/index.js";
 import { assertSiteAllowed, requireClientPerm, resolveClientContext, siteFilterSql } from "../../middleware/client-scope.js";
 import { auditExtended } from "../../services/audit.js";
 import { notifyRole } from "../../services/notifications.js";
+import { buildPaginationMeta, parsePagination, pgIstDateExpr, todayInTimezone } from "../../lib/timezone-and-pagination.js";
 
 export function deriveSynchronizedCustomerStatus(row: Record<string, any>): ClientServiceRequestStage {
   if (row.approval_status === "cancelled" || row.customer_status === "cancelled") return "cancelled";
@@ -48,31 +49,58 @@ export const clientAttendanceServiceRoutes = new Hono();
 clientAttendanceServiceRoutes.get("/attendance", requireClientPerm("client.attendance.read"), async (c) => {
   const ctx = c.get("clientCtx");
   const siteId = c.req.query("siteId");
-  if (siteId && !await assertSiteAllowed(ctx, siteId)) {
+  const statusFilter = c.req.query("status");
+  const shiftId = c.req.query("shiftId");
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 200 });
+  if (siteId && siteId !== "all" && !await assertSiteAllowed(ctx, siteId)) {
     return c.json({ error: "Forbidden for this site" }, 403);
   }
 
-  const from = c.req.query("from") || new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
-  const to = c.req.query("to") || new Date().toISOString().slice(0, 10);
+  const today = todayInTimezone();
+  const from = c.req.query("from") || today;
+  const to = c.req.query("to") || today;
+  const dutyDateExpr = `COALESCE(NULLIF(a.duty_date, ''), ${pgIstDateExpr("a.recorded_at")})`;
 
   const filter = siteFilterSql(ctx, "a.site_id");
-  const siteClause = siteId ? " AND a.site_id = ?" : "";
+  let whereExtra = "";
   const params: any[] = [ctx.clientId, from, to, ...filter.params];
-  if (siteId) params.push(siteId);
+  if (siteId && siteId !== "all") {
+    whereExtra += " AND a.site_id = ?";
+    params.push(siteId);
+  }
+  if (statusFilter && statusFilter !== "all") {
+    whereExtra += " AND a.validation_status = ?";
+    params.push(statusFilter);
+  }
+  if (shiftId && shiftId !== "all") {
+    whereExtra += " AND a.shift_id = ?";
+    params.push(shiftId);
+  }
+  if (pagination.search) {
+    whereExtra += " AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?))";
+    const pat = `%${pagination.search}%`;
+    params.push(pat, pat, pat);
+  }
 
-  const records = await db
+  const allMatching = (await db
     .prepare(
       `SELECT a.id, a.employee_id, e.full_name, e.employee_code, e.designation,
-              a.site_id, s.name as site_name, a.type, a.recorded_at,
-              a.validation_status, a.qr_verified, a.late_minutes, a.overtime_minutes
+              a.site_id, s.name as site_name, a.shift_id, sh.name as shift_name,
+              sh.start_time as scheduled_start_time, sh.end_time as scheduled_end_time,
+              a.type, a.recorded_at, ${dutyDateExpr} as duty_date,
+              a.validation_status, a.qr_verified, a.late_minutes, a.overtime_minutes,
+              a.actual_work_minutes, a.check_in_id, a.check_out_id
        FROM attendance a
        JOIN client_sites s ON s.id = a.site_id
        JOIN employees e ON e.id = a.employee_id
-       WHERE s.client_id = ? AND substr(a.recorded_at, 1, 10) BETWEEN ? AND ?${filter.clause}${siteClause}
+       LEFT JOIN shifts sh ON sh.id = a.shift_id
+       WHERE s.client_id = ? AND ${dutyDateExpr} BETWEEN ? AND ?${filter.clause}${whereExtra}
        ORDER BY a.recorded_at DESC
-       LIMIT 300`,
+       LIMIT 500`,
     )
-    .all(...params) as any[];
+    .all(...params)) as any[];
+
+  const paged = allMatching.slice(pagination.offset, pagination.offset + pagination.limit);
 
   const dFilter = siteFilterSql(ctx, "cad.site_id");
   const disputes = await db
@@ -87,19 +115,20 @@ clientAttendanceServiceRoutes.get("/attendance", requireClientPerm("client.atten
     )
     .all(ctx.clientId, ...dFilter.params);
 
-  const today = new Date().toISOString().slice(0, 10);
   const presentToday = new Set(
-    records
-      .filter((r) => String(r.recorded_at).startsWith(today) && r.type === "check_in" && r.validation_status === "validated")
+    allMatching
+      .filter((r) => String(r.duty_date) === today && r.type === "check_in" && r.validation_status === "validated")
       .map((r) => r.employee_id),
   ).size;
-  const lateToday = records.filter((r) => String(r.recorded_at).startsWith(today) && (r.late_minutes || 0) > 0).length;
+  const lateToday = allMatching.filter((r) => String(r.duty_date) === today && (r.late_minutes || 0) > 0).length;
 
   return c.json({
-    records,
+    records: pagination.hasExplicitPagination ? paged : allMatching,
     disputes,
+    today,
+    pagination: buildPaginationMeta(allMatching.length, pagination.page, pagination.pageSize),
     summary: {
-      totalRecords: records.length,
+      totalRecords: allMatching.length,
       presentToday,
       lateToday,
       openDisputes: (disputes as any[]).filter((d) => d.status === "open").length,

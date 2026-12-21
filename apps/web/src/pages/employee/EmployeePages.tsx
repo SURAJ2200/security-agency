@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { CardSkeleton, ListSkeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
-import { formatINR } from "@/lib/utils";
+import { formatDateTimeIST, formatINR } from "@/lib/utils";
 import { toast } from "@/components/ui/toast";
 
 const PENDING_KEY = "sentricore_pending_attendance";
@@ -260,7 +260,7 @@ export function EmployeeAttendanceHistory() {
       {rows.map((r) => (
         <Card key={r.id}>
           <p className="font-semibold">{r.type} · {r.site_name}</p>
-          <p className="text-xs text-slategray">{new Date(r.recorded_at).toLocaleString()} · {r.validation_status}</p>
+          <p className="text-xs text-slategray">{formatDateTimeIST(r.recorded_at)} · {r.validation_status}</p>
         </Card>
       ))}
     </div>

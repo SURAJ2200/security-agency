@@ -23,6 +23,7 @@ import { Link } from "react-router-dom";
 import { useSimpleEmployee } from "@/components/layout/SimpleEmployeeLayout";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { formatDateTimeIST } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { DashboardSkeleton, ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
@@ -713,18 +714,20 @@ function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
                             )}
                           </td>
                           <td className="px-3 py-2.5 text-slate">{r.site_name}</td>
-                          <td className="px-3 py-2.5 font-mono text-xs text-slate">{r.recorded_at}</td>
+                          <td className="px-3 py-2.5 font-mono text-xs text-slate">{formatDateTimeIST(r.recorded_at)}</td>
                           <td className="px-3 py-2.5">
                             <span
                               className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                                r.validation_status === "validated"
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : r.validation_status === "rejected"
-                                    ? "bg-red-100 text-red-800"
-                                    : "bg-amber-100 text-amber-800"
+                                r.is_incomplete
+                                  ? "bg-amber-100 text-amber-800"
+                                  : r.validation_status === "validated"
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : r.validation_status === "rejected"
+                                      ? "bg-red-100 text-red-800"
+                                      : "bg-amber-100 text-amber-800"
                               }`}
                             >
-                              {translateEmpStatus(r.validation_status, lang)}
+                              {r.operational_label || translateEmpStatus(r.validation_status, lang)}
                             </span>
                             {r.verification_remarks && r.validation_status === "rejected" && (
                               <p className="mt-0.5 text-[11px] text-red-700">{r.verification_remarks}</p>
@@ -744,7 +747,7 @@ function EmployeeAttendanceContent({ accountId }: { accountId: string }) {
                         <p className="font-semibold text-navy">
                           {r.type === "check_in" ? t.startDuty : t.endDuty} · {r.site_name}
                         </p>
-                        <p className="text-xs text-slate">{r.recorded_at}</p>
+                        <p className="text-xs text-slate">{formatDateTimeIST(r.recorded_at)}</p>
                       </div>
                       <span
                         className={`rounded-full px-2.5 py-1 text-xs font-bold ${

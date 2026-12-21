@@ -11,6 +11,7 @@ import {
 import { resolveDataScope } from "../services/data-isolation.js";
 import { dispatchNotifications } from "../services/notifications.js";
 import { fromPaise, toPaise } from "../services/payroll-engine.js";
+import { buildPaginationMeta, parsePagination } from "../lib/timezone-and-pagination.js";
 
 export const payrollAdminRoutes = new Hono();
 
@@ -403,37 +404,121 @@ payrollAdminRoutes.get("/payslips", requirePermission("payroll", "view"), async 
   const user = c.get("user");
   const runId = c.req.query("runId");
   const scopeParam = c.req.query("scope");
+  const month = c.req.query("month");
+  const statusFilter = c.req.query("status");
+  const branchId = c.req.query("branchId");
+  const isExport = c.req.query("export") === "1" || c.req.query("export") === "true";
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: isExport ? 5000 : 200 });
+
+  let whereSql = ` WHERE r.organization_id = ?`;
+  const params: unknown[] = [user.organization_id];
+  if (runId) {
+    whereSql += ` AND p.payroll_run_id = ?`;
+    params.push(runId);
+  }
+  if (scopeParam && scopeParam !== "all") {
+    whereSql += ` AND r.data_scope = ?`;
+    params.push(resolveDataScope(scopeParam));
+  }
+  if (month && /^\d{4}-\d{2}$/.test(month)) {
+    whereSql += ` AND r.period_month = ?`;
+    params.push(month);
+  }
+  if (statusFilter && statusFilter !== "all") {
+    whereSql += ` AND (p.payment_status = ? OR r.status = ?)`;
+    params.push(statusFilter, statusFilter);
+  }
+  if (branchId && branchId !== "all") {
+    whereSql += ` AND e.branch_id = ?`;
+    params.push(branchId);
+  }
+  if (pagination.search) {
+    whereSql += ` AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(COALESCE(e.designation, '')) LIKE LOWER(?))`;
+    const pat = `%${pagination.search}%`;
+    params.push(pat, pat, pat);
+  }
+
+  const countRow = (await db
+    .prepare(
+      `SELECT COUNT(*) as c
+       FROM payslips p
+       JOIN employees e ON e.id = p.employee_id
+       JOIN payroll_runs r ON r.id = p.payroll_run_id
+       ${whereSql}`,
+    )
+    .get(...params)) as { c: number } | undefined;
+
   const rows = await db
     .prepare(
-      `SELECT p.*, e.full_name, e.employee_code, e.designation, e.data_scope,
+      `SELECT p.*, e.full_name, e.employee_code, e.designation, e.branch_id, e.data_scope,
               r.period_month, r.status as run_status
        FROM payslips p
        JOIN employees e ON e.id = p.employee_id
        JOIN payroll_runs r ON r.id = p.payroll_run_id
-       WHERE r.organization_id = ?
-         ${runId ? "AND p.payroll_run_id = ?" : ""}
-         ${scopeParam ? "AND r.data_scope = ?" : ""}
-       ORDER BY r.period_month DESC, e.full_name ASC`,
+       ${whereSql}
+       ORDER BY r.period_month DESC, e.full_name ASC
+       LIMIT ? OFFSET ?`,
     )
-    .all(user.organization_id, ...(runId ? [runId] : []), ...(scopeParam ? [resolveDataScope(scopeParam)] : []));
-  return c.json({ payslips: rows });
+    .all(...params, pagination.limit, pagination.offset);
+  return c.json({
+    payslips: rows,
+    pagination: buildPaginationMeta(Number(countRow?.c || 0), pagination.page, pagination.pageSize),
+  });
 });
 
 payrollAdminRoutes.get("/payments", requirePermission("payroll", "view"), async (c) => {
   const user = c.get("user");
   const scopeParam = c.req.query("scope");
+  const month = c.req.query("month");
+  const statusFilter = c.req.query("status");
+  const isExport = c.req.query("export") === "1" || c.req.query("export") === "true";
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: isExport ? 5000 : 200 });
+
+  let whereSql = ` WHERE r.organization_id = ?`;
+  const params: unknown[] = [user.organization_id];
+  if (scopeParam && scopeParam !== "all") {
+    whereSql += ` AND sp.data_scope = ?`;
+    params.push(resolveDataScope(scopeParam));
+  }
+  if (month && /^\d{4}-\d{2}$/.test(month)) {
+    whereSql += ` AND r.period_month = ?`;
+    params.push(month);
+  }
+  if (statusFilter && statusFilter !== "all") {
+    whereSql += ` AND sp.status = ?`;
+    params.push(statusFilter);
+  }
+  if (pagination.search) {
+    whereSql += ` AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(COALESCE(sp.reference, '')) LIKE LOWER(?))`;
+    const pat = `%${pagination.search}%`;
+    params.push(pat, pat, pat);
+  }
+
+  const countRow = (await db
+    .prepare(
+      `SELECT COUNT(*) as c
+       FROM salary_payments sp
+       JOIN employees e ON e.id = sp.employee_id
+       JOIN payroll_runs r ON r.id = sp.payroll_run_id
+       ${whereSql}`,
+    )
+    .get(...params)) as { c: number } | undefined;
+
   const rows = await db
     .prepare(
       `SELECT sp.*, e.full_name, e.employee_code, r.period_month
        FROM salary_payments sp
        JOIN employees e ON e.id = sp.employee_id
        JOIN payroll_runs r ON r.id = sp.payroll_run_id
-       WHERE r.organization_id = ?
-         ${scopeParam ? "AND sp.data_scope = ?" : ""}
-       ORDER BY sp.payment_date DESC, sp.created_at DESC`,
+       ${whereSql}
+       ORDER BY sp.payment_date DESC, sp.created_at DESC
+       LIMIT ? OFFSET ?`,
     )
-    .all(user.organization_id, ...(scopeParam ? [resolveDataScope(scopeParam)] : []));
-  return c.json({ payments: rows });
+    .all(...params, pagination.limit, pagination.offset);
+  return c.json({
+    payments: rows,
+    pagination: buildPaginationMeta(Number(countRow?.c || 0), pagination.page, pagination.pageSize),
+  });
 });
 
 async function processSalaryDisbursement(params: {

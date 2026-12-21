@@ -606,11 +606,11 @@ export function ManpowerWizard({
               <div className="space-y-3 rounded-xl border border-navy/10 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-sm font-semibold text-navy">Supervision Model</p>
+                    <p className="text-sm font-semibold text-navy">1. Reporting Supervisor Assignment (Oversight Only)</p>
                     <p className="text-xs text-slategray">
                       {context?.supervisorRequired
-                        ? "This contract requires supervisor coverage."
-                        : "Supervisors are optional for this contract. You can deploy with supervisor(s) or direct Admin-managed."}
+                        ? "This contract requires reporting supervisor coverage. Reporting oversight does not schedule the supervisor for guard duty hours."
+                        : "Optional reporting oversight: one supervisor can oversee guards across Day & Night shifts without being counted as working 24h personal duty. Personal supervisor shifts are scheduled separately in Step 2."}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">

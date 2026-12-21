@@ -13,6 +13,7 @@ import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { translateSupStatus } from "@/lib/supervisor-i18n";
 import { downloadTablePdf, parseCsvRows } from "@/lib/tablePdf";
+import { currentMonthIST, formatDateTimeIST, todayIST } from "@/lib/utils";
 import { downloadCsvContent } from "./SupervisorFoundationPages";
 
 // ─── MODULE 05: ATTENDANCE VERIFICATION, CORRECTIONS & MANUAL FALLBACK ──────
@@ -22,12 +23,16 @@ export function SupervisorAttendancePage() {
   const qc = useQueryClient();
 
   const [tab, setTab] = useState<"daily" | "corrections" | "manual" | "monthly">("daily");
-  const [attFilter, setAttFilter] = useState<"today" | "pending" | "approved" | "rejected" | "incomplete" | "all">("today");
+  const [attFilter, setAttFilter] = useState<"today" | "pending" | "outstanding" | "approved" | "rejected" | "incomplete" | "all">("today");
+  const [allDates, setAllDates] = useState(false);
+  const [attSearch, setAttSearch] = useState("");
+  const [attPage, setAttPage] = useState(1);
+  const [attPageSize, setAttPageSize] = useState(25);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [rejectModal, setRejectModal] = useState<{ ids: string[]; label: string } | null>(null);
-  const [rejectReason, setRejectReason] = useState("");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [reviewModal, setReviewModal] = useState<{ ids: string[]; decision: "approved" | "rejected"; label: string; flaggedReasons?: string[] } | null>(null);
+  const [reviewReason, setReviewReason] = useState("");
+  const [date, setDate] = useState(() => todayIST());
+  const [month, setMonth] = useState(() => currentMonthIST());
   const [flagTarget, setFlagTarget] = useState<any | null>(null);
   const [flagReason, setFlagReason] = useState("");
   const [flagDecision, setFlagDecision] = useState<"flagged" | "clarification_requested">("flagged");
@@ -59,16 +64,26 @@ export function SupervisorAttendancePage() {
   const [otReason, setOtReason] = useState("");
 
   const { data: attData, isLoading } = useQuery({
-    queryKey: ["supervisor", "attendance", selectedSiteId, date, attFilter],
-    queryFn: () =>
-      api<{
+    queryKey: ["supervisor", "attendance", selectedSiteId, date, attFilter, allDates, attSearch, attPage, attPageSize],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      qs.set("siteId", selectedSiteId);
+      if (!allDates) qs.set("date", date);
+      else qs.set("allDates", "true");
+      qs.set("tab", attFilter);
+      if (attSearch.trim()) qs.set("search", attSearch.trim());
+      qs.set("page", String(attPage));
+      qs.set("pageSize", String(attPageSize));
+      return api<{
         date: string;
         summary: Record<string, number>;
         records: any[];
         sessions?: any[];
+        pagination?: { total: number; page: number; pageSize: number; totalPages: number; hasMore: boolean };
         missingCheckins: any[];
         missingCheckouts: any[];
-      }>(`/supervisor/attendance?siteId=${encodeURIComponent(selectedSiteId)}&date=${encodeURIComponent(date)}&tab=${encodeURIComponent(attFilter)}`),
+      }>(`/supervisor/attendance?${qs.toString()}`);
+    },
     refetchInterval: online && tab === "daily" ? 15_000 : false,
     refetchIntervalInBackground: false,
   });
@@ -117,15 +132,15 @@ export function SupervisorAttendancePage() {
   });
 
   const rejectMut = useMutation({
-    mutationFn: ({ id, remarks }: { id: string; remarks: string }) =>
+    mutationFn: ({ id, decision = "rejected", remarks }: { id: string; decision?: "approved" | "rejected"; remarks: string }) =>
       api(`/supervisor/attendance/${id}/verify`, {
         method: "POST",
-        json: { decision: "rejected", remarks }
+        json: { decision, remarks }
       }),
-    onSuccess: () => {
-      toast.success("Attendance rejected");
-      setRejectModal(null);
-      setRejectReason("");
+    onSuccess: (_data, vars) => {
+      toast.success(vars.decision === "rejected" ? "Attendance rejected" : "Attendance approved with audit reason");
+      setReviewModal(null);
+      setReviewReason("");
       void qc.invalidateQueries({ queryKey: ["supervisor", "attendance"] });
       void qc.invalidateQueries({ queryKey: ["supervisor", "attendance-monthly"] });
       void qc.invalidateQueries({ queryKey: ["supervisor", "dashboard"] });
@@ -138,7 +153,7 @@ export function SupervisorAttendancePage() {
     mutationFn: (attId: string) =>
       api(`/supervisor/attendance/${attId}/verify`, {
         method: "POST",
-        json: { decision: "approved", remarks: "Verified by field supervisor" },
+        json: { decision: "approved" },
       }),
     onSuccess: () => {
       toast.success("Attendance approved");
@@ -158,8 +173,8 @@ export function SupervisorAttendancePage() {
     onSuccess: (res) => {
       toast.success(`Processed ${res?.processed?.length ?? 0} record(s)`);
       setSelectedIds([]);
-      setRejectModal(null);
-      setRejectReason("");
+      setReviewModal(null);
+      setReviewReason("");
       void qc.invalidateQueries({ queryKey: ["supervisor", "attendance"] });
       void qc.invalidateQueries({ queryKey: ["supervisor", "dashboard"] });
       void qc.invalidateQueries({ queryKey: ["attendance-consolidated"] });
@@ -381,6 +396,8 @@ export function SupervisorAttendancePage() {
 
       {tab === "daily" && (() => {
         const sessions = attData?.sessions ?? records;
+        const attPagination = attData?.pagination;
+        const outstandingCount = Number(attData?.summary?.outstandingPending ?? 0);
         const formatMins = (m: number | null | undefined) => (m == null ? "—" : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`);
         const eligibleIds = sessions
           .filter((r: any) => !r.is_incomplete && ["pending", "needs_review", "pending_verification"].includes(r.validation_status) && r.employee_id !== session?.user?.employeeId)
@@ -390,19 +407,49 @@ export function SupervisorAttendancePage() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
-              {(["today", "pending", "approved", "rejected", "incomplete", "all"] as const).map((f) => (
+              {(["today", "pending", "outstanding", "approved", "rejected", "incomplete", "all"] as const).map((f) => (
                 <Button
                   key={f}
                   size="sm"
                   variant={attFilter === f ? "default" : "outline"}
                   onClick={() => {
                     setAttFilter(f);
+                    setAttPage(1);
                     setSelectedIds([]);
+                    if (f === "outstanding") setAllDates(true);
+                    if (f === "today") setAllDates(false);
                   }}
                 >
-                  {f === "today" ? "Today" : f === "pending" ? "Pending Verification" : f === "incomplete" ? "Incomplete" : f.charAt(0).toUpperCase() + f.slice(1)}
+                  {f === "today"
+                    ? "Today"
+                    : f === "pending"
+                      ? `Pending Verification`
+                      : f === "outstanding"
+                        ? `Outstanding (${outstandingCount})`
+                        : f === "incomplete"
+                          ? "Incomplete"
+                          : f.charAt(0).toUpperCase() + f.slice(1)}
                 </Button>
               ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Input
+                type="date"
+                disabled={allDates}
+                value={date}
+                onChange={(e) => { setDate(e.target.value); setAttPage(1); }}
+                className="h-8 w-36"
+              />
+              <label className="inline-flex items-center gap-1">
+                <input type="checkbox" checked={allDates} onChange={(e) => { setAllDates(e.target.checked); setAttPage(1); }} />
+                All Dates
+              </label>
+              <Input
+                placeholder="Search guard..."
+                value={attSearch}
+                onChange={(e) => { setAttSearch(e.target.value); setAttPage(1); }}
+                className="h-8 w-40"
+              />
             </div>
             {canSup("supervisor.attendance.verify") && eligibleIds.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -417,7 +464,19 @@ export function SupervisorAttendancePage() {
                 <Button
                   size="sm"
                   disabled={!selectedIds.length || bulkVerifyMut.isPending}
-                  onClick={() => bulkVerifyMut.mutate({ ids: selectedIds, decision: "approved" })}
+                  onClick={() => {
+                    const selectedFlagged = sessions.filter((s: any) => selectedIds.includes(s.id) && s.is_flagged_exception);
+                    if (selectedFlagged.length > 0) {
+                      setReviewModal({
+                        ids: selectedIds,
+                        decision: "approved",
+                        label: `${selectedIds.length} selected (${selectedFlagged.length} flagged)`,
+                        flaggedReasons: Array.from(new Set(selectedFlagged.flatMap((s: any) => s.flag_reasons || []))),
+                      });
+                    } else {
+                      bulkVerifyMut.mutate({ ids: selectedIds, decision: "approved" });
+                    }
+                  }}
                 >
                   Approve Selected ({selectedIds.length})
                 </Button>
@@ -425,7 +484,7 @@ export function SupervisorAttendancePage() {
                   size="sm"
                   variant="danger"
                   disabled={!selectedIds.length || bulkVerifyMut.isPending}
-                  onClick={() => setRejectModal({ ids: selectedIds, label: `${selectedIds.length} selected record(s)` })}
+                  onClick={() => setReviewModal({ ids: selectedIds, decision: "rejected", label: `${selectedIds.length} selected record(s)` })}
                 >
                   Reject Selected ({selectedIds.length})
                 </Button>
@@ -433,32 +492,37 @@ export function SupervisorAttendancePage() {
             )}
           </div>
 
-          {rejectModal && (
-            <Card className="space-y-3 border-red-300 bg-red-50 p-4">
+          {reviewModal && (
+            <Card className={`space-y-3 p-4 ${reviewModal.decision === "rejected" ? "border-red-300 bg-red-50" : "border-amber-300 bg-amber-50"}`}>
               <div className="flex items-center justify-between">
-                <p className="text-sm font-bold text-red-900">Reject Attendance: {rejectModal.label}</p>
-                <Button size="sm" variant="ghost" onClick={() => setRejectModal(null)}>Cancel</Button>
+                <p className={`text-sm font-bold ${reviewModal.decision === "rejected" ? "text-red-900" : "text-amber-900"}`}>
+                  {reviewModal.decision === "rejected" ? "Reject Attendance" : "Reason Required for Flagged Approval"}: {reviewModal.label}
+                </p>
+                <Button size="sm" variant="ghost" onClick={() => setReviewModal(null)}>Cancel</Button>
               </div>
+              {reviewModal.flaggedReasons && reviewModal.flaggedReasons.length > 0 && (
+                <p className="text-xs text-amber-800">Exceptions: {reviewModal.flaggedReasons.join(" · ")}</p>
+              )}
               <Input
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                placeholder="Mandatory rejection reason (shown to guard) *"
+                value={reviewReason}
+                onChange={(e) => setReviewReason(e.target.value)}
+                placeholder="Mandatory audit reason (min 3 chars, shown to guard) *"
                 className="bg-white"
               />
               <div className="flex justify-end">
                 <Button
                   size="sm"
-                  variant="danger"
-                  disabled={!rejectReason.trim() || rejectMut.isPending || bulkVerifyMut.isPending}
+                  variant={reviewModal.decision === "rejected" ? "danger" : "default"}
+                  disabled={reviewReason.trim().length < 3 || rejectMut.isPending || bulkVerifyMut.isPending}
                   onClick={() => {
-                    if (rejectModal.ids.length === 1) {
-                      rejectMut.mutate({ id: rejectModal.ids[0], remarks: rejectReason.trim() });
+                    if (reviewModal.ids.length === 1) {
+                      rejectMut.mutate({ id: reviewModal.ids[0], decision: reviewModal.decision, remarks: reviewReason.trim() });
                     } else {
-                      bulkVerifyMut.mutate({ ids: rejectModal.ids, decision: "rejected", remarks: rejectReason.trim() });
+                      bulkVerifyMut.mutate({ ids: reviewModal.ids, decision: reviewModal.decision, remarks: reviewReason.trim() });
                     }
                   }}
                 >
-                  Confirm Rejection
+                  {reviewModal.decision === "rejected" ? "Confirm Rejection" : "Confirm Approval with Reason"}
                 </Button>
               </div>
             </Card>
@@ -505,8 +569,17 @@ export function SupervisorAttendancePage() {
                       <p className="text-slate">{r.shift_name || (r.scheduled_start ? `${r.scheduled_start}–${r.scheduled_end}` : "Scheduled duty")}</p>
                     </td>
                     <td className="px-3 py-3 font-mono text-[11px]">
-                      <p>In: {r.check_in_at ? new Date(r.check_in_at).toLocaleString() : new Date(r.recorded_at).toLocaleString()}</p>
-                      <p>Out: {r.check_out_at ? new Date(r.check_out_at).toLocaleString() : <span className="font-sans font-semibold text-red-600">Missing Check-out</span>}</p>
+                      <p>In: {r.check_in_at ? formatDateTimeIST(r.check_in_at) : formatDateTimeIST(r.recorded_at)}</p>
+                      <p>
+                        Out:{" "}
+                        {r.check_out_at ? (
+                          formatDateTimeIST(r.check_out_at)
+                        ) : r.operational_status === "on_duty" || r.operational_status === "awaiting_checkout" ? (
+                          <span className="font-sans font-semibold text-royal">{r.operational_label || "On Duty"}</span>
+                        ) : (
+                          <span className="font-sans font-semibold text-red-600">{r.operational_label || "Missing Checkout"}</span>
+                        )}
+                      </p>
                     </td>
                     <td className="px-3 py-3 text-slate">
                       <AttendanceLocation record={r} />
@@ -518,8 +591,9 @@ export function SupervisorAttendancePage() {
                     </td>
                     <td className="px-3 py-3">
                       <Badge variant={r.is_incomplete ? "warning" : r.validation_status === "validated" ? "success" : r.flagged || r.validation_status === "rejected" ? "danger" : "warning"}>
-                        {r.is_incomplete ? "Incomplete" : translateSupStatus(r.validation_status, lang)}
+                        {r.is_incomplete ? (r.operational_label || "Incomplete") : (r.operational_label || translateSupStatus(r.validation_status, lang))}
                       </Badge>
+                      {r.is_flagged_exception && <Badge variant="warning" className="ml-1">Flagged</Badge>}
                       {r.verification_remarks && <p className="mt-0.5 max-w-[140px] truncate text-[10px] text-slate">{r.verification_remarks}</p>}
                       {r.verified_by_name && <p className="text-[10px] text-slate">By {r.verified_by_name}</p>}
                     </td>
@@ -531,7 +605,18 @@ export function SupervisorAttendancePage() {
                               size="sm"
                               disabled={Boolean(r.is_incomplete) || verifyMut.isPending}
                               title={r.is_incomplete ? "Cannot approve when check-out is missing" : "Approve attendance"}
-                              onClick={() => verifyMut.mutate(r.id)}
+                              onClick={() => {
+                                if (r.is_flagged_exception) {
+                                  setReviewModal({
+                                    ids: [r.id],
+                                    decision: "approved",
+                                    label: `${r.full_name} (${r.duty_date || date})`,
+                                    flaggedReasons: r.flag_reasons || [],
+                                  });
+                                } else {
+                                  verifyMut.mutate(r.id);
+                                }
+                              }}
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" /> Approve
                             </Button>
@@ -540,7 +625,7 @@ export function SupervisorAttendancePage() {
                               variant="outline"
                               className="text-red-600"
                               disabled={rejectMut.isPending}
-                              onClick={() => setRejectModal({ ids: [r.id], label: `${r.full_name} (${r.duty_date || date})` })}
+                              onClick={() => setReviewModal({ ids: [r.id], decision: "rejected", label: `${r.full_name} (${r.duty_date || date})`, flaggedReasons: r.flag_reasons || [] })}
                             >
                               Reject
                             </Button>
@@ -567,6 +652,20 @@ export function SupervisorAttendancePage() {
                 )}
               </tbody>
             </table>
+            {attPagination && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-slate-50 px-4 py-2 text-xs text-slate">
+                <span>
+                  Showing {attPagination.total === 0 ? 0 : (attPagination.page - 1) * attPagination.pageSize + 1}–{Math.min(attPagination.total, attPagination.page * attPagination.pageSize)} of {attPagination.total}
+                </span>
+                <div className="flex items-center gap-2">
+                  <select className="h-7 rounded border bg-white px-1.5 text-xs" value={attPageSize} onChange={(e) => { setAttPageSize(Number(e.target.value)); setAttPage(1); }}>
+                    {[10, 25, 50, 100].map((sz) => <option key={sz} value={sz}>{sz} / page</option>)}
+                  </select>
+                  <Button size="sm" variant="outline" disabled={attPage <= 1} onClick={() => setAttPage((p) => Math.max(1, p - 1))}>Previous</Button>
+                  <Button size="sm" variant="outline" disabled={!attPagination.hasMore} onClick={() => setAttPage((p) => p + 1)}>Next</Button>
+                </div>
+              </div>
+            )}
           </Card>
 
           {(attData?.missingCheckins || []).length > 0 && (
