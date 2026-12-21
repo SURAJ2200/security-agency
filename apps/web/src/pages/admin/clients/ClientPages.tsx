@@ -63,10 +63,10 @@ export function AllClientsPage() {
     },
     { accessorKey: "status", header: "Client Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     { accessorKey: "active_contract_status", header: "Contract Status", cell: ({ row }) => <StatusBadge status={row.original.active_contract_status || "none"} /> },
-    { accessorKey: "active_sites", header: "Sites" },
+    { accessorKey: "active_sites", header: "Total Sites" },
     {
       id: "guards",
-      header: "Guards (Asg / Req)",
+      header: "Guards (Assigned / Required)",
       cell: ({ row }) => (
         <span className="font-mono text-xs">
           {row.original.assigned_guards ?? 0} / {row.original.required_guards ?? 0}
@@ -75,7 +75,7 @@ export function AllClientsPage() {
     },
     {
       id: "supervisors",
-      header: "Supervisors (Asg / Req)",
+      header: "Supervisors (Assigned / Required)",
       cell: ({ row }) => (
         <span className="font-mono text-xs">
           {row.original.assigned_supervisors ?? 0} / {row.original.required_supervisors ?? 0}

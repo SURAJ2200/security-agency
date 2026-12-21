@@ -134,6 +134,7 @@ export function DutyRosterPage() {
   const [builderClientId, setBuilderClientId] = useState(searchParams.get("clientId") || "");
   const [builderContractId, setBuilderContractId] = useState(searchParams.get("contractId") || "");
   const [builderSiteId, setBuilderSiteId] = useState(searchParams.get("siteId") || "");
+  const [reportingSupervisorId, setReportingSupervisorId] = useState("");
   const [groups, setGroups] = useState<ShiftGroupDraft[]>([]);
   const bulkKeyRef = useRef<string>(crypto.randomUUID());
 
@@ -248,6 +249,7 @@ export function DutyRosterPage() {
           json: {
             contractId: builderContractId,
             siteId: builderSiteId,
+            reportingSupervisorId: reportingSupervisorId || null,
             assignmentMode: "now",
             idempotencyKey: bulkKeyRef.current,
             groups: groups.map((g) => ({
@@ -267,14 +269,21 @@ export function DutyRosterPage() {
         });
         await Promise.all([
           qc.invalidateQueries({ queryKey: ["roster-shifts"] }),
+          qc.invalidateQueries({ queryKey: ["roster-builder-ctx"] }),
+          qc.invalidateQueries({ queryKey: ["roster-builder-eligible"] }),
+          qc.invalidateQueries({ queryKey: ["admin-clients"] }),
           qc.invalidateQueries({ queryKey: ["admin-client-detail"] }),
+          qc.invalidateQueries({ queryKey: ["deployment-plans"] }),
         ]);
         if (res?.notificationDelivery?.failedCount > 0) {
-          toast.warning(`Shifts saved (${res.shiftIds?.length || 0}), but ${res.notificationDelivery.failedCount} notification(s) failed.`);
+          toast.warning(`Saved ${res.shiftIds?.length || 0} shift(s) and ${res.deploymentIds?.length || 0} deployment(s), but ${res.notificationDelivery.failedCount} notification(s) failed.`);
         } else {
-          toast.success(`Saved ${res.shiftIds?.length || 0} duty shift(s) and notified employees`);
+          toast.success(
+            `Scheduled ${res.shiftIds?.length || 0} shift(s) (${res.createdDeploymentCount || 0} new / ${res.reusedDeploymentCount || 0} existing deployments) & notified employees`,
+          );
         }
         setShowBuilder(false);
+        setReportingSupervisorId("");
         setGroups([]);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Failed to save shifts");
@@ -390,15 +399,17 @@ export function DutyRosterPage() {
         <Card className="space-y-4 border-royal/30 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-navy/10 pb-3">
             <div>
-              <h2 className="text-base font-bold text-navy">Schedule Dynamic Duty Shifts</h2>
-              <p className="text-xs text-slategray">Create one or multiple independent shift groups with searchable guard selection.</p>
+              <h2 className="text-base font-bold text-navy">Direct Manpower &amp; Duty Shift Assignment</h2>
+              <p className="text-xs text-slategray">
+                Select client, contract, site, optional reporting supervisor, and create one or more day/overnight shift groups in one step. Deployments &amp; plans are created or reused automatically.
+              </p>
             </div>
             <Button variant="ghost" size="icon" onClick={() => setShowBuilder(false)}>
               <X className="h-4 w-4" />
             </Button>
           </div>
 
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-4">
             <label className="text-xs font-semibold text-navy">
               Client *
               <select
@@ -408,13 +419,16 @@ export function DutyRosterPage() {
                   setBuilderClientId(e.target.value);
                   setBuilderContractId("");
                   setBuilderSiteId("");
+                  setReportingSupervisorId("");
                   setGroups([]);
                 }}
               >
                 <option value="">Select Client *</option>
-                {(clientsData?.clients || []).map((cl) => (
-                  <option key={cl.id} value={cl.id}>{cl.name}</option>
-                ))}
+                {(clientsData?.clients || [])
+                  .filter((cl) => cl.status === "active")
+                  .map((cl) => (
+                    <option key={cl.id} value={cl.id}>{cl.name} ({cl.client_code || cl.id.slice(0, 6)})</option>
+                  ))}
               </select>
             </label>
             <label className="text-xs font-semibold text-navy">
@@ -443,7 +457,60 @@ export function DutyRosterPage() {
                 ))}
               </select>
             </label>
+            <label className="text-xs font-semibold text-navy">
+              Reporting Supervisor (Oversight)
+              <select
+                className="mt-1 h-9 w-full rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
+                value={reportingSupervisorId}
+                onChange={(e) => setReportingSupervisorId(e.target.value)}
+                disabled={!builderContractId || !builderSiteId}
+              >
+                <option value="">Admin-Managed / Keep Existing</option>
+                {builderSupervisors.map((sup) => (
+                  <option key={sup.id} value={sup.id}>
+                    {sup.full_name} ({sup.employee_code})
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
+
+          {builderCtxQuery.isError && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {(builderCtxQuery.error as Error)?.message || "No approved active contract found for the selected client. Activate/approve a contract first."}
+            </div>
+          )}
+
+          {builderCtx?.contract && (
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-navy/5 p-3 text-xs md:grid-cols-5">
+              <div>
+                <p className="text-[11px] text-slategray">Contract Validity</p>
+                <p className="font-mono font-semibold text-navy">
+                  {String(builderCtx.contract.start_date).slice(0, 10)} → {String(builderCtx.contract.end_date).slice(0, 10)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slategray">Guards (Asg / Req)</p>
+                <p className="font-semibold text-navy">{builderCtx.assignedGuards ?? 0} / {builderCtx.requiredGuards ?? 0}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slategray">Remaining Guard Vacancies</p>
+                <p className="font-bold text-royal">{builderCtx.remainingGuardVacancies ?? 0}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slategray">Supervisors (Asg / Req)</p>
+                <p className="font-semibold text-navy">{builderCtx.assignedSupervisors ?? 0} / {builderCtx.requiredSupervisors ?? 0}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slategray">Reporting Model</p>
+                <p className="font-semibold text-navy">
+                  {reportingSupervisorId
+                    ? builderSupervisors.find((s) => s.id === reportingSupervisorId)?.full_name || "Supervisor"
+                    : "Admin / Existing"}
+                </p>
+              </div>
+            </div>
+          )}
 
           {builderContractId && builderSiteId && groups.length > 0 && (
             <>

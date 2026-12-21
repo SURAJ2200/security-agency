@@ -20,6 +20,15 @@ import { buildPaginationMeta, parsePagination, todayInTimezone } from "../lib/ti
 export const deploymentRoutes = new Hono();
 export const rosterRoutes = new Hono();
 
+class TxAbortError extends Error {
+  constructor(
+    public readonly status: 400 | 403 | 404 | 409,
+    public readonly body: { error: string },
+  ) {
+    super(body.error);
+  }
+}
+
 deploymentRoutes.use("*", requireAuth, requireAdmin);
 rosterRoutes.use("*", requireAuth, requireAdmin);
 
@@ -821,46 +830,94 @@ rosterRoutes.get("/eligible-employees", requirePermission("rosters", "view"), as
   const contractId = c.req.query("contractId") || "";
   const siteId = c.req.query("siteId") || "";
   const clientId = c.req.query("clientId") || "";
-  const effectiveStart = (c.req.query("effectiveStart") || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const search = (c.req.query("search") || "").trim().slice(0, 100);
+  const today = todayInTimezone();
+  const effectiveStart = (c.req.query("effectiveStart") || today).slice(0, 10);
   const effectiveEnd = (c.req.query("effectiveEnd") || effectiveStart).slice(0, 10);
 
   if (!siteId && !contractId && !clientId) {
     return c.json({ error: "siteId, contractId, or clientId is required" }, 400);
   }
 
-  let sql = `
-    SELECT d.id as deployment_id, d.contract_id, d.site_id, d.supervisor_id, d.pending_shift_assignment,
-           d.start_date as dep_start, d.end_date as dep_end,
-           e.id, e.employee_code, e.full_name, e.designation, e.photo_url, e.status,
-           s.name as site_name, sup.full_name as supervisor_name
-    FROM deployments d
-    JOIN employees e ON e.id = d.employee_id
-    JOIN client_sites s ON s.id = d.site_id
-    JOIN clients cl ON cl.id = s.client_id
-    LEFT JOIN employees sup ON sup.id = d.supervisor_id
-    WHERE cl.organization_id = ? AND d.status = 'active' AND e.status = 'active'
-  `;
-  const params: unknown[] = [user.organization_id];
+  // Determine target data_scope from contract / site / client so production & test pools never mix
+  let targetScope = "production";
   if (contractId) {
-    sql += ` AND d.contract_id = ?`;
-    params.push(contractId);
+    const ctrMeta = (await db
+      .prepare(
+        `SELECT COALESCE(ctr.data_scope, cl.data_scope, 'production') as scope
+         FROM contracts ctr JOIN clients cl ON cl.id = ctr.client_id
+         WHERE ctr.id = ? AND cl.organization_id = ?`,
+      )
+      .get(contractId, user.organization_id)) as { scope?: string } | undefined;
+    if (ctrMeta?.scope) targetScope = resolveDataScope(ctrMeta.scope);
+  } else if (siteId) {
+    const siteMeta = (await db
+      .prepare(
+        `SELECT COALESCE(s.data_scope, cl.data_scope, 'production') as scope
+         FROM client_sites s JOIN clients cl ON cl.id = s.client_id
+         WHERE s.id = ? AND cl.organization_id = ?`,
+      )
+      .get(siteId, user.organization_id)) as { scope?: string } | undefined;
+    if (siteMeta?.scope) targetScope = resolveDataScope(siteMeta.scope);
   }
-  if (siteId) {
-    sql += ` AND d.site_id = ?`;
-    params.push(siteId);
+
+  const onboardingClause =
+    targetScope === "test"
+      ? "AND e.verification_status IN ('verified', 'synthetic_bypass') AND e.training_status IN ('completed', 'synthetic_bypass')"
+      : "AND e.verification_status = 'verified' AND e.training_status = 'completed'";
+
+  const params: unknown[] = [contractId || "", siteId || "", today, today, user.organization_id, targetScope];
+  let sql = `
+    SELECT e.id, e.employee_code, e.full_name, e.designation, e.photo_url, e.status,
+           e.verification_status, e.training_status, e.data_scope,
+           COALESCE(e.availability_status, 'available') as availability_status,
+           d_here.id as deployment_id, d_here.contract_id, d_here.site_id,
+           d_here.supervisor_id, d_here.pending_shift_assignment,
+           d_here.start_date as dep_start, d_here.end_date as dep_end,
+           s_here.name as site_name,
+           sup_here.full_name as supervisor_name,
+           (d_here.id IS NOT NULL) as already_assigned,
+           EXISTS (SELECT 1 FROM leave_requests lr WHERE lr.employee_id = e.id AND lr.status = 'approved' AND lr.start_date <= ? AND lr.end_date >= ?) as on_leave_today,
+           (SELECT COUNT(*) FROM deployments d2 WHERE d2.employee_id = e.id AND d2.status = 'active') as active_assignments,
+           (SELECT c2.name FROM deployments d2 JOIN client_sites s2 ON s2.id = d2.site_id JOIN clients c2 ON c2.id = s2.client_id WHERE d2.employee_id = e.id AND d2.status = 'active' ORDER BY d2.created_at DESC LIMIT 1) as existing_client,
+           (SELECT s2.name FROM deployments d2 JOIN client_sites s2 ON s2.id = d2.site_id WHERE d2.employee_id = e.id AND d2.status = 'active' ORDER BY d2.created_at DESC LIMIT 1) as existing_site
+    FROM employees e
+    LEFT JOIN deployments d_here ON d_here.employee_id = e.id
+      AND d_here.status = 'active'
+      AND (CAST(? AS TEXT) = '' OR d_here.contract_id = ?)
+      AND (CAST(? AS TEXT) = '' OR d_here.site_id = ?)
+    LEFT JOIN client_sites s_here ON s_here.id = d_here.site_id
+    LEFT JOIN employees sup_here ON sup_here.id = d_here.supervisor_id
+    WHERE e.organization_id = ?
+      AND e.status = 'active'
+      AND COALESCE(e.data_scope, 'production') = ?
+      ${onboardingClause}
+  `;
+  const joinAdjustedParams: unknown[] = [
+    contractId || "",
+    contractId || "",
+    siteId || "",
+    siteId || "",
+    today,
+    today,
+    user.organization_id,
+    targetScope,
+  ];
+  void params;
+  if (search) {
+    sql += ` AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?))`;
+    const pat = `%${search}%`;
+    joinAdjustedParams.push(pat, pat);
   }
-  if (clientId) {
-    sql += ` AND d.client_id = ?`;
-    params.push(clientId);
-  }
-  sql += ` ORDER BY e.full_name ASC`;
-  const assigned = (await db.prepare(sql).all(...params)) as Array<Record<string, any>>;
+  sql += ` ORDER BY (CASE WHEN d_here.id IS NOT NULL THEN 0 ELSE 1 END) ASC, active_assignments ASC, e.full_name ASC LIMIT 300`;
+
+  const eligible = (await db.prepare(sql).all(...joinAdjustedParams)) as Array<Record<string, any>>;
 
   const prevDate = addDaysIso(effectiveStart, -1);
   const nextDate = addDaysIso(effectiveEnd, 1);
 
   const enriched = await Promise.all(
-    assigned.map(async (row) => {
+    eligible.map(async (row) => {
       const existingShifts = (await db
         .prepare(
           `SELECT id, shift_date, start_time, end_time, name, site_id
@@ -875,6 +932,7 @@ rosterRoutes.get("/eligible-employees", requirePermission("rosters", "view"), as
       return {
         ...row,
         is_supervisor: isSupervisor,
+        already_assigned: Boolean(row.already_assigned),
         existing_shifts: existingShifts,
         existing_duty_timing: firstShift ? `${firstShift.shift_date} ${firstShift.start_time}–${firstShift.end_time}` : null,
       };
@@ -1708,15 +1766,15 @@ deploymentRoutes.get("/wizard/eligible", requirePermission("deployments", "view"
   if (!ctr) return c.json({ error: "Contract not found" }, 404);
   const targetScope = resolveDataScope(ctr.target_scope);
 
-  const today = new Date().toISOString().slice(0, 10);
-  const params: unknown[] = [contractId, siteId, today, today, user.organization_id, targetScope];
+  const today = todayInTimezone();
+  const params: unknown[] = [contractId, siteId, today, today, today, user.organization_id, targetScope];
   let sql = `
     SELECT e.id, e.employee_code, e.full_name, e.designation, e.status, e.verification_status, e.training_status,
            COALESCE(e.availability_status, 'available') as availability_status, e.photo_url, e.data_scope,
       (SELECT COUNT(*) FROM deployments d WHERE d.employee_id = e.id AND d.status = 'active') as active_assignments,
       (SELECT c.name FROM deployments d JOIN client_sites s ON s.id = d.site_id JOIN clients c ON c.id = s.client_id WHERE d.employee_id = e.id AND d.status = 'active' ORDER BY d.created_at DESC LIMIT 1) as existing_client,
       (SELECT s.name FROM deployments d JOIN client_sites s ON s.id = d.site_id WHERE d.employee_id = e.id AND d.status = 'active' ORDER BY d.created_at DESC LIMIT 1) as existing_site,
-      (SELECT sh.start_time || '-' || sh.end_time FROM shifts sh WHERE sh.employee_id = e.id AND sh.status != 'cancelled' AND sh.shift_date >= date('now') ORDER BY sh.shift_date ASC LIMIT 1) as existing_duty_timing,
+      (SELECT sh.start_time || '-' || sh.end_time FROM shifts sh WHERE sh.employee_id = e.id AND sh.status != 'cancelled' AND sh.shift_date >= ? ORDER BY sh.shift_date ASC LIMIT 1) as existing_duty_timing,
       EXISTS (SELECT 1 FROM deployments d WHERE d.employee_id = e.id AND d.contract_id = ? AND d.site_id = ? AND d.status = 'active') as already_assigned,
       EXISTS (SELECT 1 FROM leave_requests lr WHERE lr.employee_id = e.id AND lr.status = 'approved' AND lr.start_date <= ? AND lr.end_date >= ?) as on_leave_today
     FROM employees e
@@ -1746,6 +1804,7 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
   const body = (await c.req.json().catch(() => ({}))) as {
     contractId?: string;
     siteId?: string;
+    reportingSupervisorId?: string | null;
     assignmentMode?: "now" | "delegate" | "later";
     supervisorIds?: string[];
     idempotencyKey?: string;
@@ -1754,10 +1813,15 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
 
   const contractId = String(body.contractId || "").trim();
   const siteId = String(body.siteId || "").trim();
+  const reportingSupervisorId = body.reportingSupervisorId ? String(body.reportingSupervisorId).trim() : null;
   const key = String(body.idempotencyKey || "").trim();
   if (!contractId || !siteId) return c.json({ error: "contractId and siteId are required" }, 400);
   if (body.assignmentMode === "later" || body.assignmentMode === "delegate") {
     return c.json({ ok: true, shiftIds: [], pendingShiftAssignment: true }, 201);
+  }
+  const inputGroups = body.groups || [];
+  if (inputGroups.length === 0) {
+    return c.json({ error: "At least one shift group is required" }, 400);
   }
 
   if (key) {
@@ -1767,56 +1831,384 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
     if (prior) return c.json(JSON.parse(prior.response_json));
   }
 
+  const today = todayInTimezone();
   let notificationsQueue: NotifyInput[] = [];
-  const result = await db.transaction(async () => {
-    const contract = (await db
-      .prepare(
-        `SELECT ctr.*, cl.organization_id
-         FROM contracts ctr JOIN clients cl ON cl.id = ctr.client_id
-         WHERE ctr.id = ? AND cl.organization_id = ?
-         FOR UPDATE OF ctr`,
-      )
-      .get(contractId, user.organization_id)) as Record<string, any> | undefined;
-    if (!contract) return { status: 404 as const, body: { error: "Contract not found in your organization" } };
-
-    const site = (await db
-      .prepare(`SELECT id, client_id, name FROM client_sites WHERE id = ? AND client_id = ?`)
-      .get(siteId, contract.client_id)) as { id: string; client_id: string; name: string } | undefined;
-    if (!site) return { status: 400 as const, body: { error: "Site does not belong to this contract" } };
-
-    const res = await validateAndCreateShiftGroups(
-      {
-        organizationId: user.organization_id!,
-        contractId,
-        clientId: contract.client_id,
-        siteId,
-        siteName: site.name,
-        contractStart: String(contract.start_date).slice(0, 10),
-        contractEnd: String(contract.end_date).slice(0, 10),
-        actorUserId: user.id,
-        actorRole: user.role,
-        allowSupervisorScheduling: true,
-      },
-      body.groups || [],
-    );
-
-    if (res.status !== 201) return res;
-    notificationsQueue = res.notifications;
-
-    const responseBody = { ok: true, ...res.body };
-    if (key) {
-      await db
+  let resultBody: Record<string, any> | null = null;
+  try {
+    resultBody = await db.transaction(async () => {
+      const contract = (await db
         .prepare(
-          `INSERT INTO operational_idempotency (id, scope, idempotency_key, actor_user_id, response_json)
-           VALUES (?, 'bulk_shift_assignment', ?, ?, ?)
-           ON CONFLICT (scope, idempotency_key) DO NOTHING`,
+          `SELECT ctr.*, cl.name as client_name, cl.organization_id, cl.data_scope as client_scope,
+                  dr.guards_required, dr.supervisors_required
+           FROM contracts ctr
+           JOIN clients cl ON cl.id = ctr.client_id
+           LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
+           WHERE ctr.id = ? AND cl.organization_id = ?
+           FOR UPDATE OF ctr`,
         )
-        .run(id("idem_"), key, user.id, JSON.stringify(responseBody));
-    }
-    return { status: 201 as const, body: responseBody };
-  })();
+        .get(contractId, user.organization_id)) as Record<string, any> | undefined;
+      if (!contract) throw new TxAbortError(404, { error: "Contract not found in your organization" });
+      if (!["approved", "active"].includes(String(contract.status))) {
+        throw new TxAbortError(400, { error: "Contract is not active or approved for duty scheduling" });
+      }
 
-  if (result.status !== 201) return c.json(result.body, result.status);
+      const site = (await db
+        .prepare(`SELECT id, client_id, name, required_guards, required_supervisors, data_scope FROM client_sites WHERE id = ? AND client_id = ?`)
+        .get(siteId, contract.client_id)) as Record<string, any> | undefined;
+      if (!site) throw new TxAbortError(400, { error: "Site does not belong to this contract" });
+
+      const targetScope = resolveDataScope(contract.data_scope || contract.client_scope || site.data_scope);
+      const contractStart = String(contract.start_date).slice(0, 10);
+      const contractEnd = String(contract.end_date).slice(0, 10);
+
+      // 1. Auto-create or reuse deployment plan for (contractId, siteId) so manual plan creation is NEVER required
+      let plan = (await db
+        .prepare(`SELECT id, required_guards, status FROM deployment_plans WHERE contract_id = ? AND site_id = ? FOR UPDATE`)
+        .get(contractId, siteId)) as { id: string; required_guards: number; status: string } | undefined;
+
+      const reqGuards = Math.max(0, Number(contract.guards_count || contract.guards_required || site.required_guards || 0));
+      const reqSups = Math.max(0, Number(contract.supervisors_count || contract.supervisors_required || site.required_supervisors || 0));
+
+      if (!plan) {
+        const planId = id("dp_");
+        const planCode = `DEP-${id("").slice(0, 6).toUpperCase()}`;
+        await db
+          .prepare(
+            `INSERT INTO deployment_plans (
+               id, plan_code, contract_id, client_id, site_id, required_guards, required_supervisors,
+               supervisor_id, start_date, end_date, status
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'partial_staffing')`,
+          )
+          .run(
+            planId,
+            planCode,
+            contractId,
+            contract.client_id,
+            siteId,
+            Math.max(1, reqGuards),
+            reqSups,
+            reportingSupervisorId ?? null,
+            contractStart,
+            contractEnd,
+          );
+        plan = { id: planId, required_guards: Math.max(1, reqGuards), status: "partial_staffing" };
+      } else if (reportingSupervisorId) {
+        await db.prepare(`UPDATE deployment_plans SET supervisor_id = COALESCE(supervisor_id, ?) WHERE id = ?`).run(reportingSupervisorId, plan.id);
+      }
+
+      // 2. Determine all target employees across groups (and optional reporting supervisor)
+      const firstTimingByEmp = new Map<string, { startTime: string; endTime: string; startDate: string }>();
+      const groupGuardIds = new Set<string>();
+      const groupSupIds = new Set<string>();
+      let minEffectiveStart = contractEnd;
+      for (const g of inputGroups) {
+        const gStart = String(g.effectiveStart || (today >= contractStart ? today : contractStart)).slice(0, 10);
+        if (gStart < minEffectiveStart) minEffectiveStart = gStart;
+        for (const eid of g.employeeIds || []) {
+          if (!eid) continue;
+          const idStr = String(eid);
+          groupGuardIds.add(idStr);
+          if (!firstTimingByEmp.has(idStr)) {
+            firstTimingByEmp.set(idStr, {
+              startTime: String(g.startTime || "08:00").slice(0, 5),
+              endTime: String(g.endTime || "20:00").slice(0, 5),
+              startDate: gStart,
+            });
+          }
+        }
+        for (const sid of g.supervisorIds || []) {
+          if (!sid) continue;
+          const idStr = String(sid);
+          groupSupIds.add(idStr);
+          if (!firstTimingByEmp.has(idStr)) {
+            firstTimingByEmp.set(idStr, {
+              startTime: String(g.startTime || "08:00").slice(0, 5),
+              endTime: String(g.endTime || "20:00").slice(0, 5),
+              startDate: gStart,
+            });
+          }
+        }
+      }
+
+      // Load active deployments on this contract to enforce vacancy limits and reuse existing deployments
+      const activeContractDeps = (await db
+        .prepare(
+          `SELECT d.id, d.employee_id, d.site_id, d.supervisor_id, e.designation
+           FROM deployments d
+           JOIN employees e ON e.id = d.employee_id
+           WHERE d.contract_id = ? AND d.status = 'active'`,
+        )
+        .all(contractId)) as Array<{ id: string; employee_id: string; site_id: string; supervisor_id: string | null; designation: string }>;
+
+      const existingOnSiteByEmp = new Map<string, string>();
+      let existingContractGuardCount = 0;
+      let existingContractSupCount = 0;
+      for (const d of activeContractDeps) {
+        if (d.site_id === siteId) existingOnSiteByEmp.set(d.employee_id, d.id);
+        if (String(d.designation || "").toUpperCase().includes("SUPERVISOR")) existingContractSupCount += 1;
+        else existingContractGuardCount += 1;
+      }
+
+      const createdDeploymentIds: string[] = [];
+      const reusedDeploymentIds: string[] = [];
+      const newlyAssignedGuardNames: string[] = [];
+
+      // 2a. Validate & ensure reporting supervisor deployment + supervisor_site_assignments (oversight only, NO personal shift created)
+      const effectiveSupervisorIds = new Set<string>(groupSupIds);
+      if (reportingSupervisorId) effectiveSupervisorIds.add(reportingSupervisorId);
+
+      for (const supEmpId of effectiveSupervisorIds) {
+        const supEmp = (await db
+          .prepare(
+            `SELECT id, full_name, designation, status, verification_status, training_status, organization_id, user_id, data_scope
+             FROM employees WHERE id = ? AND organization_id = ?`,
+          )
+          .get(supEmpId, user.organization_id)) as Record<string, any> | undefined;
+        if (!supEmp || supEmp.status !== "active") {
+          throw new TxAbortError(400, { error: "Selected supervisor is not active in this organization" });
+        }
+        if (!String(supEmp.designation || "").toUpperCase().includes("SUPERVISOR")) {
+          throw new TxAbortError(400, { error: `${supEmp.full_name} is not designated as a supervisor` });
+        }
+        if (resolveDataScope(supEmp.data_scope) !== targetScope) {
+          throw new TxAbortError(403, { error: `${supEmp.full_name} scope does not match contract scope` });
+        }
+        const verOk = targetScope === "test" ? ["verified", "synthetic_bypass"].includes(supEmp.verification_status) : supEmp.verification_status === "verified";
+        const trnOk = targetScope === "test" ? ["completed", "synthetic_bypass"].includes(supEmp.training_status) : supEmp.training_status === "completed";
+        if (!verOk || !trnOk) {
+          throw new TxAbortError(400, { error: `${supEmp.full_name} onboarding/verification is incomplete` });
+        }
+
+        if (existingOnSiteByEmp.has(supEmpId)) {
+          reusedDeploymentIds.push(existingOnSiteByEmp.get(supEmpId)!);
+        } else {
+          if (reqSups > 0 && existingContractSupCount + 1 > reqSups) {
+            throw new TxAbortError(409, { error: `Supervisor vacancy limit exceeded (${existingContractSupCount} of ${reqSups} required already assigned)` });
+          }
+          existingContractSupCount += 1;
+          const supDepId = id("dep_");
+          const supTiming = firstTimingByEmp.get(supEmpId);
+          const depStartDate = supTiming?.startDate && supTiming.startDate >= contractStart ? supTiming.startDate : today >= contractStart ? today : contractStart;
+          await db
+            .prepare(
+              `INSERT INTO deployments (
+                 id, contract_id, client_id, site_id, employee_id, supervisor_id, designation,
+                 shift_start, shift_end, start_date, end_date, status, organization_id,
+                 assignment_source, pending_shift_assignment, shift_delegated_to_supervisor, updated_at, data_scope
+               ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 'active', ?, 'direct_shift', 1, 0, ?, ?)`,
+            )
+            .run(
+              supDepId,
+              contractId,
+              contract.client_id,
+              siteId,
+              supEmpId,
+              supEmp.designation,
+              supTiming?.startTime || "09:00",
+              supTiming?.endTime || "18:00",
+              depStartDate <= contractEnd ? depStartDate : contractStart,
+              contractEnd,
+              user.organization_id,
+              nowIso(),
+              targetScope,
+            );
+          createdDeploymentIds.push(supDepId);
+          existingOnSiteByEmp.set(supEmpId, supDepId);
+          if (supEmp.user_id) {
+            notificationsQueue.push({
+              userId: supEmp.user_id,
+              title: "New supervisor site assignment",
+              body: `You have been assigned as reporting supervisor at ${contract.client_name} — ${site.name}.`,
+              category: "workforce",
+              meta: { siteId, contractId, path: "/app/supervisor/workforce" },
+              dedupeKey: `sup_site_assign:${siteId}:${supEmpId}:${key || supDepId}`,
+            });
+          }
+        }
+
+        await db
+          .prepare(
+            `INSERT INTO supervisor_site_assignments (id, supervisor_employee_id, site_id, effective_from, status, assigned_by, updated_at)
+             VALUES (?, ?, ?, ?, 'active', ?, ?)
+             ON CONFLICT (supervisor_employee_id, site_id)
+             DO UPDATE SET status = 'active', effective_to = NULL, assigned_by = EXCLUDED.assigned_by, updated_at = EXCLUDED.updated_at`,
+          )
+          .run(id("ssa_"), supEmpId, siteId, today, user.id, nowIso());
+      }
+
+      // 2b. Validate & create/reuse guard deployments (respecting contract vacancies)
+      for (const guardId of groupGuardIds) {
+        const emp = (await db
+          .prepare(
+            `SELECT id, full_name, designation, status, verification_status, training_status, organization_id, user_id, data_scope
+             FROM employees WHERE id = ? AND organization_id = ?`,
+          )
+          .get(guardId, user.organization_id)) as Record<string, any> | undefined;
+        if (!emp || emp.status !== "active") {
+          throw new TxAbortError(400, { error: `Employee ${emp?.full_name || guardId} is not active` });
+        }
+        if (resolveDataScope(emp.data_scope) !== targetScope) {
+          throw new TxAbortError(403, { error: `${emp.full_name} belongs to another data scope (${emp.data_scope})` });
+        }
+        const verOk = targetScope === "test" ? ["verified", "synthetic_bypass"].includes(emp.verification_status) : emp.verification_status === "verified";
+        const trnOk = targetScope === "test" ? ["completed", "synthetic_bypass"].includes(emp.training_status) : emp.training_status === "completed";
+        if (!verOk || !trnOk) {
+          throw new TxAbortError(400, { error: `${emp.full_name} verification/training is incomplete` });
+        }
+
+        const timing = firstTimingByEmp.get(guardId) || { startTime: "08:00", endTime: "20:00", startDate: today >= contractStart ? today : contractStart };
+
+        if (existingOnSiteByEmp.has(guardId)) {
+          const existingDepId = existingOnSiteByEmp.get(guardId)!;
+          reusedDeploymentIds.push(existingDepId);
+          if (reportingSupervisorId) {
+            await db
+              .prepare(`UPDATE deployments SET supervisor_id = ?, updated_at = ? WHERE id = ?`)
+              .run(reportingSupervisorId, nowIso(), existingDepId);
+          }
+        } else {
+          if (reqGuards > 0 && existingContractGuardCount + 1 > reqGuards) {
+            throw new TxAbortError(409, {
+              error: `Guard vacancy limit exceeded (${existingContractGuardCount} of ${reqGuards} required guards already assigned)`,
+            });
+          }
+          existingContractGuardCount += 1;
+          const depId = id("dep_");
+          const depStartDate = timing.startDate >= contractStart && timing.startDate <= contractEnd ? timing.startDate : today >= contractStart ? today : contractStart;
+          await db
+            .prepare(
+              `INSERT INTO deployments (
+                 id, contract_id, client_id, site_id, employee_id, supervisor_id, designation,
+                 shift_start, shift_end, start_date, end_date, status, organization_id,
+                 assignment_source, pending_shift_assignment, shift_delegated_to_supervisor, updated_at, data_scope
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 'direct_shift', 0, 0, ?, ?)`,
+            )
+            .run(
+              depId,
+              contractId,
+              contract.client_id,
+              siteId,
+              guardId,
+              reportingSupervisorId,
+              emp.designation,
+              timing.startTime,
+              timing.endTime,
+              depStartDate,
+              contractEnd,
+              user.organization_id,
+              nowIso(),
+              targetScope,
+            );
+          createdDeploymentIds.push(depId);
+          existingOnSiteByEmp.set(guardId, depId);
+          newlyAssignedGuardNames.push(emp.full_name);
+
+          if (emp.user_id) {
+            notificationsQueue.push({
+              userId: emp.user_id,
+              title: "New site assignment",
+              body: `You have been assigned to ${contract.client_name} — ${site.name} (${depStartDate} to ${contractEnd}).`,
+              category: "deployment",
+              meta: { depId, siteId, contractId, path: "/app/employee/duty" },
+              dedupeKey: `dep_assign:${depId}`,
+            });
+          }
+        }
+      }
+
+      if (reportingSupervisorId && newlyAssignedGuardNames.length > 0) {
+        const supUser = (await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(reportingSupervisorId)) as { user_id?: string | null } | undefined;
+        if (supUser?.user_id) {
+          notificationsQueue.push({
+            userId: supUser.user_id,
+            title: "New guards assigned under your supervision",
+            body: `${site.name}: ${newlyAssignedGuardNames.slice(0, 4).join(", ")}${newlyAssignedGuardNames.length > 4 ? ` +${newlyAssignedGuardNames.length - 4}` : ""} assigned.`,
+            category: "workforce",
+            meta: { siteId, contractId, path: "/app/supervisor/workforce" },
+            dedupeKey: `sup_guards_direct:${contractId}:${siteId}:${reportingSupervisorId}:${key || createdDeploymentIds[0] || "batch"}`,
+          });
+        }
+      }
+
+      // 3. Validate and create all shift groups (throws TxAbortError on any overlap/boundary failure to roll back all writes)
+      const res = await validateAndCreateShiftGroups(
+        {
+          organizationId: user.organization_id!,
+          contractId,
+          clientId: contract.client_id,
+          siteId,
+          siteName: site.name,
+          dataScope: targetScope,
+          contractStart,
+          contractEnd,
+          actorUserId: user.id,
+          actorRole: user.role,
+          allowSupervisorScheduling: true,
+        },
+        inputGroups,
+      );
+
+      if (res.status !== 201) {
+        throw new TxAbortError(res.status, res.body);
+      }
+      notificationsQueue.push(...res.notifications);
+
+      // 4. Refresh deployment plan coverage status
+      const siteGuardCountRow = (await db
+        .prepare(
+          `SELECT COUNT(*)::int as c FROM deployments d
+           JOIN employees e ON e.id = d.employee_id
+           WHERE d.contract_id = ? AND d.site_id = ? AND d.status = 'active'
+             AND UPPER(COALESCE(e.designation, d.designation, '')) NOT LIKE '%SUPERVISOR%'`,
+        )
+        .get(contractId, siteId)) as { c: number } | undefined;
+      await db
+        .prepare(`UPDATE deployment_plans SET status = ? WHERE id = ?`)
+        .run(Number(siteGuardCountRow?.c ?? 0) >= plan.required_guards ? "active" : "partial_staffing", plan.id);
+
+      await auditExtended({
+        actorUserId: user.id,
+        organizationId: user.organization_id,
+        action: "direct_shift_assignment",
+        entityType: "deployment_plan",
+        entityId: plan.id,
+        newValue: {
+          contractId,
+          siteId,
+          reportingSupervisorId,
+          createdDeploymentIds,
+          reusedDeploymentIds,
+          shiftIds: res.body.shiftIds,
+        },
+      });
+
+      const responseBody = {
+        ok: true,
+        ...res.body,
+        deploymentPlanId: plan.id,
+        deploymentIds: [...createdDeploymentIds, ...reusedDeploymentIds],
+        createdDeploymentCount: createdDeploymentIds.length,
+        reusedDeploymentCount: reusedDeploymentIds.length,
+        reportingSupervisorId,
+      };
+      if (key) {
+        await db
+          .prepare(
+            `INSERT INTO operational_idempotency (id, scope, idempotency_key, actor_user_id, response_json)
+             VALUES (?, 'bulk_shift_assignment', ?, ?, ?)
+             ON CONFLICT (scope, idempotency_key) DO NOTHING`,
+          )
+          .run(id("idem_"), key, user.id, JSON.stringify(responseBody));
+      }
+      return responseBody;
+    })();
+  } catch (err) {
+    if (err instanceof TxAbortError) {
+      return c.json(err.body, err.status);
+    }
+    throw err;
+  }
+
   const notificationDelivery = await dispatchNotifications(notificationsQueue);
-  return c.json({ ...result.body, notificationDelivery }, 201);
+  return c.json({ ...resultBody, notificationDelivery }, 201);
 });

@@ -424,6 +424,18 @@ async function runBrowserSuite() {
       checkExpr: `document.body.innerText.includes('Grouped Schedules') && document.body.innerText.includes('Clear Filters') && document.body.innerText.includes('Deepak Verma')`,
     });
 
+    await runBrowserCheck("Admin Clients table shows unified manpower coverage columns", "admin-clients", {
+      token: adminToken,
+      path: "/app/admin/clients",
+      checkExpr: `document.body.innerText.toLowerCase().includes('guards (assigned / required)') && document.body.innerText.toLowerCase().includes('supervisors (assigned / required)') && document.body.innerText.includes('QA Apex Tower')`,
+    });
+
+    await runBrowserCheck("Admin Direct Add Shift opens single-form assignment without prerequisite blocker", "admin-direct-add-shift", {
+      token: adminToken,
+      path: "/app/admin/rosters?clientId=cl_qa&siteId=site_qa&assign=1",
+      checkExpr: `document.body.innerText.includes('Direct Manpower & Duty Shift Assignment') && document.body.innerText.includes('Reporting Supervisor (Oversight)') && document.body.innerText.includes('Remaining Guard Vacancies') && document.body.innerText.includes('CTR-QA-1')`,
+    });
+
     await runBrowserCheck("Admin Consolidated Attendance renders All Dates & Outstanding Requests (BUG-006/007/008)", "admin-attendance", {
       token: adminToken,
       path: "/app/admin/duty/attendance",
