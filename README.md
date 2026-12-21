@@ -43,7 +43,41 @@ cp .env.example .env
 pnpm dev
 ```
 
-On first API boot (when `SENTRICORE_ALLOW_DEMO_SEED=1`), `apps/api/src/db/schema.sql` executes automatically against PostgreSQL and seeds demo organizations, sites, contracts, shifts, and accounts. You can also execute `apps/api/src/db/schema.sql` directly inside DBeaver or Supabase SQL Editor.
+On first API boot (when `SENTRICORE_ALLOW_DEMO_SEED=1`), the API applies its PostgreSQL schema and seeds demo organizations, sites, contracts, shifts, and accounts. The schema is maintained as functional SQL modules in `apps/api/src/db/schema/`; run `pnpm --filter @sentricore/api db:schema:build` to rebuild the standalone `apps/api/src/db/schema.sql` entrypoint. That generated file remains directly executable in DBeaver or Supabase SQL Editor.
+
+### Database migrations (local and production)
+
+Versioned database migrations live in **`supabase/migrations/`** and are applied in timestamp order by the Supabase CLI. Add new production schema changes as a new, timestamped SQL file in that folder; do not edit an already-applied migration. The old API-local migration folder is not a separate migration history.
+
+Install the Supabase CLI and run these commands from the repository root:
+
+**Local Supabase database** (start the local stack first; `db push` applies pending migrations without resetting data):
+
+```bash
+npx supabase start
+npx supabase migration list --local
+npx supabase db push --local
+```
+
+**Production Supabase database** (link the project once; inspect pending changes before applying):
+
+```bash
+npx supabase login
+npx supabase link --project-ref YOUR_PROJECT_REF
+npx supabase migration list --linked
+npx supabase db push --linked --dry-run
+npx supabase db push --linked
+```
+
+Review the dry-run output and confirm the target project before the final production push. If migrations were previously applied manually, reconcile Supabase's migration history only after verifying the actual database schema; do not blindly re-run or mark migrations as applied. Never use `supabase db reset` against production.
+
+For a **direct local PostgreSQL** database used by the API (not Supabase's local stack), the API schema preparation command is:
+
+```bash
+SENTRICORE_CONFIRM_MIGRATION=1 pnpm --filter @sentricore/api db:migrate
+```
+
+It uses the `DB_HOST`/`DB_PORT`/`DB_NAME` settings or `DATABASE_URL` from `.env`, applies the consolidated application schema, and prepares foundation/RBAC data. This is separate from the versioned Supabase migration history above; use the Supabase CLI commands for production Supabase migrations.
 
 ### Available Scripts
 
@@ -85,7 +119,7 @@ security/
 ├── packages/
 │   └── shared/              # Roles, granular permissions, nav items, constants, Zod schemas
 ├── supabase/
-│   └── migrations/          # Production PostgreSQL schema & Row Level Security migrations
+│   └── migrations/          # Ordered, versioned PostgreSQL schema & Row Level Security migrations
 ├── scripts/                 # smoke.sh utility script
 ├── vercel.json              # Vercel monorepo build & SPA/API routing config
 ├── .env.example             # Environment variable template
@@ -217,8 +251,9 @@ apps/api/
 | `src/services/attendance-integrity.ts` | Attendance validation: geofence distance, QR token, duplicate/overnight-shift checks. |
 | `src/services/messaging.ts` / `notifications.ts` | Notification creation and delivery logging (in-app now; email/SMS adapters record queued logs until credentials are configured). |
 | `src/db/index.ts` | Database layer: `pg` pool (env-driven, SSL for Supabase), a `db.prepare(sql).get/all/run` + `db.transaction()` wrapper, `?` → `$n` placeholder translation, SQLite-compat SQL translation (`datetime('now')`, `INSERT OR IGNORE`), password/token hashing helpers, and schema fingerprinting (`verifyDatabasePrepared`). |
-| `src/db/schema.sql` | The full PostgreSQL schema (all tables, TEXT ISO timestamps, `IF NOT EXISTS`). Applied by `initSchema()`; bundled into the Vercel function via `vercel.json` `includeFiles`. |
-| `src/db/migrate.ts` | Explicit migration runner (requires `SENTRICORE_CONFIRM_MIGRATION=1`): init schema → seed foundation → ensure RBAC roles → store fingerprint. |
+| `src/db/schema/` | Ordered SQL modules grouped by domain (organization/access, clients/workforce, sales/CRM, deployment/attendance, payroll/finance, portals, schema extensions, automation, and display IDs). |
+| `src/db/schema.sql` | Generated standalone PostgreSQL schema bundle (all tables, indexes, functions, and triggers). Applied by `initSchema()` and bundled into Vercel via `vercel.json` `includeFiles`; regenerate with `pnpm --filter @sentricore/api db:schema:build`. |
+| `src/db/migrate.ts` | Explicit application-schema preparation for direct PostgreSQL (requires `SENTRICORE_CONFIRM_MIGRATION=1`): init schema → seed foundation → ensure RBAC roles → store fingerprint. Supabase versioned migrations are applied separately with the CLI. |
 | `src/db/seed.ts` / `seed-foundation.ts` / `populate-cms.ts` | Demo/foundation seeding (organisations, demo users, sites, leaves, CMS pages) — only runs when `SENTRICORE_ALLOW_DEMO_SEED=1` / on empty DB. |
 | `src/lib/geo.ts` | Haversine/geofence distance calculations for attendance validation. |
 | `src/lib/seo.ts` | Server-side SEO: site-URL resolution, sitemap/robots builders, unified business JSON-LD schema, and the HTML document renderer used by `/page-html`. |
@@ -255,7 +290,7 @@ Single source of truth imported by **both** web and api as `@sentricore/shared` 
 | Path | What it does |
 |---|---|
 | `supabase/config.toml` | Local Supabase project config (project id, API/DB ports, auth on). |
-| `supabase/migrations/*.sql` | 12 versioned, production migrations (init → admin foundation → sales/clients → recruitment/employees → deployments/rosters → attendance/HR → operations/incidents → payroll/finance → inventory/compliance → CMS/comms → command/reports → supervisor portal → enquiry conversations) including RLS policies. Applied manually/Supabase CLI — the app itself boots from `apps/api/src/db/schema.sql`; keep both in sync. |
+| `supabase/migrations/*.sql` | Timestamped Supabase migrations, including schema changes and RLS policies. Apply pending migrations locally with `npx supabase db push --local`; link the production project, inspect with `--dry-run`, then apply with `npx supabase db push --linked`. Keep the API schema bundle and these migrations aligned for application features. |
 | `supabase/seed.sql` | Minimal seed placeholder for the Supabase CLI (app demo seeding lives in `apps/api/src/db/seed*.ts`). |
 | `scripts/photos.cjs` | Generates the responsive WebP variants in `apps/web/public/images/rajcommando/responsive/` from the 12 source photos using `sharp`. Run with Node ≥ 22 from repo root after installing `sharp` into `.tools`. |
 | `scripts/smoke.sh` | End-to-end smoke test (`pnpm smoke`): health → CMS → logins (admin/guard/supervisor/client) → deployment request → quotation → contract approval → attendance → leave → incident → payroll → dashboards/reports. |
@@ -472,7 +507,7 @@ This project is a **pnpm monorepo** with three packages — `@sentricore/web` (f
 | **Hono 4** | Lightweight web framework. Defines routes, middleware (CORS, rate-limit, auth), and JSON responses — fast and Vercel-friendly. | App + middleware stack in `apps/api/src/app.ts`; every endpoint in `apps/api/src/routes/*.ts` (`/auth`, `/crm`, `/client`, `/supervisor`, `/public`, …) |
 | **`@hono/node-server`** | Adapter that runs Hono on Node locally and as a Vercel serverless function in production. | `src/index.ts` (local), `src/vercel.ts` (Vercel `handle()` export) |
 | **PostgreSQL via `pg`** | Relational database driver. Stores organisations, users, employees, attendance, payroll, CMS — with real SQL queries. | Connection pool + `db.prepare()` wrapper in `apps/api/src/db/index.ts`; schema in `src/db/schema.sql` |
-| **Supabase** | Hosted PostgreSQL (+ optional Auth/Storage/Realtime SDK). Production database is Supabase Postgres reached over its pooler `DATABASE_URL`. | `supabase/migrations/*.sql` (12 versioned migrations + RLS), `supabase/config.toml`; `@supabase/supabase-js` dependency in `apps/api/package.json` for SDK features |
+| **Supabase** | Hosted PostgreSQL (+ optional Auth/Storage/Realtime SDK). Production database is Supabase Postgres reached over its pooler `DATABASE_URL`. | Timestamped migrations and RLS in `supabase/migrations/`, local config in `supabase/config.toml`; `@supabase/supabase-js` dependency in `apps/api/package.json` for SDK features |
 | **Redis** (optional) | In-memory store used as a shared rate-limit counter when `SENTRICORE_RATE_LIMIT_STORE=redis`. | Counter option in `apps/api/src/middleware/rate-limit.ts`, selected in `src/app.ts` |
 | **Zod** (also frontend/shared) | Validates every incoming request body on the server before any business logic or SQL runs. | Shared schemas in `packages/shared/src/schemas.ts`, enforced in route handlers (e.g. `routes/auth.ts`) |
 | **Node.js Crypto (`scrypt`, SHA-256)** | Built-in hashing: passwords are `scrypt`-hashed with salt; session/reset tokens are SHA-256-hashed before storage. No plain-text secrets in DB. | `hashPassword` / `verifyPassword` / `hashToken` in `apps/api/src/db/index.ts` |
