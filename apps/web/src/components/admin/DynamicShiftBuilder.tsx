@@ -486,6 +486,7 @@ export function DynamicShiftBuilder({
               <label className="text-xs font-medium text-navy md:col-span-2">
                 Shift Name *
                 <Input
+                  hideFloatingLabel
                   className="mt-1 h-9"
                   value={g.name}
                   onChange={(e) => updateGroup(g.id, { name: e.target.value, nameEdited: true })}
@@ -495,6 +496,7 @@ export function DynamicShiftBuilder({
               <label className="text-xs font-medium text-navy">
                 Start Time *
                 <Input
+                  hideFloatingLabel
                   type="time"
                   className="mt-1 h-9"
                   value={g.startTime}
@@ -504,6 +506,7 @@ export function DynamicShiftBuilder({
               <label className="text-xs font-medium text-navy">
                 End Time *
                 <Input
+                  hideFloatingLabel
                   type="time"
                   className="mt-1 h-9"
                   value={g.endTime}
@@ -515,18 +518,22 @@ export function DynamicShiftBuilder({
             <div className="grid gap-3 md:grid-cols-4">
               <label className="text-xs font-medium text-navy">
                 Schedule Type
-                <select
-                  className="mt-1 h-9 w-full rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
-                  value={g.recurring ? "recurring" : "single"}
-                  onChange={(e) => updateGroup(g.id, { recurring: e.target.value === "recurring" })}
-                >
-                  <option value="recurring">Recurring Shift</option>
-                  <option value="single">Single-Day Shift</option>
-                </select>
+                <div className="relative mt-1">
+                  <select
+                    className="h-9 w-full appearance-none truncate rounded-lg border border-navy/15 bg-white pl-3 pr-8 text-sm text-navy outline-none focus:border-[#86242A] focus:ring-2 focus:ring-[#86242A]/15"
+                    value={g.recurring ? "recurring" : "single"}
+                    onChange={(e) => updateGroup(g.id, { recurring: e.target.value === "recurring" })}
+                  >
+                    <option value="recurring">Recurring Shift</option>
+                    <option value="single">Single-Day Shift</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slategray" />
+                </div>
               </label>
               <label className="text-xs font-medium text-navy">
                 Effective Start *
                 <Input
+                  hideFloatingLabel
                   type="date"
                   className="mt-1 h-9"
                   value={g.effectiveStart}
@@ -543,6 +550,7 @@ export function DynamicShiftBuilder({
               <label className="text-xs font-medium text-navy">
                 {g.recurring ? "Effective End *" : "Shift Date"}
                 <Input
+                  hideFloatingLabel
                   type="date"
                   className="mt-1 h-9"
                   value={g.recurring ? g.effectiveEnd : g.effectiveStart}
@@ -555,6 +563,7 @@ export function DynamicShiftBuilder({
               <label className="text-xs font-medium text-navy">
                 Unpaid Break (min)
                 <Input
+                  hideFloatingLabel
                   type="number"
                   min={0}
                   max={Math.max(0, durationMins - 1)}
@@ -599,6 +608,7 @@ export function DynamicShiftBuilder({
             <label className="block text-xs font-medium text-navy">
               Duty Instructions (optional)
               <Input
+                hideFloatingLabel
                 className="mt-1 h-9"
                 value={g.instructions}
                 onChange={(e) => updateGroup(g.id, { instructions: e.target.value })}

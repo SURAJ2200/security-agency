@@ -19,6 +19,7 @@
     "cron-reliability.sql",
     "attendance-stabilization.sql",
     "sequential-display-ids.sql",
-    "performance-and-stabilization-indexes.sql"
+    "performance-and-stabilization-indexes.sql",
+    "reporting-supervisor-mode.sql"
   ]
 }

@@ -295,8 +295,10 @@ supervisorWorkforceShiftRoutes.get("/workforce", requireSupervisorPerm("supervis
   const today = todayInTimezone();
   const { clause, params } = sqlInClause(scopedSites);
   const dutyDateExpr = `COALESCE(NULLIF(a.duty_date, ''), ${pgIstDateExpr("a.recorded_at")})`;
-  const supFilterSql = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? " AND d.supervisor_id = ?" : "";
-  const supParams = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? [ctx.supervisorEmployeeId] : [];
+  const supFilterSql = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId
+    ? " AND (d.supervisor_id = ? OR EXISTS (SELECT 1 FROM shifts shx WHERE shx.employee_id = e.id AND shx.site_id = d.site_id AND shx.supervisor_id = ? AND shx.status != 'cancelled'))"
+    : "";
+  const supParams = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? [ctx.supervisorEmployeeId, ctx.supervisorEmployeeId] : [];
   const searchSql = pagination.search
     ? " AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?))"
     : "";
@@ -739,8 +741,10 @@ supervisorWorkforceShiftRoutes.get("/shifts/eligible", requireSupervisorPerm("su
   const effectiveStart = (c.req.query("effectiveStart") || todayInTimezone()).slice(0, 10);
   const effectiveEnd = (c.req.query("effectiveEnd") || effectiveStart).slice(0, 10);
 
-  const supFilterSql = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? " AND d.supervisor_id = ?" : "";
-  const supParams = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? [ctx.supervisorEmployeeId] : [];
+  const supFilterSql = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId
+    ? " AND (d.supervisor_id = ? OR EXISTS (SELECT 1 FROM shifts shx WHERE shx.employee_id = e.id AND shx.site_id = d.site_id AND shx.supervisor_id = ? AND shx.status != 'cancelled'))"
+    : "";
+  const supParams = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? [ctx.supervisorEmployeeId, ctx.supervisorEmployeeId] : [];
 
   const assigned = (await db
     .prepare(

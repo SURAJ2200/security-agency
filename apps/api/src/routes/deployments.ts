@@ -955,6 +955,17 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
     defaultSortDir: "asc",
   });
 
+  const effectiveSupSql = `(CASE
+    WHEN sh.supervisor_id IS NOT NULL THEN sh.supervisor_id
+    WHEN sh.management_mode IN ('admin_managed', 'not_assigned') THEN NULL
+    ELSE d.supervisor_id
+  END)`;
+  const effectiveModeSql = `(CASE
+    WHEN ${effectiveSupSql} IS NOT NULL THEN 'supervisor'
+    WHEN COALESCE(NULLIF(sh.management_mode, 'unassigned'), d.management_mode, 'unassigned') = 'admin_managed' THEN 'admin_managed'
+    ELSE 'unassigned'
+  END)`;
+
   const fromJoin = `
     FROM shifts sh
     LEFT JOIN employees e ON e.id = sh.employee_id
@@ -962,7 +973,7 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
     JOIN clients cl ON cl.id = s.client_id
     LEFT JOIN deployments d ON d.id = sh.deployment_id
     LEFT JOIN contracts ctr ON ctr.id = d.contract_id
-    LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
+    LEFT JOIN employees sup ON sup.id = ${effectiveSupSql}
   `;
 
   let whereSql = ` WHERE cl.organization_id = ?`;
@@ -989,9 +1000,9 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
   }
   if (supervisorId && supervisorId !== "all") {
     if (supervisorId === "admin_managed") {
-      whereSql += ` AND COALESCE(sh.supervisor_id, d.supervisor_id) IS NULL`;
+      whereSql += ` AND ${effectiveModeSql} = 'admin_managed'`;
     } else {
-      whereSql += ` AND COALESCE(sh.supervisor_id, d.supervisor_id) = ?`;
+      whereSql += ` AND ${effectiveSupSql} = ?`;
       params.push(supervisorId);
     }
   }
@@ -1035,7 +1046,8 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
               s.name as site_name, s.address as site_address, s.client_id,
               cl.name as client_name,
               d.contract_id, ctr.contract_code,
-              COALESCE(sh.supervisor_id, d.supervisor_id) as supervisor_id,
+              ${effectiveSupSql} as supervisor_id,
+              ${effectiveModeSql} as reporting_mode,
               sup.full_name as supervisor_name, sup.employee_code as supervisor_code
        ${fromJoin}
        ${whereSql}
@@ -1136,7 +1148,7 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
               MAX(e.full_name) as employee_name,
               MAX(e.employee_code) as employee_code,
               MAX(e.designation) as designation,
-              COALESCE(sh.supervisor_id, d.supervisor_id) as supervisor_id,
+              ${effectiveSupSql} as supervisor_id,
               MAX(sup.full_name) as supervisor_name,
               sh.start_time,
               sh.end_time,
@@ -1149,7 +1161,7 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
        ${fromJoin}
        ${whereSql}
        GROUP BY COALESCE(NULLIF(sh.shift_group_id, ''), COALESCE(sh.employee_id, 'uncovered') || ':' || sh.site_id || ':' || sh.start_time || ':' || sh.end_time),
-                sh.site_id, sh.employee_id, COALESCE(sh.supervisor_id, d.supervisor_id), sh.start_time, sh.end_time
+                sh.site_id, sh.employee_id, ${effectiveSupSql}, sh.start_time, sh.end_time
        ORDER BY MIN(sh.shift_date) ASC, sh.start_time ASC
        LIMIT 200`,
     )
@@ -1682,8 +1694,19 @@ rosterRoutes.post("/shifts/:id/replace-guard", requirePermission("rosters", "edi
 rosterRoutes.post("/shifts/:id/assign-supervisor", requirePermission("rosters", "edit"), async (c) => {
   const user = c.get("user");
   const shiftId = c.req.param("id");
-  const body = (await c.req.json().catch(() => ({}))) as { supervisorId?: string | null; applyToDeploymentShifts?: boolean };
-  const nextSupId = body.supervisorId ? String(body.supervisorId).trim() : null;
+  const body = (await c.req.json().catch(() => ({}))) as {
+    mode?: "supervisor" | "admin_managed" | "unassigned";
+    supervisorId?: string | null;
+    applyToDeploymentShifts?: boolean;
+  };
+  const rawSup = body.supervisorId ? String(body.supervisorId).trim() : "";
+  const isAdminManaged = body.mode === "admin_managed" || rawSup === "admin_managed";
+  const nextSupId = !isAdminManaged && rawSup ? rawSup : null;
+  if (body.mode === "supervisor" && !nextSupId) {
+    return c.json({ error: "Select a reporting supervisor" }, 400);
+  }
+  const nextShiftMode = isAdminManaged ? "admin_managed" : nextSupId ? "supervisor" : "not_assigned";
+  const nextDepMode = isAdminManaged ? "admin_managed" : nextSupId ? "supervisor" : "unassigned";
   const applyToDeployment = Boolean(body.applyToDeploymentShifts);
 
   const shift = (await db
@@ -1743,16 +1766,20 @@ rosterRoutes.post("/shifts/:id/assign-supervisor", requirePermission("rosters", 
       if (applyToDeployment && shift.deployment_id) {
         await db
           .prepare(
-            `UPDATE shifts SET supervisor_id = ?, updated_at = ?
+            `UPDATE shifts SET supervisor_id = ?, management_mode = ?, updated_at = ?
              WHERE deployment_id = ? AND shift_date >= ? AND status = 'scheduled'`,
           )
-          .run(nextSupId, now, shift.deployment_id, today);
+          .run(nextSupId, nextShiftMode, now, shift.deployment_id, today);
       } else {
-        await db.prepare(`UPDATE shifts SET supervisor_id = ?, updated_at = ? WHERE id = ?`).run(nextSupId, now, shiftId);
+        await db
+          .prepare(`UPDATE shifts SET supervisor_id = ?, management_mode = ?, updated_at = ? WHERE id = ?`)
+          .run(nextSupId, nextShiftMode, now, shiftId);
       }
 
       if (shift.deployment_id) {
-        await db.prepare(`UPDATE deployments SET supervisor_id = ?, updated_at = ? WHERE id = ?`).run(nextSupId, now, shift.deployment_id);
+        await db
+          .prepare(`UPDATE deployments SET supervisor_id = ?, management_mode = ?, updated_at = ? WHERE id = ?`)
+          .run(nextSupId, nextDepMode, now, shift.deployment_id);
       }
 
       if (nextSupId) {
@@ -1819,7 +1846,7 @@ rosterRoutes.post("/shifts/:id/assign-supervisor", requirePermission("rosters", 
         entityId: shiftId,
         organizationId: user.organization_id,
         previousValue: { supervisorId: shift.supervisor_id ?? shift.deployment_supervisor_id ?? null },
-        newValue: { supervisorId: nextSupId, applyToDeployment },
+        newValue: { supervisorId: nextSupId, mode: nextDepMode, applyToDeployment },
       });
     })();
   } catch (err) {
@@ -1841,7 +1868,7 @@ rosterRoutes.post("/shifts/:id/assign-supervisor", requirePermission("rosters", 
     ]);
   }
 
-  return c.json({ ok: true, supervisorId: nextSupId, supervisorName: supEmp?.full_name || null, notificationDelivery });
+  return c.json({ ok: true, supervisorId: nextSupId, reportingMode: nextDepMode, supervisorName: supEmp?.full_name || null, notificationDelivery });
 });
 
 rosterRoutes.get("/uncovered", requirePermission("rosters", "view"), async (c) => {
@@ -2348,6 +2375,7 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
     contractId?: string;
     siteId?: string;
     reportingSupervisorId?: string | null;
+    managementMode?: "supervisor" | "admin_managed" | "unassigned";
     assignmentMode?: "now" | "delegate" | "later";
     supervisorIds?: string[];
     idempotencyKey?: string;
@@ -2356,7 +2384,17 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
 
   const contractId = String(body.contractId || "").trim();
   const siteId = String(body.siteId || "").trim();
-  const reportingSupervisorId = body.reportingSupervisorId ? String(body.reportingSupervisorId).trim() : null;
+  const rawSupInput = body.reportingSupervisorId ? String(body.reportingSupervisorId).trim() : "";
+  const isExplicitAdminManaged = rawSupInput === "admin_managed" || body.managementMode === "admin_managed";
+  const reportingSupervisorId = !isExplicitAdminManaged && rawSupInput ? rawSupInput : null;
+  if (body.managementMode === "supervisor" && !reportingSupervisorId) {
+    return c.json({ error: "Select a reporting supervisor" }, 400);
+  }
+  const reportingMode: "supervisor" | "admin_managed" | "unassigned" = isExplicitAdminManaged
+    ? "admin_managed"
+    : reportingSupervisorId
+      ? "supervisor"
+      : "unassigned";
   const key = String(body.idempotencyKey || "").trim();
   if (!contractId || !siteId) return c.json({ error: "contractId and siteId are required" }, 400);
   if (body.assignmentMode === "later" || body.assignmentMode === "delegate") {
@@ -2535,10 +2573,10 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
           await db
             .prepare(
               `INSERT INTO deployments (
-                 id, contract_id, client_id, site_id, employee_id, supervisor_id, designation,
+                 id, contract_id, client_id, site_id, employee_id, supervisor_id, management_mode, designation,
                  shift_start, shift_end, start_date, end_date, status, organization_id,
                  assignment_source, pending_shift_assignment, shift_delegated_to_supervisor, updated_at, data_scope
-               ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 'active', ?, 'direct_shift', 1, 0, ?, ?)`,
+               ) VALUES (?, ?, ?, ?, ?, NULL, 'admin_managed', ?, ?, ?, ?, ?, 'active', ?, 'direct_shift', 0, 0, ?, ?)`,
             )
             .run(
               supDepId,
@@ -2604,10 +2642,10 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
         if (existingOnSiteByEmp.has(guardId)) {
           const existingDepId = existingOnSiteByEmp.get(guardId)!;
           reusedDeploymentIds.push(existingDepId);
-          if (reportingSupervisorId) {
+          if (reportingMode !== "unassigned") {
             await db
-              .prepare(`UPDATE deployments SET supervisor_id = ?, updated_at = ? WHERE id = ?`)
-              .run(reportingSupervisorId, nowIso(), existingDepId);
+              .prepare(`UPDATE deployments SET supervisor_id = ?, management_mode = ?, updated_at = ? WHERE id = ?`)
+              .run(reportingSupervisorId, reportingMode, nowIso(), existingDepId);
           }
         } else {
           if (reqGuards > 0 && existingContractGuardCount + 1 > reqGuards) {
@@ -2621,10 +2659,10 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
           await db
             .prepare(
               `INSERT INTO deployments (
-                 id, contract_id, client_id, site_id, employee_id, supervisor_id, designation,
+                 id, contract_id, client_id, site_id, employee_id, supervisor_id, management_mode, designation,
                  shift_start, shift_end, start_date, end_date, status, organization_id,
                  assignment_source, pending_shift_assignment, shift_delegated_to_supervisor, updated_at, data_scope
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 'direct_shift', 0, 0, ?, ?)`,
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 'direct_shift', 0, 0, ?, ?)`,
             )
             .run(
               depId,
@@ -2633,6 +2671,7 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
               siteId,
               guardId,
               reportingSupervisorId,
+              reportingMode,
               emp.designation,
               timing.startTime,
               timing.endTime,
@@ -2687,6 +2726,8 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
           actorUserId: user.id,
           actorRole: user.role,
           allowSupervisorScheduling: true,
+          overrideSupervisorId: reportingMode !== "unassigned" ? reportingSupervisorId : undefined,
+          overrideManagementMode: reportingMode !== "unassigned" ? reportingMode : undefined,
         },
         inputGroups,
       );
@@ -2733,6 +2774,7 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
         createdDeploymentCount: createdDeploymentIds.length,
         reusedDeploymentCount: reusedDeploymentIds.length,
         reportingSupervisorId,
+        managementMode: reportingMode,
       };
       if (key) {
         await db

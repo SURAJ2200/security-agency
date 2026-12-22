@@ -275,5 +275,16 @@ export async function employeeInSupervisorScope(
     LIMIT 1
   `).get(employeeId, ctx.supervisorEmployeeId, ...params);
 
-  return Boolean(assigned);
+  if (assigned) return true;
+
+  const shiftAssigned = await db.prepare(`
+    SELECT id FROM shifts
+    WHERE employee_id = ?
+      AND supervisor_id = ?
+      AND status != 'cancelled'
+      AND site_id IN ${clause}
+    LIMIT 1
+  `).get(employeeId, ctx.supervisorEmployeeId, ...params);
+
+  return Boolean(shiftAssigned);
 }

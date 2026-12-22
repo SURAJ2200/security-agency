@@ -30,6 +30,8 @@ export type ShiftScheduleScope = {
   allowSupervisorScheduling: boolean;
   restrictToSupervisorEmployeeId?: string | null;
   disallowSelfEmployeeId?: string | null;
+  overrideSupervisorId?: string | null;
+  overrideManagementMode?: "supervisor" | "admin_managed" | "unassigned";
 };
 
 export type ShiftScheduleResult =
@@ -232,6 +234,7 @@ export async function validateAndCreateShiftGroups(
       user_id: string | null;
       deployment_id: string;
       supervisor_id: string | null;
+      management_mode: string | null;
       data_scope: DataScope;
       dep_start: string;
       dep_end: string;
@@ -249,7 +252,7 @@ export async function validateAndCreateShiftGroups(
     const emp = (await db
       .prepare(
         `SELECT e.id, e.full_name, e.designation, e.status, e.user_id, e.data_scope,
-                d.id AS deployment_id, d.supervisor_id, d.start_date AS dep_start,
+                d.id AS deployment_id, d.supervisor_id, d.management_mode, d.start_date AS dep_start,
                 COALESCE(d.end_date, ?) AS dep_end
          FROM employees e
          JOIN deployments d ON d.employee_id = e.id
@@ -258,6 +261,7 @@ export async function validateAndCreateShiftGroups(
            AND d.contract_id = ?
            AND d.site_id = ?
            AND d.status = 'active'
+         ORDER BY d.updated_at DESC, d.created_at DESC
          LIMIT 1`,
       )
       .get(scope.contractEnd, employeeId, scope.organizationId, scope.contractId, scope.siteId)) as any;
@@ -293,6 +297,7 @@ export async function validateAndCreateShiftGroups(
       user_id: emp.user_id ?? null,
       deployment_id: emp.deployment_id,
       supervisor_id: emp.supervisor_id ?? null,
+      management_mode: emp.management_mode ?? null,
       data_scope: empScope,
       dep_start: String(emp.dep_start).slice(0, 10),
       dep_end: String(emp.dep_end).slice(0, 10),
@@ -451,12 +456,24 @@ export async function validateAndCreateShiftGroups(
         existingShiftsByEmp.set(employeeId, empShifts);
         scheduledEmployeeIds.add(employeeId);
 
+        const isGuard = !g.supervisorIds.includes(employeeId);
+        const shiftSupervisorId = isGuard
+          ? scope.overrideSupervisorId !== undefined
+            ? scope.overrideSupervisorId
+            : info.supervisor_id
+          : null;
+        const shiftManagementMode = !isGuard
+          ? "admin_managed"
+          : scope.overrideManagementMode ??
+            (shiftSupervisorId ? "supervisor" : info.management_mode || "unassigned");
+
         shiftRows.push([
           shiftId,
           info.deployment_id,
           scope.siteId,
           employeeId,
-          info.supervisor_id,
+          shiftSupervisorId,
+          shiftManagementMode,
           g.shiftGroupId,
           shiftDate,
           g.startTime,
@@ -498,12 +515,12 @@ export async function validateAndCreateShiftGroups(
   for (let i = 0; i < shiftRows.length; i += 500) {
     const batch = shiftRows.slice(i, i + 500);
     const placeholders = batch
-      .map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .join(", ");
     await db
       .prepare(
         `INSERT INTO shifts (
-           id, deployment_id, site_id, employee_id, supervisor_id, shift_group_id,
+           id, deployment_id, site_id, employee_id, supervisor_id, management_mode, shift_group_id,
            shift_date, start_time, end_time, status, uncovered,
            name, effective_start_date, effective_end_date, recurring, working_days, break_minutes, instructions, data_scope, updated_at
          ) VALUES ${placeholders}`,
