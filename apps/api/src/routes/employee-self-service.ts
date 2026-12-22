@@ -1,3 +1,4 @@
+import { attendanceSupervisor, shiftSupervisorSql } from "../services/shift-reporting.js";
 import { getSoonestAnnouncementBoundary, isAnnouncementLiveAt } from "@sentricore/shared";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -109,7 +110,7 @@ employeeSelfServiceRoutes.get("/home", async (c) => {
       `SELECT sh.id, sh.id as shift_id, sh.deployment_id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
               sh.name as shift_name, sh.break_minutes, sh.working_days, sh.instructions,
               d.start_date as assignment_start_date, d.end_date as assignment_end_date,
-              d.pending_shift_assignment, d.supervisor_id,
+              d.pending_shift_assignment, ${shiftSupervisorSql} AS supervisor_id,
               s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
               s.latitude, s.longitude, s.geofence_radius_m, s.security_instructions,
               cl.id as client_id, cl.name as client_name,
@@ -118,7 +119,7 @@ employeeSelfServiceRoutes.get("/home", async (c) => {
        JOIN client_sites s ON s.id = sh.site_id
        JOIN clients cl ON cl.id = s.client_id
        LEFT JOIN deployments d ON d.id = sh.deployment_id
-       LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
+       LEFT JOIN employees sup ON sup.id = ${shiftSupervisorSql}
        WHERE sh.employee_id = ? AND sh.shift_date = ? AND sh.status NOT IN ('draft', 'cancelled')
        ORDER BY sh.start_time ASC`,
     )
@@ -201,7 +202,7 @@ employeeSelfServiceRoutes.get("/home", async (c) => {
         `SELECT sh.id, sh.id as shift_id, sh.deployment_id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
                 sh.name as shift_name, sh.break_minutes, sh.working_days, sh.instructions,
                 d.start_date as assignment_start_date, d.end_date as assignment_end_date,
-                d.pending_shift_assignment, d.supervisor_id,
+                d.pending_shift_assignment, ${shiftSupervisorSql} AS supervisor_id,
                 s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
                 s.latitude, s.longitude, s.geofence_radius_m, s.security_instructions,
                 cl.id as client_id, cl.name as client_name,
@@ -210,7 +211,7 @@ employeeSelfServiceRoutes.get("/home", async (c) => {
          JOIN client_sites s ON s.id = sh.site_id
          JOIN clients cl ON cl.id = s.client_id
          LEFT JOIN deployments d ON d.id = sh.deployment_id
-         LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
+         LEFT JOIN employees sup ON sup.id = ${shiftSupervisorSql}
          WHERE sh.id = ?`,
       )
       .get(openCheckIn.shift_id)) as Record<string, any> | undefined;
@@ -226,7 +227,7 @@ employeeSelfServiceRoutes.get("/home", async (c) => {
           `SELECT sh.id, sh.id as shift_id, sh.deployment_id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
                   sh.name as shift_name, sh.break_minutes, sh.working_days, sh.instructions,
                   d.start_date as assignment_start_date, d.end_date as assignment_end_date,
-                  d.pending_shift_assignment, d.supervisor_id,
+                  d.pending_shift_assignment, ${shiftSupervisorSql} AS supervisor_id,
                   s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
                   s.latitude, s.longitude, s.geofence_radius_m, s.security_instructions,
                   cl.id as client_id, cl.name as client_name,
@@ -235,7 +236,7 @@ employeeSelfServiceRoutes.get("/home", async (c) => {
            JOIN client_sites s ON s.id = sh.site_id
            JOIN clients cl ON cl.id = s.client_id
            LEFT JOIN deployments d ON d.id = sh.deployment_id
-           LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
+           LEFT JOIN employees sup ON sup.id = ${shiftSupervisorSql}
            WHERE sh.employee_id = ? AND sh.shift_date > ? AND sh.status NOT IN ('draft', 'cancelled')
            ORDER BY sh.shift_date ASC, sh.start_time ASC LIMIT 1`,
         )
@@ -463,7 +464,7 @@ employeeSelfServiceRoutes.get("/duty", async (c) => {
       `SELECT sh.id, sh.id as shift_id, sh.deployment_id, sh.shift_date, sh.start_time, sh.end_time, sh.status,
               sh.name as shift_name, sh.break_minutes, sh.working_days, sh.instructions, sh.recurring,
               d.start_date as assignment_start_date, d.end_date as assignment_end_date,
-              d.supervisor_id,
+              ${shiftSupervisorSql} AS supervisor_id,
               s.id as site_id, s.name as site_name, s.address as site_address, s.city as site_city,
               s.latitude, s.longitude, s.security_instructions,
               cl.id as client_id, cl.name as client_name,
@@ -472,7 +473,7 @@ employeeSelfServiceRoutes.get("/duty", async (c) => {
        JOIN client_sites s ON s.id = sh.site_id
        JOIN clients cl ON cl.id = s.client_id
        LEFT JOIN deployments d ON d.id = sh.deployment_id
-       LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
+       LEFT JOIN employees sup ON sup.id = ${shiftSupervisorSql}
        ${shiftWhere}
        ORDER BY sh.shift_date ASC, sh.start_time ASC
        LIMIT ? OFFSET ?`,
@@ -781,7 +782,7 @@ export async function performAttendanceCheck(userId: string, empId: string, type
       targetShift.id,
       activeDeployment.id,
       activeDeployment.client_id,
-      targetShift.supervisor_id ?? activeDeployment.supervisor_id ?? null,
+      attendanceSupervisor(targetShift, activeDeployment.supervisor_id),
       recordedAt,
       String(targetShift.shift_date).slice(0, 10),
       targetShift.start_time,
@@ -867,7 +868,7 @@ export async function performAttendanceCheck(userId: string, empId: string, type
     openCheckIn?.shift_id ?? null,
     activeDeployment.id,
     activeDeployment.client_id,
-    targetShift?.supervisor_id ?? activeDeployment.supervisor_id ?? null,
+    attendanceSupervisor(targetShift, activeDeployment.supervisor_id),
     recordedAt,
     origDutyDate,
     openCheckIn?.scheduled_start_time ?? targetShift?.start_time ?? null,
@@ -1190,7 +1191,7 @@ employeeSelfServiceRoutes.post("/attendance/sync", async (c) => {
       targetShift?.id ?? matchedCheckIn?.shift_id ?? null,
       deployment.id,
       deployment.client_id,
-      targetShift?.supervisor_id ?? deployment.supervisor_id ?? null,
+      attendanceSupervisor(targetShift, deployment.supervisor_id),
       d.type,
       recordedAt,
       dutyDate,

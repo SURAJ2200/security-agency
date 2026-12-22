@@ -159,8 +159,13 @@ export function ManpowerWizard({
     [context?.existingManpower],
   );
 
+  const assignedSupervisorIds = useMemo(() => new Set<string>(context?.assignedSupervisorIds ?? []), [context]);
+  const newSupervisorCount = supervisorIds.filter(id => !assignedSupervisorIds.has(id)).length;
+
   const availableSupervisorPool = useMemo(() => {
     const map = new Map<string, { id: string; full_name: string; employee_code: string }>();
+    const siteSup = context?.siteSupervisor;
+    if (siteSup) map.set(siteSup.id, siteSup);
     for (const s of existingSiteSupervisors) {
       map.set(s.employee_id, { id: s.employee_id, full_name: s.full_name, employee_code: s.employee_code });
     }
@@ -169,7 +174,7 @@ export function ManpowerWizard({
       if (emp) map.set(emp.id, { id: emp.id, full_name: emp.full_name, employee_code: emp.employee_code });
     }
     return Array.from(map.values());
-  }, [existingSiteSupervisors, supervisorIds, empCache]);
+  }, [existingSiteSupervisors, supervisorIds, empCache, context?.siteSupervisor]);
 
   // Auto-map guards when exactly 1 supervisor is in the pool and withSupervisor is true
   useEffect(() => {
@@ -177,13 +182,15 @@ export function ManpowerWizard({
       setSupervisorAssignments({});
       return;
     }
-    if (availableSupervisorPool.length === 1) {
-      const onlySupId = availableSupervisorPool[0].id;
+    const defaultId = supervisorIds.length === 1 ? supervisorIds[0] : context?.siteSupervisor?.id;
+    if (defaultId || availableSupervisorPool.length === 1) {
+      const onlySupId = defaultId || availableSupervisorPool[0].id;
       setSupervisorAssignments((prev) => {
         const next = { ...prev };
         let changed = false;
         for (const gid of guardIds) {
-          if (!next[gid]) {
+          if (!availableSupervisorPool.some(s => s.id === next[gid])) {
+            if (next[gid] === onlySupId) continue;
             next[gid] = onlySupId;
             changed = true;
           }
@@ -191,7 +198,7 @@ export function ManpowerWizard({
         return changed ? next : prev;
       });
     }
-  }, [withSupervisor, availableSupervisorPool, guardIds]);
+  }, [withSupervisor, availableSupervisorPool, guardIds, supervisorIds, context?.siteSupervisor]);
 
   const remainingGuardVacanciesAfterSelection = useMemo(() => {
     const req = Number(context?.requiredGuards ?? 0);
@@ -202,8 +209,8 @@ export function ManpowerWizard({
   const remainingSupVacanciesAfterSelection = useMemo(() => {
     const req = Number(context?.requiredSupervisors ?? 0);
     if (req <= 0) return null;
-    return Math.max(0, Number(context?.remainingSupervisorVacancies ?? 0) - supervisorIds.length);
-  }, [context?.requiredSupervisors, context?.remainingSupervisorVacancies, supervisorIds.length]);
+    return Math.max(0, Number(context?.remainingSupervisorVacancies ?? 0) - newSupervisorCount);
+  }, [context?.requiredSupervisors, context?.remainingSupervisorVacancies, newSupervisorCount]);
 
   function validateStep1(): boolean {
     setStep1Error(null);
@@ -225,11 +232,11 @@ export function ManpowerWizard({
       setStep1Error(`Cannot exceed remaining guard vacancies (${context.remainingGuardVacancies}).`);
       return false;
     }
-    if (context?.requiredSupervisors > 0 && supervisorIds.length > Number(context.remainingSupervisorVacancies ?? 0)) {
+    if (context?.requiredSupervisors > 0 && newSupervisorCount > Number(context.remainingSupervisorVacancies ?? 0)) {
       setStep1Error(`Cannot exceed remaining supervisor vacancies (${context.remainingSupervisorVacancies}).`);
       return false;
     }
-    if (context?.supervisorRequired && supervisorIds.length === 0 && existingSiteSupervisors.length === 0) {
+    if (context?.supervisorRequired && availableSupervisorPool.length === 0) {
       setStep1Error("This contract requires at least one supervisor.");
       return false;
     }
@@ -288,7 +295,6 @@ export function ManpowerWizard({
       guardsScheduled,
       guardsPending: guardIds.length - guardsScheduled,
       supsScheduled,
-      supsPending: supervisorIds.length - supsScheduled,
     };
   }, [groups, guardIds, supervisorIds]);
 
@@ -370,12 +376,14 @@ export function ManpowerWizard({
     setSearch: (v: string) => void,
     maxAllowed: number | null,
   ) {
-    const eligibleList = list.filter((e) => !e.already_assigned);
+    const reusable = (id: string) => list === supervisors && assignedSupervisorIds.has(id);
+    const used = selected.filter(id => !reusable(id)).length;
+    const eligibleList = list.filter(e => !e.already_assigned || reusable(e.id));
     const toggle = (empId: string) => {
       if (selected.includes(empId)) {
         setSelected(selected.filter((x) => x !== empId));
       } else {
-        if (maxAllowed !== null && selected.length >= maxAllowed) {
+        if (maxAllowed !== null && !reusable(empId) && used >= maxAllowed) {
           toast.error(`Contract vacancy limit reached (${maxAllowed})`);
           return;
         }
@@ -391,7 +399,7 @@ export function ManpowerWizard({
               {title} ({selected.length} selected)
             </p>
             {maxAllowed !== null && (
-              <p className="text-xs text-slategray">Remaining vacancies available: {Math.max(0, maxAllowed - selected.length)}</p>
+              <p className="text-xs text-slategray">Remaining vacancies available: {Math.max(0, maxAllowed - used)}</p>
             )}
           </div>
           <div className="flex gap-1.5">
@@ -401,8 +409,13 @@ export function ManpowerWizard({
                 size="sm"
                 variant="ghost"
                 onClick={() => {
-                  const cap = maxAllowed !== null ? maxAllowed : eligibleList.length;
-                  const merged = Array.from(new Set([...selected, ...eligibleList.map((e) => e.id)])).slice(0, cap);
+                  let slots = maxAllowed === null ? Infinity : maxAllowed - used;
+                  const merged = [...selected];
+                  for (const { id } of eligibleList) {
+                    if (merged.includes(id)) continue;
+                    if (reusable(id)) merged.push(id);
+                    else if (slots > 0) { merged.push(id); slots--; }
+                  }
                   setSelected(merged);
                 }}
               >
@@ -430,7 +443,7 @@ export function ManpowerWizard({
         <div className="max-h-56 overflow-y-auto rounded-lg border border-navy/10 divide-y divide-navy/5">
           {list.map((e) => {
             const checked = selected.includes(e.id);
-            const disabled = Boolean(e.already_assigned);
+            const disabled = Boolean(e.already_assigned) && !reusable(e.id);
             return (
               <label
                 key={e.id}
@@ -782,9 +795,9 @@ export function ManpowerWizard({
                   <p className="mt-0.5 text-base font-bold text-navy">{supervisorIds.length}</p>
                 </div>
                 <div>
-                  <p className="text-slategray">Supervisors Scheduled / Pending</p>
+                  <p className="text-slategray">Supervisors on personal duty</p>
                   <p className="mt-0.5 text-base font-bold text-emerald-700">
-                    {step2Stats.supsScheduled} / <span className="text-amber-600">{step2Stats.supsPending}</span>
+                    {step2Stats.supsScheduled}
                   </p>
                 </div>
               </div>
@@ -850,6 +863,13 @@ export function ManpowerWizard({
                   groups={groups}
                   onChange={setGroups}
                   guards={builderGuards}
+                  reporting={{
+                    name: withSupervisor
+                      ? context?.siteSupervisor?.full_name || availableSupervisorPool.find(s => s.id === supervisorIds[0])?.full_name || "Not assigned"
+                      : "Admin-managed",
+                    source: withSupervisor && context?.siteSupervisor ? "Inherited from site" : "Deployment",
+                    useGuardAssignments: true,
+                  }}
                   supervisors={builderSupervisors}
                   allowSupervisorScheduling={true}
                   minDate={startDate}

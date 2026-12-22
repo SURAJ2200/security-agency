@@ -700,7 +700,7 @@ async function computeTimesheetRowsFromSources(params: {
                 ORDER BY CASE WHEN d2.status = 'active' THEN 0 ELSE 1 END, d2.created_at DESC
                 LIMIT 1
               )) as deployment_id,
-              COALESCE(sh.supervisor_id, (
+              CASE WHEN sh.management_mode IN ('admin_managed', 'not_assigned') THEN NULL ELSE COALESCE(sh.supervisor_id, (
                 SELECT d2.supervisor_id FROM deployments d2
                 WHERE d2.employee_id = sh.employee_id
                   AND d2.site_id = sh.site_id
@@ -708,7 +708,7 @@ async function computeTimesheetRowsFromSources(params: {
                   AND (d2.end_date IS NULL OR d2.end_date >= sh.shift_date)
                 ORDER BY CASE WHEN d2.status = 'active' THEN 0 ELSE 1 END, d2.created_at DESC
                 LIMIT 1
-              )) as resolved_sup_id
+              )) END as resolved_sup_id
        FROM shifts sh
        JOIN employees e ON e.id = sh.employee_id
        JOIN client_sites s ON s.id = sh.site_id

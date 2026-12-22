@@ -1,3 +1,5 @@
+import { editRecurringGroup, groupEditSchema, GroupEditError } from "../services/edit-recurring-group.js";
+import { shiftSupervisorSql } from "../services/shift-reporting.js";
 import { Hono } from "hono";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAdmin, requireAuth, requirePermission } from "../middleware/auth.js";
@@ -223,7 +225,10 @@ deploymentRoutes.post("/assignments", requirePermission("deployments", "assign")
   if (plan) {
     const count = (
       await db
-        .prepare(`SELECT COUNT(*) as c FROM deployments WHERE contract_id = ? AND site_id = ? AND status = 'active'`)
+        .prepare(`SELECT COUNT(DISTINCT d.employee_id)::int as c FROM deployments d
+                    JOIN employees e ON e.id = d.employee_id
+                    WHERE d.contract_id = ? AND d.site_id = ? AND d.status = 'active'
+                      AND UPPER(COALESCE(e.designation, d.designation, '')) NOT LIKE '%SUPERVISOR%'`)
         .get(ctr.id, body.siteId) as { c: number }
     ).c;
     await db.prepare(`UPDATE deployment_plans SET status = ? WHERE id = ?`).run(
@@ -286,7 +291,8 @@ deploymentRoutes.post("/assignments/:id/release", requirePermission("deployments
       .prepare(
         `UPDATE shifts
          SET status = 'cancelled', updated_at = ?
-         WHERE deployment_id = ? AND shift_date >= ? AND status = 'scheduled'`,
+         WHERE deployment_id = ? AND shift_date >= ? AND status = 'scheduled'
+             AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.shift_id = shifts.id)`,
       )
       .run(nowIso(), depId, today);
   })();
@@ -774,7 +780,7 @@ rosterRoutes.get("/calendar-summary", requirePermission("rosters", "view"), asyn
   let totalRequiredGuards = 0;
   let totalRequiredSupervisors = 0;
   let totalAssignedGuards = 0;
-  let totalAssignedSupervisors = 0;
+  const countedSupervisors = new Set<string>();
   let totalPendingShifts = 0;
 
   const siteSummaries = rawSites
@@ -819,7 +825,7 @@ rosterRoutes.get("/calendar-summary", requirePermission("rosters", "view"), asyn
         totalRequiredSupervisors += row.contract_id ? ctrReqSups : siteReqSups;
       }
       totalAssignedGuards += assignedGuards;
-      totalAssignedSupervisors += assignedSupervisors;
+      for (const supId of supsBySite.get(sid) ?? []) countedSupervisors.add(supId);
       totalPendingShifts += pendingShiftCount;
 
       return {
@@ -858,9 +864,9 @@ rosterRoutes.get("/calendar-summary", requirePermission("rosters", "view"), asyn
   }
   if (supervisorId && supervisorId !== "all") {
     if (supervisorId === "admin_managed") {
-      calWhereSql += ` AND COALESCE(sh.supervisor_id, d.supervisor_id) IS NULL`;
+      calWhereSql += ` AND ${shiftSupervisorSql} IS NULL`;
     } else {
-      calWhereSql += ` AND COALESCE(sh.supervisor_id, d.supervisor_id) = ?`;
+      calWhereSql += ` AND ${shiftSupervisorSql} = ?`;
       calParams.push(supervisorId);
     }
   }
@@ -888,8 +894,8 @@ rosterRoutes.get("/calendar-summary", requirePermission("rosters", "view"), asyn
               COUNT(CASE WHEN (sh.end_time <= sh.start_time OR sh.start_time >= '18:00' OR sh.start_time < '05:00') THEN 1 END)::int as night_shifts,
               COUNT(CASE WHEN sh.end_time <= sh.start_time THEN 1 END)::int as overnight_shifts,
               COUNT(CASE WHEN sh.uncovered = 1 OR sh.employee_id IS NULL THEN 1 END)::int as uncovered_shifts,
-              COUNT(DISTINCT CASE WHEN sh.employee_id IS NOT NULL THEN sh.employee_id END)::int as unique_guards,
-              COUNT(DISTINCT COALESCE(sh.supervisor_id, d.supervisor_id))::int as unique_supervisors
+              COUNT(DISTINCT CASE WHEN UPPER(COALESCE(e.designation,'')) NOT LIKE '%SUPERVISOR%' THEN sh.employee_id END)::int as unique_guards,
+              COUNT(DISTINCT CASE WHEN UPPER(e.designation) LIKE '%SUPERVISOR%' THEN sh.employee_id ELSE ${shiftSupervisorSql} END)::int as unique_supervisors
        FROM shifts sh
        LEFT JOIN employees e ON e.id = sh.employee_id
        JOIN client_sites s ON s.id = sh.site_id
@@ -924,9 +930,9 @@ rosterRoutes.get("/calendar-summary", requirePermission("rosters", "view"), asyn
       assignedGuards: totalAssignedGuards,
       guardVacancies: Math.max(0, totalRequiredGuards - totalAssignedGuards),
       requiredSupervisors: totalRequiredSupervisors,
-      assignedSupervisors: totalAssignedSupervisors,
-      supervisorVacancies: Math.max(0, totalRequiredSupervisors - totalAssignedSupervisors),
-      totalVacancies: Math.max(0, totalRequiredGuards - totalAssignedGuards) + Math.max(0, totalRequiredSupervisors - totalAssignedSupervisors),
+      assignedSupervisors: countedSupervisors.size,
+      supervisorVacancies: Math.max(0, totalRequiredSupervisors - countedSupervisors.size),
+      totalVacancies: Math.max(0, totalRequiredGuards - totalAssignedGuards) + Math.max(0, totalRequiredSupervisors - countedSupervisors.size),
       pendingShiftCount: totalPendingShifts,
     },
     siteSummaries,
@@ -955,11 +961,7 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
     defaultSortDir: "asc",
   });
 
-  const effectiveSupSql = `(CASE
-    WHEN sh.supervisor_id IS NOT NULL THEN sh.supervisor_id
-    WHEN sh.management_mode IN ('admin_managed', 'not_assigned') THEN NULL
-    ELSE d.supervisor_id
-  END)`;
+  const effectiveSupSql = shiftSupervisorSql;
   const effectiveModeSql = `(CASE
     WHEN ${effectiveSupSql} IS NOT NULL THEN 'supervisor'
     WHEN COALESCE(NULLIF(sh.management_mode, 'unassigned'), d.management_mode, 'unassigned') = 'admin_managed' THEN 'admin_managed'
@@ -1010,6 +1012,7 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
     whereSql += ` AND sh.employee_id = ?`;
     params.push(employeeId);
   }
+  if (c.req.query("excludeCancelled") === "1") whereSql += " AND sh.status != 'cancelled'";
   if (statusFilter && statusFilter !== "all") {
     whereSql += ` AND sh.status = ?`;
     params.push(statusFilter);
@@ -1256,13 +1259,12 @@ rosterRoutes.get("/eligible-employees", requirePermission("rosters", "view"), as
       ? "AND e.verification_status IN ('verified', 'synthetic_bypass') AND e.training_status IN ('completed', 'synthetic_bypass')"
       : "AND e.verification_status = 'verified' AND e.training_status = 'completed'";
 
-  const params: unknown[] = [contractId || "", siteId || "", today, today, user.organization_id, targetScope];
   let sql = `
     SELECT e.id, e.employee_code, e.full_name, e.designation, e.photo_url, e.status,
            e.verification_status, e.training_status, e.data_scope,
            COALESCE(e.availability_status, 'available') as availability_status,
            d_here.id as deployment_id, d_here.contract_id, d_here.site_id,
-           d_here.supervisor_id, d_here.pending_shift_assignment,
+           d_here.supervisor_id, d_here.management_mode, d_here.pending_shift_assignment,
            d_here.start_date as dep_start, d_here.end_date as dep_end,
            s_here.name as site_name,
            sup_here.full_name as supervisor_name,
@@ -1284,16 +1286,15 @@ rosterRoutes.get("/eligible-employees", requirePermission("rosters", "view"), as
       ${onboardingClause}
   `;
   const joinAdjustedParams: unknown[] = [
+    today,
+    today,
     contractId || "",
     contractId || "",
     siteId || "",
     siteId || "",
-    today,
-    today,
     user.organization_id,
     targetScope,
   ];
-  void params;
   if (search) {
     sql += ` AND (LOWER(e.full_name) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?))`;
     const pat = `%${search}%`;
@@ -1413,6 +1414,18 @@ rosterRoutes.post("/shifts", requirePermission("rosters", "create"), async (c) =
       depScope,
     );
   return c.json({ id: shiftId, uncovered: uncovered === 1 }, 201);
+});
+
+rosterRoutes.patch("/shift-groups/:id", requirePermission("rosters", "edit"), async (c) => {
+  const user = c.get("user");
+  const input = groupEditSchema.safeParse(await c.req.json().catch(() => null));
+  if (!input.success) return c.json({ error: "Provide valid dates, times and at least one working day" }, 400);
+  try {
+    return c.json(await editRecurringGroup(c.req.param("id")!, user.organization_id!, user.id, input.data));
+  } catch (err) {
+    if (err instanceof GroupEditError) return c.json({ error: err.message }, err.status);
+    throw err;
+  }
 });
 
 rosterRoutes.patch("/shifts/:id", requirePermission("rosters", "edit"), async (c) => {
@@ -1727,6 +1740,9 @@ rosterRoutes.post("/shifts/:id/assign-supervisor", requirePermission("rosters", 
   if (String(shift.shift_date).slice(0, 10) < today || ["completed", "cancelled"].includes(String(shift.status))) {
     return c.json({ error: "Completed, cancelled, or historical shifts cannot be modified" }, 409);
   }
+  if (await db.prepare("SELECT id FROM attendance WHERE shift_id = ? LIMIT 1").get(shiftId)) {
+    return c.json({ error: "Cannot change reporting after attendance has been recorded" }, 409);
+  }
   if (nextSupId && shift.employee_id && nextSupId === shift.employee_id) {
     return c.json({ error: "Guard cannot be assigned as their own reporting supervisor" }, 400);
   }
@@ -1776,7 +1792,7 @@ rosterRoutes.post("/shifts/:id/assign-supervisor", requirePermission("rosters", 
           .run(nextSupId, nextShiftMode, now, shiftId);
       }
 
-      if (shift.deployment_id) {
+      if (applyToDeployment && shift.deployment_id) {
         await db
           .prepare(`UPDATE deployments SET supervisor_id = ?, management_mode = ?, updated_at = ? WHERE id = ?`)
           .run(nextSupId, nextDepMode, now, shift.deployment_id);
@@ -1810,7 +1826,7 @@ rosterRoutes.post("/shifts/:id/assign-supervisor", requirePermission("rosters", 
               .get(shift.contract_id)) as { start_date: string; end_date: string; supervisors_count: number | null } | undefined;
             const currentSupsRow = (await db
               .prepare(
-                `SELECT COUNT(*)::int as c FROM deployments d JOIN employees e ON e.id = d.employee_id
+                `SELECT COUNT(DISTINCT d.employee_id)::int as c FROM deployments d JOIN employees e ON e.id = d.employee_id
                  WHERE d.contract_id = ? AND d.status = 'active' AND UPPER(COALESCE(e.designation, d.designation, '')) LIKE '%SUPERVISOR%'`,
               )
               .get(shift.contract_id)) as { c: number } | undefined;
@@ -1976,21 +1992,23 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
            AND UPPER(COALESCE(e.designation, d.designation, '')) NOT LIKE '%SUPERVISOR%'`,
       )
       .get(contractId)) as { c: number };
-    const existingSupRow = (await db
-      .prepare(
-        `SELECT COUNT(*)::int as c FROM deployments d
-         JOIN employees e ON e.id = d.employee_id
-         WHERE d.contract_id = ? AND d.status = 'active'
-           AND UPPER(COALESCE(e.designation, d.designation, '')) LIKE '%SUPERVISOR%'`,
-      )
-      .get(contractId)) as { c: number };
+    const existingSups = await db.prepare(`
+      SELECT DISTINCT d.employee_id FROM deployments d JOIN employees e ON e.id = d.employee_id
+      WHERE d.contract_id = ? AND d.status = 'active' AND UPPER(e.designation) LIKE '%SUPERVISOR%'
+    `).all(contractId) as Array<{ employee_id: string }>;
+    const defaultSup = await siteOversight(contractId, siteId, user.organization_id!, targetScope);
+    if (body.withSupervisor !== false && !supervisorIds.length && guardIds.length && defaultSup) {
+      supervisorIds.push(defaultSup.id);
+    }
+    const contractSupervisors = new Set(existingSups.map(row => row.employee_id));
     const existingGuards = Number(existingGuardRow?.c ?? 0);
-    const existingSupervisors = Number(existingSupRow?.c ?? 0);
+    const existingSupervisors = contractSupervisors.size;
+    for (const sid of supervisorIds) contractSupervisors.add(sid);
 
     if (requiredGuards > 0 && guardIds.length + existingGuards > requiredGuards) {
       return { status: 409 as const, body: { error: `Guard manpower limit exceeded (${existingGuards} already assigned of ${requiredGuards} required)` } };
     }
-    if (requiredSupervisors > 0 && supervisorIds.length + existingSupervisors > requiredSupervisors) {
+    if (requiredSupervisors > 0 && contractSupervisors.size > requiredSupervisors) {
       return { status: 409 as const, body: { error: `Supervisor manpower limit exceeded (${existingSupervisors} already assigned of ${requiredSupervisors} required)` } };
     }
     if (requiredSupervisors > 0 && supervisorIds.length === 0 && existingSupervisors === 0) {
@@ -2007,6 +2025,7 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
       )
       .all(contractId, siteId)) as Array<{ employee_id: string }>;
     const validSupervisorPool = new Set([...supervisorIds, ...existingSiteSups.map((s) => s.employee_id)]);
+    if (defaultSup) validSupervisorPool.add(defaultSup.id);
 
     if (assignmentMode === "delegate" && validSupervisorPool.size === 0) {
       return { status: 400 as const, body: { error: "Select at least one supervisor to delegate shift assignment" } };
@@ -2049,6 +2068,13 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
       const dup = await db
         .prepare(`SELECT id FROM deployments WHERE employee_id = ? AND contract_id = ? AND site_id = ? AND status = 'active'`)
         .get(employeeId, contractId, siteId);
+      if (supervisorIds.includes(employeeId) !== String(emp.designation).toUpperCase().includes("SUPERVISOR")) {
+        return { status: 400 as const, body: { error: "Invalid guard or supervisor designation" } };
+      }
+      if (dup && supervisorIds.includes(employeeId)) {
+        deploymentIds.push((dup as { id: string }).id);
+        continue;
+      }
       if (dup) {
         return { status: 409 as const, body: { error: `${emp.full_name} already has an active assignment for this contract and site` } };
       }
@@ -2080,8 +2106,8 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
           `INSERT INTO deployments (
              id, contract_id, client_id, site_id, employee_id, supervisor_id, designation,
              shift_start, shift_end, start_date, end_date, status, organization_id,
-             assignment_source, pending_shift_assignment, shift_delegated_to_supervisor, updated_at, data_scope
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, '08:00', '20:00', ?, ?, 'active', ?, 'wizard', 1, ?, ?, ?)`,
+             assignment_source, pending_shift_assignment, shift_delegated_to_supervisor, updated_at, data_scope, management_mode
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, '08:00', '20:00', ?, ?, 'active', ?, 'wizard', ?, ?, ?, ?, ?)`,
         )
         .run(
           depId,
@@ -2094,9 +2120,11 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
           startDate,
           endDate,
           user.organization_id,
+          isSupervisor ? 0 : 1,
           !isSupervisor && assignmentMode === "delegate" && assignedSupervisorId ? 1 : 0,
           nowIso(),
           targetScope,
+          assignedSupervisorId ? "supervisor" : isSupervisor || body.withSupervisor === false ? "admin_managed" : "unassigned",
         );
       deploymentIds.push(depId);
 
@@ -2175,7 +2203,7 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
 
     // Notify employees left pending shift assignment (for 'later' or partial assignment)
     const scheduledSet = new Set(scheduledEmployeeIds);
-    const pendingEmployeeIds = orderedIds.filter((eid) => !scheduledSet.has(eid));
+    const pendingEmployeeIds = guardIds.filter((eid) => !scheduledSet.has(eid));
     for (const empId of pendingEmployeeIds) {
       const emp = empRecords.get(empId);
       if (emp?.user_id && assignmentMode !== "delegate") {
@@ -2196,7 +2224,10 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
     if (plan) {
       const cnt = (
         await db
-          .prepare(`SELECT COUNT(*)::int as c FROM deployments WHERE contract_id = ? AND site_id = ? AND status = 'active'`)
+          .prepare(`SELECT COUNT(DISTINCT d.employee_id)::int as c FROM deployments d
+                    JOIN employees e ON e.id = d.employee_id
+                    WHERE d.contract_id = ? AND d.site_id = ? AND d.status = 'active'
+                      AND UPPER(COALESCE(e.designation, d.designation, '')) NOT LIKE '%SUPERVISOR%'`)
           .get(contractId, siteId)
       ) as { c: number };
       await db
@@ -2233,6 +2264,29 @@ deploymentRoutes.post("/wizard/assign", requirePermission("deployments", "assign
   return c.json({ ...result.body, notificationDelivery }, 201);
 });
 
+// A personal duty alone is not a reporting assignment.
+async function siteOversight(contractId: string, siteId: string, orgId: string, scope: string) {
+  const today = todayInTimezone();
+  const candidates = await db.prepare(`
+    SELECT DISTINCT e.id, e.full_name, e.employee_code,
+      CASE WHEN s.supervisor_id = e.id THEN 1 WHEN p.supervisor_id = e.id THEN 2 ELSE 3 END AS priority
+    FROM client_sites s
+    LEFT JOIN deployment_plans p ON p.site_id = s.id AND p.contract_id = ? AND p.status != 'archived'
+    JOIN employees e ON e.organization_id = ? AND e.status = 'active'
+      AND UPPER(e.designation) LIKE '%SUPERVISOR%' AND COALESCE(e.data_scope, 'production') = ?
+    LEFT JOIN supervisor_site_assignments a ON a.site_id = s.id AND a.supervisor_employee_id = e.id
+    WHERE s.id = ? AND (a.id IS NULL OR (a.status = 'active' AND a.effective_from <= ?
+      AND (a.effective_to IS NULL OR a.effective_to >= ?)))
+      AND (e.id = s.supervisor_id OR e.id = p.supervisor_id OR a.id IS NOT NULL OR EXISTS (
+        SELECT 1 FROM deployments d WHERE d.contract_id = ? AND d.site_id = s.id AND d.status = 'active'
+        AND (d.supervisor_id = e.id OR (d.employee_id = e.id AND d.assignment_source = 'wizard'))
+      ))
+    ORDER BY priority
+  `).all(contractId, orgId, scope, siteId, today, today, contractId) as Array<{ id: string; full_name: string; priority: number }>;
+  // Never pick an arbitrary supervisor when several share the same priority.
+  return candidates.length && candidates[0].priority !== candidates[1]?.priority ? candidates[0] : null;
+}
+
 deploymentRoutes.get("/wizard/context", requirePermission("deployments", "view"), async (c) => {
   const user = c.get("user");
   const contractId = c.req.query("contractId") || "";
@@ -2245,7 +2299,7 @@ deploymentRoutes.get("/wizard/context", requirePermission("deployments", "view")
   const contracts = resolvedClientId
     ? ((await db
         .prepare(
-          `SELECT ctr.*, cl.name as client_name, cl.client_code, dr.guards_required, dr.supervisors_required
+          `SELECT ctr.*, cl.name as client_name, cl.client_code, cl.data_scope as client_scope, dr.guards_required, dr.supervisors_required
            FROM contracts ctr
            JOIN clients cl ON cl.id = ctr.client_id
            LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
@@ -2259,7 +2313,7 @@ deploymentRoutes.get("/wizard/context", requirePermission("deployments", "view")
     ? contracts.find((x) => x.id === contractId) ||
       (await db
         .prepare(
-          `SELECT ctr.*, cl.name as client_name, cl.client_code, dr.guards_required, dr.supervisors_required
+          `SELECT ctr.*, cl.name as client_name, cl.client_code, cl.data_scope as client_scope, dr.guards_required, dr.supervisors_required
            FROM contracts ctr
            JOIN clients cl ON cl.id = ctr.client_id
            LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
@@ -2288,7 +2342,7 @@ deploymentRoutes.get("/wizard/context", requirePermission("deployments", "view")
   // Contract-level totals for limit checks
   const contractActive = (await db
     .prepare(
-      `SELECT d.id, e.designation FROM deployments d
+      `SELECT d.employee_id AS id, e.designation FROM deployments d
        JOIN employees e ON e.id = d.employee_id
        WHERE d.contract_id = ? AND d.status = 'active'`,
     )
@@ -2297,7 +2351,10 @@ deploymentRoutes.get("/wizard/context", requirePermission("deployments", "view")
   const requiredGuards = Number(clientContract.guards_count || clientContract.guards_required || 0);
   const requiredSupervisors = Number(clientContract.supervisors_count || clientContract.supervisors_required || 0);
   const assignedGuards = contractActive.filter((d) => !String(d.designation || "").toUpperCase().includes("SUPERVISOR")).length;
-  const assignedSupervisors = contractActive.filter((d) => String(d.designation || "").toUpperCase().includes("SUPERVISOR")).length;
+  const assignedSupervisorIds = [...new Set(contractActive.filter((d) => String(d.designation || "").toUpperCase().includes("SUPERVISOR")).map(d => d.id))];
+  const assignedSupervisors = assignedSupervisorIds.length;
+  const siteSupervisor = selectedSiteId ? await siteOversight(clientContract.id, selectedSiteId, user.organization_id!,
+    resolveDataScope(clientContract.data_scope || clientContract.client_scope)) : null;
 
   return c.json({
     contract: clientContract,
@@ -2315,6 +2372,8 @@ deploymentRoutes.get("/wizard/context", requirePermission("deployments", "view")
     remainingGuardVacancies: Math.max(0, requiredGuards - assignedGuards),
     remainingSupervisorVacancies: Math.max(0, requiredSupervisors - assignedSupervisors),
     existingManpower: active,
+    siteSupervisor,
+    assignedSupervisorIds,
   });
 });
 
@@ -2337,7 +2396,7 @@ deploymentRoutes.get("/wizard/eligible", requirePermission("deployments", "view"
   const targetScope = resolveDataScope(ctr.target_scope);
 
   const today = todayInTimezone();
-  const params: unknown[] = [contractId, siteId, today, today, today, user.organization_id, targetScope];
+  const params: unknown[] = [today, contractId, siteId, today, today, user.organization_id, targetScope];
   let sql = `
     SELECT e.id, e.employee_code, e.full_name, e.designation, e.status, e.verification_status, e.training_status,
            COALESCE(e.availability_status, 'available') as availability_status, e.photo_url, e.data_scope,
@@ -2379,28 +2438,26 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
     assignmentMode?: "now" | "delegate" | "later";
     supervisorIds?: string[];
     idempotencyKey?: string;
-    groups?: ShiftGroupInput[];
+    groups?: (ShiftGroupInput & { reportingSupervisorId?: string })[];
   };
 
   const contractId = String(body.contractId || "").trim();
   const siteId = String(body.siteId || "").trim();
   const rawSupInput = body.reportingSupervisorId ? String(body.reportingSupervisorId).trim() : "";
   const isExplicitAdminManaged = rawSupInput === "admin_managed" || body.managementMode === "admin_managed";
-  const reportingSupervisorId = !isExplicitAdminManaged && rawSupInput ? rawSupInput : null;
-  if (body.managementMode === "supervisor" && !reportingSupervisorId) {
+  const requestedSupervisorId = !isExplicitAdminManaged && rawSupInput ? rawSupInput : null;
+  if (body.managementMode === "supervisor" && !requestedSupervisorId) {
     return c.json({ error: "Select a reporting supervisor" }, 400);
   }
-  const reportingMode: "supervisor" | "admin_managed" | "unassigned" = isExplicitAdminManaged
-    ? "admin_managed"
-    : reportingSupervisorId
-      ? "supervisor"
-      : "unassigned";
   const key = String(body.idempotencyKey || "").trim();
   if (!contractId || !siteId) return c.json({ error: "contractId and siteId are required" }, 400);
   if (body.assignmentMode === "later" || body.assignmentMode === "delegate") {
     return c.json({ ok: true, shiftIds: [], pendingShiftAssignment: true }, 201);
   }
   const inputGroups = body.groups || [];
+  if (inputGroups.some(g => g.recurring !== false && (!g.effectiveStart || !g.effectiveEnd))) {
+    return c.json({ error: "Select a start and end date for each recurring group" }, 400);
+  }
   if (inputGroups.length === 0) {
     return c.json({ error: "At least one shift group is required" }, 400);
   }
@@ -2441,6 +2498,28 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
       const targetScope = resolveDataScope(contract.data_scope || contract.client_scope || site.data_scope);
       const contractStart = String(contract.start_date).slice(0, 10);
       const contractEnd = String(contract.end_date).slice(0, 10);
+
+      const inherit = !isExplicitAdminManaged && !requestedSupervisorId && body.managementMode !== "unassigned";
+      const groupManagers = inputGroups.map(g => String(g.reportingSupervisorId || "").trim() || undefined);
+      const inherited = inherit && inputGroups.some((g, i) => g.employeeIds?.length && !groupManagers[i])
+        ? await siteOversight(contractId, siteId, user.organization_id!, targetScope) : null;
+      const defaultManager = requestedSupervisorId || inherited?.id || null;
+      const selectedManagers = new Set<string>();
+      const managerByGuard = new Map<string, string>();
+      for (const [index, group] of inputGroups.entries()) {
+        const manager = groupManagers[index];
+        if (!manager) continue;
+        if (!group.employeeIds?.length) throw new TxAbortError(400, { error: "Select guards for the supervisor" });
+        selectedManagers.add(manager);
+        for (const guard of group.employeeIds) {
+          if (!managerByGuard.has(guard)) managerByGuard.set(guard, manager);
+        }
+      }
+      if (requestedSupervisorId) selectedManagers.add(requestedSupervisorId);
+      const managers = new Set(selectedManagers);
+      if (defaultManager) managers.add(defaultManager);
+      const reportingSupervisorId = managers.size === 1 ? [...managers][0] : null;
+      const reportingMode = isExplicitAdminManaged ? "admin_managed" : reportingSupervisorId ? "supervisor" : "unassigned";
 
       // 1. Auto-create or reuse deployment plan for (contractId, siteId) so manual plan creation is NEVER required
       let plan = (await db
@@ -2523,20 +2602,19 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
 
       const existingOnSiteByEmp = new Map<string, string>();
       let existingContractGuardCount = 0;
-      let existingContractSupCount = 0;
+      const contractSupIds = new Set<string>();
       for (const d of activeContractDeps) {
         if (d.site_id === siteId) existingOnSiteByEmp.set(d.employee_id, d.id);
-        if (String(d.designation || "").toUpperCase().includes("SUPERVISOR")) existingContractSupCount += 1;
+        if (String(d.designation || "").toUpperCase().includes("SUPERVISOR")) contractSupIds.add(d.employee_id);
         else existingContractGuardCount += 1;
       }
 
       const createdDeploymentIds: string[] = [];
       const reusedDeploymentIds: string[] = [];
-      const newlyAssignedGuardNames: string[] = [];
+      const newGuardsByManager = new Map<string, string[]>();
 
       // 2a. Validate & ensure reporting supervisor deployment + supervisor_site_assignments (oversight only, NO personal shift created)
-      const effectiveSupervisorIds = new Set<string>(groupSupIds);
-      if (reportingSupervisorId) effectiveSupervisorIds.add(reportingSupervisorId);
+      const effectiveSupervisorIds = new Set([...groupSupIds, ...managers]);
 
       for (const supEmpId of effectiveSupervisorIds) {
         const supEmp = (await db
@@ -2563,10 +2641,10 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
         if (existingOnSiteByEmp.has(supEmpId)) {
           reusedDeploymentIds.push(existingOnSiteByEmp.get(supEmpId)!);
         } else {
-          if (reqSups > 0 && existingContractSupCount + 1 > reqSups) {
-            throw new TxAbortError(409, { error: `Supervisor vacancy limit exceeded (${existingContractSupCount} of ${reqSups} required already assigned)` });
+          if (reqSups > 0 && !contractSupIds.has(supEmpId) && contractSupIds.size >= reqSups) {
+            throw new TxAbortError(409, { error: `Supervisor vacancy limit exceeded (${contractSupIds.size} of ${reqSups} required already assigned)` });
           }
-          existingContractSupCount += 1;
+          contractSupIds.add(supEmpId);
           const supDepId = id("dep_");
           const supTiming = firstTimingByEmp.get(supEmpId);
           const depStartDate = supTiming?.startDate && supTiming.startDate >= contractStart ? supTiming.startDate : today >= contractStart ? today : contractStart;
@@ -2599,7 +2677,7 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
             notificationsQueue.push({
               userId: supEmp.user_id,
               title: "New supervisor site assignment",
-              body: `You have been assigned as reporting supervisor at ${contract.client_name} — ${site.name}.`,
+              body: `You have been assigned as ${managers.has(supEmpId) ? "reporting supervisor" : "duty supervisor"} at ${contract.client_name} — ${site.name}.`,
               category: "workforce",
               meta: { siteId, contractId, path: "/app/supervisor/workforce" },
               dedupeKey: `sup_site_assign:${siteId}:${supEmpId}:${key || supDepId}`,
@@ -2607,6 +2685,7 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
           }
         }
 
+        if (!selectedManagers.has(supEmpId)) continue;
         await db
           .prepare(
             `INSERT INTO supervisor_site_assignments (id, supervisor_employee_id, site_id, effective_from, status, assigned_by, updated_at)
@@ -2637,15 +2716,18 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
           throw new TxAbortError(400, { error: `${emp.full_name} verification/training is incomplete` });
         }
 
+        const managerId = managerByGuard.get(guardId) || defaultManager;
+        const mode = managerId ? "supervisor" : isExplicitAdminManaged ? "admin_managed" : "unassigned";
         const timing = firstTimingByEmp.get(guardId) || { startTime: "08:00", endTime: "20:00", startDate: today >= contractStart ? today : contractStart };
 
         if (existingOnSiteByEmp.has(guardId)) {
           const existingDepId = existingOnSiteByEmp.get(guardId)!;
           reusedDeploymentIds.push(existingDepId);
-          if (reportingMode !== "unassigned") {
+          if (mode !== "unassigned") {
             await db
-              .prepare(`UPDATE deployments SET supervisor_id = ?, management_mode = ?, updated_at = ? WHERE id = ?`)
-              .run(reportingSupervisorId, reportingMode, nowIso(), existingDepId);
+              .prepare(`UPDATE deployments SET supervisor_id = ?, management_mode = ?, updated_at = ? WHERE id = ?
+                        AND (? = 0 OR (supervisor_id IS NULL AND COALESCE(management_mode, 'unassigned') = 'unassigned'))`)
+              .run(managerId, mode, nowIso(), existingDepId, inherit && !managerByGuard.has(guardId) ? 1 : 0);
           }
         } else {
           if (reqGuards > 0 && existingContractGuardCount + 1 > reqGuards) {
@@ -2670,8 +2752,8 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
               contract.client_id,
               siteId,
               guardId,
-              reportingSupervisorId,
-              reportingMode,
+              managerId,
+              mode,
               emp.designation,
               timing.startTime,
               timing.endTime,
@@ -2683,7 +2765,11 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
             );
           createdDeploymentIds.push(depId);
           existingOnSiteByEmp.set(guardId, depId);
-          newlyAssignedGuardNames.push(emp.full_name);
+          if (managerId) {
+            const names = newGuardsByManager.get(managerId) ?? [];
+            names.push(emp.full_name);
+            newGuardsByManager.set(managerId, names);
+          }
 
           if (emp.user_id) {
             notificationsQueue.push({
@@ -2698,7 +2784,7 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
         }
       }
 
-      if (reportingSupervisorId && newlyAssignedGuardNames.length > 0) {
+      for (const [reportingSupervisorId, newlyAssignedGuardNames] of newGuardsByManager) {
         const supUser = (await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(reportingSupervisorId)) as { user_id?: string | null } | undefined;
         if (supUser?.user_id) {
           notificationsQueue.push({
@@ -2726,8 +2812,7 @@ rosterRoutes.post("/bulk-shifts", requirePermission("rosters", "create"), async 
           actorUserId: user.id,
           actorRole: user.role,
           allowSupervisorScheduling: true,
-          overrideSupervisorId: reportingMode !== "unassigned" ? reportingSupervisorId : undefined,
-          overrideManagementMode: reportingMode !== "unassigned" ? reportingMode : undefined,
+          groupManagers,
         },
         inputGroups,
       );

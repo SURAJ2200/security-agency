@@ -4,6 +4,7 @@ import {
   SUPERVISOR_PERMISSIONS,
   type SupervisorPermission,
 } from "@sentricore/shared";
+import { todayInTimezone } from "../lib/timezone-and-pagination.js";
 import { db } from "../db/index.js";
 import type { AppUser } from "./auth.js";
 
@@ -91,7 +92,7 @@ export async function resolveSupervisorScope(c: Context): Promise<SupervisorCont
   }
 
   const isOpsOrAdmin = roles.some((r) => ["operations_manager", "branch_admin", "super_admin"].includes(r));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInTimezone();
 
   let authorizedSiteIds: string[] = [];
 

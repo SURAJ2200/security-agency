@@ -30,6 +30,8 @@ export type ShiftScheduleScope = {
   allowSupervisorScheduling: boolean;
   restrictToSupervisorEmployeeId?: string | null;
   disallowSelfEmployeeId?: string | null;
+  // Only the admin route supplies validated reporting assignments. These never enter the duty list.
+  groupManagers?: (string | undefined)[];
   overrideSupervisorId?: string | null;
   overrideManagementMode?: "supervisor" | "admin_managed" | "unassigned";
 };
@@ -140,6 +142,7 @@ export async function validateAndCreateShiftGroups(
     workingDays: number[];
     breakMinutes: number;
     instructions: string | null;
+    reportingSupervisorId?: string;
     guardIds: string[];
     supervisorIds: string[];
   }> = [];
@@ -218,6 +221,7 @@ export async function validateAndCreateShiftGroups(
       workingDays,
       breakMinutes,
       instructions: String(g.instructions || "").trim() || null,
+      reportingSupervisorId: scope.groupManagers?.[idx],
       guardIds,
       supervisorIds,
     });
@@ -305,6 +309,11 @@ export async function validateAndCreateShiftGroups(
   }
 
   for (const g of normalizedGroups) {
+    for (const guardId of g.guardIds) {
+      if (empInfoMap.get(guardId)?.designation?.toUpperCase().includes("SUPERVISOR")) {
+        return { status: 403, body: { error: "Schedule personal supervisor duty separately from guard duty" } };
+      }
+    }
     for (const supId of g.supervisorIds) {
       const info = empInfoMap.get(supId);
       if (!info || !String(info.designation || "").toUpperCase().includes("SUPERVISOR")) {
@@ -458,9 +467,7 @@ export async function validateAndCreateShiftGroups(
 
         const isGuard = !g.supervisorIds.includes(employeeId);
         const shiftSupervisorId = isGuard
-          ? scope.overrideSupervisorId !== undefined
-            ? scope.overrideSupervisorId
-            : info.supervisor_id
+          ? g.reportingSupervisorId ?? (scope.overrideSupervisorId !== undefined ? scope.overrideSupervisorId : info.supervisor_id)
           : null;
         const shiftManagementMode = !isGuard
           ? "admin_managed"

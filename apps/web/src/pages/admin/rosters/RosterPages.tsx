@@ -282,6 +282,70 @@ function dutyStatusVariant(status?: string | null): string {
   return "default";
 }
 
+function defaultRangeEnd(start: string, contractEnd: string) {
+  const [year, month] = start.split("-").map(Number);
+  const monthEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  return contractEnd && contractEnd < monthEnd ? contractEnd : monthEnd;
+}
+
+function ShiftGroupEditor({ shift, onClose, onSaved }: {
+  shift: { shift_group_id: string; effective_start_date: string; effective_end_date: string;
+    start_time: string; end_time: string; working_days: string | number[] };
+  onClose: () => void;
+  onSaved: (firstDate: string) => void;
+}) {
+  const [fields, setFields] = useState({
+    effectiveStart: shift.effective_start_date, effectiveEnd: shift.effective_end_date,
+    startTime: shift.start_time, endTime: shift.end_time,
+  });
+  const [days, setDays] = useState<number[]>(() => {
+    const raw = shift.working_days;
+    try { return Array.isArray(raw) ? raw : JSON.parse(raw || "[]"); } catch { return []; }
+  });
+  const save = useMutation({
+    mutationFn: () => api<{ firstDate: string; updated: number; added: number; cancelled: number; protected: number }>(
+      `/rosters/shift-groups/${encodeURIComponent(shift.shift_group_id)}`,
+      { method: "PATCH", json: { ...fields, workingDays: days } },
+    ),
+    onSuccess: result => {
+      toast.success(`${result.updated} updated, ${result.added} added, ${result.cancelled} cancelled, ${result.protected} protected`);
+      onSaved(result.firstDate);
+    },
+  });
+  return (
+    <form className="space-y-3 whitespace-normal rounded-lg bg-slate-50 p-4 text-navy"
+      onSubmit={e => { e.preventDefault(); if (!save.isPending) save.mutate(); }}>
+      <h3 className="text-sm font-semibold">Edit Shift Group</h3>
+      <p>Applies to all assigned employees from today onward, including the end date. Recorded attendance and finalized periods are protected.</p>
+      <div className="grid gap-3 sm:grid-cols-4">
+        {([["effectiveStart", "Start date", "date"], ["effectiveEnd", "End date (inclusive)", "date"],
+           ["startTime", "Start time", "time"], ["endTime", "End time", "time"]] as const).map(([key, label, type]) => (
+          <label key={key} className="font-medium">{label}
+            <input type={type} required value={fields[key]} min={key === "effectiveEnd" ? fields.effectiveStart : undefined}
+              className="mt-1 block h-10 w-full rounded-md border border-navy/20 bg-white px-2"
+              onChange={e => setFields({ ...fields, [key]: e.target.value })} />
+          </label>
+        ))}
+      </div>
+      <fieldset className="flex flex-wrap gap-2">
+        <legend className="mb-2 font-medium">Working days</legend>
+        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, index) => {
+          const day = (index + 1) % 7;
+          const active = days.includes(day);
+          return <button key={day} type="button" aria-pressed={active}
+            className={cn("rounded-md border px-3 py-2 font-semibold", active ? "bg-[#86242A] text-white" : "bg-white")}
+            onClick={() => setDays(active ? days.filter(d => d !== day) : [...days, day])}>{label}</button>;
+        })}
+      </fieldset>
+      {save.error && <p role="alert" className="text-rose-700">{save.error.message}</p>}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>Cancel</Button>
+        <Button type="submit" disabled={!days.length || save.isPending}>Save Shift Group</Button>
+      </div>
+    </form>
+  );
+}
+
 export function DutyRosterPage() {
   const { can } = useAuth();
   const qc = useQueryClient();
@@ -301,7 +365,7 @@ export function DutyRosterPage() {
   const [builderClientId, setBuilderClientId] = useState(searchParams.get("clientId") || "");
   const [builderContractId, setBuilderContractId] = useState(searchParams.get("contractId") || "");
   const [builderSiteId, setBuilderSiteId] = useState(searchParams.get("siteId") || "");
-  const [reportingSupervisorId, setReportingSupervisorId] = useState("");
+
   const [groups, setGroups] = useState<ShiftGroupDraft[]>([]);
   const bulkKeyRef = useRef<string>(crypto.randomUUID());
 
@@ -351,6 +415,7 @@ export function DutyRosterPage() {
       const qs = new URLSearchParams();
       qs.set("clientId", effectiveClientId);
       qs.set("date", selectedDate);
+      qs.set("excludeCancelled", "1");
       if (effectiveSiteId) qs.set("siteId", effectiveSiteId);
       if (shiftType) qs.set("shiftType", shiftType);
       qs.set("pageSize", "100");
@@ -381,16 +446,21 @@ export function DutyRosterPage() {
     const cStart = String(builderCtx.contract.start_date || "").slice(0, 10);
     const cEnd = String(builderCtx.contract.end_date || "").slice(0, 10);
     const today = todayIST();
-    const defStart = selectedDate || (cStart > today ? cStart : today <= cEnd ? today : cStart);
-    setGroups((prev) => (prev.length ? prev : [createEmptyShiftGroup(defStart, cEnd, "06:00", "14:00")]));
+    const requested = selectedDate || today;
+    const defStart = requested < cStart ? cStart : cEnd && requested > cEnd ? cEnd : requested;
+    setGroups(prev => prev.length ? prev : [createEmptyShiftGroup(defStart, defaultRangeEnd(defStart, cEnd), "06:00", "14:00")]);
   }, [builderCtx, builderContractId, builderSiteId, selectedDate]);
 
+  const starts = groups.map(g => g.effectiveStart).filter(Boolean).sort();
+  const ends = groups.map(g => g.recurring ? g.effectiveEnd : g.effectiveStart).filter(Boolean).sort();
+  const effectiveStart = starts[0] || todayIST();
+  const effectiveEnd = ends[ends.length - 1] || effectiveStart;
   const builderEligibleQuery = useQuery({
-    queryKey: ["roster-builder-eligible", builderContractId, builderSiteId],
+    queryKey: ["roster-builder-eligible", builderContractId, builderSiteId, effectiveStart, effectiveEnd],
     enabled: showBuilder && Boolean(builderContractId && builderSiteId),
     queryFn: () =>
       api<{ employees: ShiftBuilderEmployee[] }>(
-        `/rosters/eligible-employees?contractId=${encodeURIComponent(builderContractId)}&siteId=${encodeURIComponent(builderSiteId)}`,
+        `/rosters/eligible-employees?contractId=${encodeURIComponent(builderContractId)}&siteId=${encodeURIComponent(builderSiteId)}&effectiveStart=${effectiveStart}&effectiveEnd=${effectiveEnd}`,
       ),
   });
 
@@ -426,16 +496,11 @@ export function DutyRosterPage() {
   async function saveBulkShifts() {
     await runBulkSave(async () => {
       try {
-        const isExplicitAdmin = reportingSupervisorId === "admin_managed";
-        const resolvedSupId = isExplicitAdmin || !reportingSupervisorId ? null : reportingSupervisorId;
-        const managementMode = isExplicitAdmin ? "admin_managed" : resolvedSupId ? "supervisor" : "unassigned";
         const res = await api<any>("/rosters/bulk-shifts", {
           method: "POST",
           json: {
             contractId: builderContractId,
             siteId: builderSiteId,
-            reportingSupervisorId: resolvedSupId,
-            managementMode,
             assignmentMode: "now",
             idempotencyKey: bulkKeyRef.current,
             groups: groups.map((g) => ({
@@ -449,7 +514,7 @@ export function DutyRosterPage() {
               breakMinutes: g.breakMinutes,
               instructions: g.instructions,
               employeeIds: g.employeeIds,
-              supervisorIds: [],
+              reportingSupervisorId: g.reportingSupervisorId || undefined,
             })),
           },
         });
@@ -467,7 +532,6 @@ export function DutyRosterPage() {
         setBuilderClientId("");
         setBuilderContractId("");
         setBuilderSiteId("");
-        setReportingSupervisorId("");
         setGroups([]);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Failed to save shifts");
@@ -548,7 +612,6 @@ export function DutyRosterPage() {
                     setBuilderClientId("");
                     setBuilderContractId("");
                     setBuilderSiteId("");
-                    setReportingSupervisorId("");
                     setGroups([]);
                     return false;
                   }
@@ -575,7 +638,6 @@ export function DutyRosterPage() {
                 setBuilderClientId("");
                 setBuilderContractId("");
                 setBuilderSiteId("");
-                setReportingSupervisorId("");
                 setGroups([]);
               }}
             >
@@ -583,7 +645,7 @@ export function DutyRosterPage() {
             </Button>
           </div>
 
-          <div className="grid gap-3 md:grid-cols-4">
+          <div className="grid gap-3 md:grid-cols-3">
             <label className="text-xs font-semibold text-navy">
               Client *
               <div className="mt-1">
@@ -593,7 +655,6 @@ export function DutyRosterPage() {
                     setBuilderClientId(e.target.value);
                     setBuilderContractId("");
                     setBuilderSiteId("");
-                    setReportingSupervisorId("");
                     setGroups([]);
                   }}
                 >
@@ -610,7 +671,11 @@ export function DutyRosterPage() {
                 <SelectBox
                   value={builderContractId}
                   disabled={!builderClientId}
-                  onChange={(e) => setBuilderContractId(e.target.value)}
+                  onChange={(e) => {
+                    setBuilderContractId(e.target.value);
+                    setBuilderSiteId("");
+                    setGroups([]);
+                  }}
                 >
                   <option value="">Select Contract *</option>
                   {(builderCtx?.contracts || []).map((ctr: any) => (
@@ -625,29 +690,14 @@ export function DutyRosterPage() {
                 <SelectBox
                   value={builderSiteId}
                   disabled={!builderContractId}
-                  onChange={(e) => setBuilderSiteId(e.target.value)}
+                  onChange={(e) => {
+                    setBuilderSiteId(e.target.value);
+                    setGroups([]);
+                  }}
                 >
                   <option value="">Select Site *</option>
                   {(builderCtx?.sites || []).map((s: any) => (
                     <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </SelectBox>
-              </div>
-            </label>
-            <label className="text-xs font-semibold text-navy">
-              Reporting Supervisor (Oversight)
-              <div className="mt-1">
-                <SelectBox
-                  value={reportingSupervisorId}
-                  onChange={(e) => setReportingSupervisorId(e.target.value)}
-                  disabled={!builderContractId || !builderSiteId}
-                >
-                  <option value="">Not Assigned</option>
-                  <option value="admin_managed">Admin-managed</option>
-                  {builderSupervisors.map((sup) => (
-                    <option key={sup.id} value={sup.id}>
-                      {sup.full_name} ({sup.employee_code})
-                    </option>
                   ))}
                 </SelectBox>
               </div>
@@ -661,7 +711,7 @@ export function DutyRosterPage() {
           )}
 
           {builderCtx?.contract && (
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-navy/5 p-3 text-xs md:grid-cols-5">
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-navy/5 p-3 text-xs md:grid-cols-4">
               <div>
                 <p className="text-[11px] text-slategray">Contract Validity</p>
                 <p className="font-mono font-semibold text-navy">
@@ -680,16 +730,6 @@ export function DutyRosterPage() {
                 <p className="text-[11px] text-slategray">Supervisors (Asg / Req)</p>
                 <p className="font-semibold text-navy">{builderCtx.assignedSupervisors ?? 0} / {builderCtx.requiredSupervisors ?? 0}</p>
               </div>
-              <div>
-                <p className="text-[11px] text-slategray">Reporting Model</p>
-                <p className="font-semibold text-navy">
-                  {reportingSupervisorId === "admin_managed"
-                    ? "Admin-managed"
-                    : reportingSupervisorId
-                      ? builderSupervisors.find((s) => s.id === reportingSupervisorId)?.full_name || "Supervisor"
-                      : "Not Assigned"}
-                </p>
-              </div>
             </div>
           )}
 
@@ -701,10 +741,11 @@ export function DutyRosterPage() {
                 guards={builderGuards}
                 supervisors={builderSupervisors}
                 allowSupervisorScheduling={false}
+                assignSupervisor
                 minDate={String(builderCtx?.contract?.start_date || "").slice(0, 10)}
                 maxDate={String(builderCtx?.contract?.end_date || "").slice(0, 10)}
                 defaultStart={groups[0]?.effectiveStart || todayIST()}
-                defaultEnd={groups[0]?.effectiveEnd || String(builderCtx?.contract?.end_date || "").slice(0, 10)}
+                defaultEnd={groups[0]?.effectiveEnd || groups[0]?.effectiveStart || todayIST()}
               />
               <div className="flex justify-end gap-2 border-t border-navy/10 pt-3">
                 <Button variant="outline" onClick={() => setShowBuilder(false)}>Cancel</Button>
@@ -717,7 +758,7 @@ export function DutyRosterPage() {
         </Card>
       )}
 
-      {/* One Compact Filter Row */}
+      <h2 className="text-base font-bold text-navy">Saved Roster</h2>
       <Card className="p-3">
         <div className={`grid gap-2.5 ${clientSites.length > 1 ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
           <SelectBox
@@ -815,6 +856,9 @@ export function DutyRosterPage() {
                         </div>
                         <p className="mt-0.5 text-[11px] text-slategray whitespace-nowrap">
                           {sh.name || "Duty Shift"} · {formatMinutesLabel(duration)}
+                          {Number(sh.recurring) === 1 && sh.effective_start_date && sh.effective_end_date && (
+                            <span className="block">{formatDateIST(sh.effective_start_date)} – {formatDateIST(sh.effective_end_date)}</span>
+                          )}
                           {sh.is_overnight && sh.ends_on_date ? ` · Ends ${sh.ends_on_date}` : ""}
                           {sh.check_in_at ? ` · In ${formatTimeIST(sh.check_in_at)}` : ""}
                         </p>
@@ -836,7 +880,15 @@ export function DutyRosterPage() {
                       </td>
                       <td className="px-4 py-3 text-right align-middle whitespace-nowrap">
                         {can("rosters", "edit") && canModify ? (
-                          <div className="inline-flex flex-nowrap items-center justify-end gap-1">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                            {sh.shift_group_id && Number(sh.recurring) === 1 && (
+                              <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]"
+                                onClick={() => {
+                                  setReplaceShift(null);
+                                  setAssignSupShift(null);
+                                  setEditShift({ ...sh, editingGroup: true });
+                                }}>Edit Shift Group</Button>
+                            )}
                             <Button
                               size="sm"
                               variant="outline"
@@ -906,7 +958,18 @@ export function DutyRosterPage() {
                       </td>
                     </tr>
 
-                    {isEditingThis && (
+                    {isEditingThis && editShift.editingGroup && (
+                      <tr><td colSpan={5} className="p-3">
+                        <ShiftGroupEditor shift={editShift} onClose={() => setEditShift(null)}
+                          onSaved={date => {
+                            setEditShift(null);
+                            setSelectedDate(date);
+                            setShiftType("");
+                            void invalidateRosterQueries();
+                          }} />
+                      </td></tr>
+                    )}
+                    {isEditingThis && !editShift.editingGroup && (
                       <tr>
                         <td colSpan={5} className="bg-royal/5 px-4 py-3">
                           <div className="space-y-2">

@@ -1,3 +1,4 @@
+import { shiftSupervisorSql } from "../../services/shift-reporting.js";
 import { Hono } from "hono";
 import { supervisorManualAttendanceSchema } from "@sentricore/shared";
 import { db, id, nowIso } from "../../db/index.js";
@@ -22,6 +23,23 @@ import {
   resolveOperationalShiftStatus,
   todayInTimezone,
 } from "../../lib/timezone-and-pagination.js";
+
+const managerSql = `COALESCE(a.supervisor_id, ${shiftSupervisorSql})`;
+const reviewScopeSql = `COALESCE(sh.management_mode, '') NOT IN ('admin_managed','not_assigned')
+  AND (${managerSql} = ? OR (${managerSql} IS NULL AND e.reporting_manager_id = ?))`;
+
+// A different duty at this site cannot grant approval rights for this punch.
+async function canReviewAttendance(ctx: Parameters<typeof employeeInSupervisorScope>[0],
+  att: { id: string; employee_id: string; site_id: string }) {
+  if (!await employeeInSupervisorScope(ctx, att.employee_id, att.site_id)) return false;
+  if (ctx.isOpsOrAdmin) return true;
+  return Boolean(await db.prepare(`
+    SELECT a.id FROM attendance a JOIN employees e ON e.id = a.employee_id
+    LEFT JOIN shifts sh ON sh.id = a.shift_id
+    LEFT JOIN deployments d ON d.id = COALESCE(sh.deployment_id, a.deployment_id)
+    WHERE a.id = ? AND ${reviewScopeSql}
+  `).get(att.id, ctx.supervisorEmployeeId, ctx.user.id));
+}
 
 export const supervisorAttendanceLeaveRoutes = new Hono();
 
@@ -55,7 +73,7 @@ supervisorAttendanceLeaveRoutes.get("/attendance", requireSupervisorPerm("superv
   const { clause, params } = sqlInClause(scopedSites);
   const dutyDateExpr = `COALESCE(NULLIF(a.duty_date, ''), ${pgIstDateExpr("a.recorded_at")})`;
   const supGuardFilter = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId
-    ? ` AND (COALESCE(a.supervisor_id, sh.supervisor_id, d.supervisor_id) = ? OR e.reporting_manager_id = ?)`
+    ? ` AND ${reviewScopeSql}`
     : "";
   const supGuardParams = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? [ctx.supervisorEmployeeId, ctx.user.id] : [];
 
@@ -127,8 +145,8 @@ supervisorAttendanceLeaveRoutes.get("/attendance", requireSupervisorPerm("superv
        JOIN client_sites s ON s.id = a.site_id
        JOIN clients cl ON cl.id = s.client_id
        LEFT JOIN shifts sh ON sh.id = a.shift_id
-       LEFT JOIN deployments d ON d.id = a.deployment_id
-       LEFT JOIN employees sup ON sup.id = COALESCE(a.supervisor_id, sh.supervisor_id, d.supervisor_id)
+       LEFT JOIN deployments d ON d.id = COALESCE(sh.deployment_id, a.deployment_id)
+       LEFT JOIN employees sup ON sup.id = ${managerSql}
        LEFT JOIN users verifier ON verifier.id = a.verified_by
        LEFT JOIN attendance ci ON ci.id = a.check_in_id
        LEFT JOIN attendance co ON co.id = a.check_out_id
@@ -267,7 +285,7 @@ supervisorAttendanceLeaveRoutes.get("/attendance", requireSupervisorPerm("superv
        FROM attendance a
        JOIN employees e ON e.id = a.employee_id
        LEFT JOIN shifts sh ON sh.id = a.shift_id
-       LEFT JOIN deployments d ON d.id = a.deployment_id
+       LEFT JOIN deployments d ON d.id = COALESCE(sh.deployment_id, a.deployment_id)
        WHERE a.site_id IN ${clause}
          ${supGuardFilter}
          AND (a.type = 'check_out' OR (a.type = 'check_in' AND a.check_out_id IS NULL))
@@ -416,7 +434,7 @@ supervisorAttendanceLeaveRoutes.post(
       return c.json({ error: "Supervisors cannot approve or reject their own attendance" }, 403);
     }
 
-    if (!await employeeInSupervisorScope(ctx, att.employee_id, att.site_id)) {
+    if (!await canReviewAttendance(ctx, att)) {
       return c.json({
         error: "Employee is outside your reporting scope"
       }, 403);
@@ -621,7 +639,7 @@ supervisorAttendanceLeaveRoutes.post(
           skipped.push({ id: attId, reason: "Self-approval prohibited" });
           continue;
         }
-        if (!assertSiteInScope(ctx, att.site_id) || !(await employeeInSupervisorScope(ctx, att.employee_id, att.site_id))) {
+        if (!assertSiteInScope(ctx, att.site_id) || !(await canReviewAttendance(ctx, att))) {
           skipped.push({ id: attId, reason: "Outside supervisor scope" });
           continue;
         }
@@ -744,7 +762,7 @@ supervisorAttendanceLeaveRoutes.post(
     const att = await db.prepare(`SELECT * FROM attendance WHERE id = ?`).get(attId) as any;
     if (!att) return c.json({ error: "Attendance record not found" }, 404);
 
-    if (!await employeeInSupervisorScope(ctx, att.employee_id, att.site_id)) {
+    if (!await canReviewAttendance(ctx, att)) {
       return c.json({
         error: "Employee is outside your reporting scope"
       }, 403);

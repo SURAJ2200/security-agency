@@ -1,3 +1,4 @@
+import { shiftSupervisorSql } from "../../services/shift-reporting.js";
 import { Hono } from "hono";
 import {
   supervisorObservationSchema,
@@ -601,8 +602,8 @@ supervisorWorkforceShiftRoutes.get("/shifts", requireSupervisorPerm("supervisor.
   const today = todayInTimezone();
   const dutyDateExpr = `COALESCE(NULLIF(a.duty_date, ''), ${pgIstDateExpr("a.recorded_at")})`;
   const { clause, params } = sqlInClause(scopedSites);
-  const supFilterSql = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? " AND (d.supervisor_id = ? OR sh.supervisor_id = ?)" : "";
-  const supParams = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? [ctx.supervisorEmployeeId, ctx.supervisorEmployeeId] : [];
+  const supFilterSql = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? ` AND ${shiftSupervisorSql} = ?` : "";
+  const supParams = !ctx.isOpsOrAdmin && ctx.supervisorEmployeeId ? [ctx.supervisorEmployeeId] : [];
 
   let whereSql = ` WHERE sh.site_id IN ${clause} AND sh.status != 'draft'${supFilterSql}`;
   const sqlParams: unknown[] = [...params, ...supParams];
@@ -638,7 +639,7 @@ supervisorWorkforceShiftRoutes.get("/shifts", requireSupervisorPerm("supervisor.
     LEFT JOIN deployments d ON d.id = sh.deployment_id
     LEFT JOIN contracts ctr ON ctr.id = d.contract_id
     LEFT JOIN employees e ON e.id = sh.employee_id
-    LEFT JOIN employees sup ON sup.id = COALESCE(sh.supervisor_id, d.supervisor_id)
+    LEFT JOIN employees sup ON sup.id = ${shiftSupervisorSql}
   `;
 
   const countRow = (await db.prepare(`SELECT COUNT(*) as c ${fromJoin} ${whereSql}`).get(...sqlParams)) as { c: number } | undefined;

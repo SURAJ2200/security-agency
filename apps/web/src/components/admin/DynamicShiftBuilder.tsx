@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronDown, Clock, Moon, Plus, Search, Trash2, Users, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, Clock, Moon, Plus, Search, Trash2, UserCheck, Users, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ export type ShiftBuilderEmployee = {
   site_name?: string | null;
   supervisor_id?: string | null;
   supervisor_name?: string | null;
+  management_mode?: string | null;
   existing_duty_timing?: string | null;
   existing_shifts?: Array<{ id?: string; shift_date: string; start_time: string; end_time: string; name?: string }>;
   is_supervisor?: boolean;
@@ -33,6 +34,7 @@ export type ShiftGroupDraft = {
   instructions: string;
   employeeIds: string[];
   supervisorIds: string[];
+  reportingSupervisorId?: string;
 };
 
 const WEEKDAYS = [
@@ -139,6 +141,7 @@ function getConflictReasonForGroup(
   const dur = calcDurationMins(group.startTime, group.endTime);
   if (dur <= 0) return "Invalid shift timing";
   const sampleDates = expandSampleDates(group, 14);
+  const minutes = new Map(sampleDates.map(date => [date, dur]));
 
   // 1. Check against other shift groups in this form
   for (const other of allGroups) {
@@ -154,8 +157,8 @@ function getConflictReasonForGroup(
           return `Conflicts with "${other.name || `${other.startTime}–${other.endTime}`}" (${od})`;
         }
       }
-      if (otherDates.has(d) && dur + calcDurationMins(other.startTime, other.endTime) > 960) {
-        return `Exceeds 16h daily limit on ${d}`;
+      if (otherDates.has(d)) {
+        minutes.set(d, minutes.get(d)! + calcDurationMins(other.startTime, other.endTime));
       }
     }
   }
@@ -165,6 +168,7 @@ function getConflictReasonForGroup(
     for (const d of sampleDates) {
       for (const ex of emp.existing_shifts) {
         const exDate = String(ex.shift_date).slice(0, 10);
+        if (exDate === d) minutes.set(d, minutes.get(d)! + calcDurationMins(ex.start_time, ex.end_time));
         if (Math.abs(Date.parse(`${d}T00:00:00Z`) - Date.parse(`${exDate}T00:00:00Z`)) > 86400000) continue;
         if (shiftsConflictOnDates(d, group.startTime, group.endTime, exDate, ex.start_time, ex.end_time)) {
           return `Overlaps existing shift ${exDate} (${ex.start_time}–${ex.end_time})`;
@@ -173,6 +177,9 @@ function getConflictReasonForGroup(
     }
   }
 
+  for (const [date, total] of minutes) {
+    if (total > 960) return `Exceeds 16h daily limit on ${date}`;
+  }
   return null;
 }
 
@@ -361,6 +368,8 @@ export function DynamicShiftBuilder({
   guards,
   supervisors = [],
   allowSupervisorScheduling = true,
+  assignSupervisor = false,
+  reporting,
   minDate,
   maxDate,
   defaultStart,
@@ -372,6 +381,8 @@ export function DynamicShiftBuilder({
   guards: ShiftBuilderEmployee[];
   supervisors?: ShiftBuilderEmployee[];
   allowSupervisorScheduling?: boolean;
+  assignSupervisor?: boolean;
+  reporting?: { name: string; source: string; useGuardAssignments: boolean };
   minDate?: string;
   maxDate?: string;
   defaultStart: string;
@@ -406,9 +417,8 @@ export function DynamicShiftBuilder({
 
   const summary = useMemo(() => {
     const scheduledGuards = new Set(groups.flatMap((g) => g.employeeIds));
-    const scheduledSups = new Set(groups.flatMap((g) => g.supervisorIds));
+    const scheduledSups = new Set(groups.flatMap(g => g.reportingSupervisorId ? [g.reportingSupervisorId] : g.supervisorIds));
     const pendingGuards = guards.filter((g) => !scheduledGuards.has(g.id));
-    const pendingSups = supervisors.filter((s) => !scheduledSups.has(s.id));
     const overnightCount = groups.filter((g) => toMins(g.endTime) <= toMins(g.startTime)).length;
     const warnings: string[] = [];
     groups.forEach((g, idx) => {
@@ -424,11 +434,10 @@ export function DynamicShiftBuilder({
       scheduledGuardsCount: scheduledGuards.size,
       scheduledSupsCount: scheduledSups.size,
       pendingGuards,
-      pendingSups,
       overnightCount,
       warnings,
     };
-  }, [groups, guards, supervisors]);
+  }, [groups, guards]);
 
   return (
     <div className="space-y-4">
@@ -436,10 +445,20 @@ export function DynamicShiftBuilder({
         const durationMins = calcDurationMins(g.startTime, g.endTime);
         const payableMins = Math.max(0, durationMins - (g.breakMinutes || 0));
         const overnight = toMins(g.endTime) <= toMins(g.startTime);
+        const selectedSupervisor = supervisors.find(s => s.id === g.reportingSupervisorId);
+        const managers = new Map<string, number>();
+        if (reporting) {
+          for (const id of g.employeeIds) {
+            const guard = reporting.useGuardAssignments ? guards.find(e => e.id === id) : undefined;
+            const name = guard?.management_mode === "admin_managed" ? "Admin-managed"
+              : guard?.supervisor_name || reporting.name;
+            managers.set(name, (managers.get(name) ?? 0) + 1);
+          }
+        }
         const weeklyOffDays = WEEKDAYS.filter((w) => !g.workingDays.includes(w.day)).map((w) => w.short);
 
         return (
-          <Card key={g.id} className="space-y-4 border-navy/15 p-4">
+          <Card key={g.id} data-shift-group={index + 1} className="space-y-4 border-navy/15 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-navy/10 pb-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-md bg-navy px-2 py-0.5 text-xs font-bold text-white">
@@ -463,7 +482,7 @@ export function DynamicShiftBuilder({
                     size="sm"
                     variant="ghost"
                     className="text-xs"
-                    onClick={() => updateGroup(g.id, { employeeIds: [], supervisorIds: [] })}
+                    onClick={() => updateGroup(g.id, { employeeIds: [], supervisorIds: [], reportingSupervisorId: undefined })}
                   >
                     Clear Employees
                   </Button>
@@ -531,7 +550,7 @@ export function DynamicShiftBuilder({
                 </div>
               </label>
               <label className="text-xs font-medium text-navy">
-                Effective Start *
+                Start date *
                 <Input
                   hideFloatingLabel
                   type="date"
@@ -548,7 +567,7 @@ export function DynamicShiftBuilder({
                 />
               </label>
               <label className="text-xs font-medium text-navy">
-                {g.recurring ? "Effective End *" : "Shift Date"}
+                {g.recurring ? "End date (inclusive) *" : "Shift Date"}
                 <Input
                   hideFloatingLabel
                   type="date"
@@ -616,19 +635,67 @@ export function DynamicShiftBuilder({
               />
             </label>
 
-            <div className={`grid gap-3 ${allowSupervisorScheduling && supervisors.length > 0 ? "lg:grid-cols-2" : ""}`}>
+            {reporting && (
+              <div aria-label="Guard reporting supervisor" role="group" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-950">
+                <UserCheck className="h-5 w-5 text-teal-700" aria-hidden />
+                <span>Reporting supervisor</span>
+                <strong>{managers.size ? Array.from(managers, ([name, count]) =>
+                  managers.size > 1 ? `${name} (${count})` : name).join(" · ") : reporting.name}</strong>
+                <span className="rounded bg-white px-2 py-1 text-xs font-medium text-teal-800">
+                  {managers.size && (managers.size > 1 || !managers.has(reporting.name)) ? "Guard assignments" : reporting.source}
+                </span>
+                <span className="ml-auto text-xs">Oversight only · No duty hours added</span>
+              </div>
+            )}
+            <div className={`grid items-start gap-3 ${assignSupervisor || (allowSupervisorScheduling && supervisors.length > 0) ? "lg:grid-cols-2" : ""}`}>
               <SearchableEmployeeDropdown
-                label="Assign Guards to This Shift"
+                label={assignSupervisor ? "Assign Guards" : "Assign Guards to This Shift"}
                 employees={guards}
                 selectedIds={g.employeeIds}
                 onChange={(ids) => updateGroup(g.id, { employeeIds: ids })}
                 group={g}
                 allGroups={groups}
               />
+              {assignSupervisor && (
+                <div className="space-y-3 rounded-lg border border-navy/10 bg-slate-50/60 p-3 text-navy">
+                  <label className="block font-semibold" htmlFor={`supervisor-${g.id}`}>Assign Supervisor</label>
+                  <select
+                    id={`supervisor-${g.id}`}
+                    className="block h-11 w-full rounded-lg border border-navy/20 bg-white px-3 text-sm font-normal"
+                    value={g.reportingSupervisorId || ""}
+                    onChange={e => updateGroup(g.id, { reportingSupervisorId: e.target.value })}
+                  >
+                    <option value="">Select supervisor</option>
+                    {supervisors.map(s => (
+                      <option key={s.id} value={s.id}>{s.full_name} ({s.employee_code})</option>
+                    ))}
+                  </select>
+                  {selectedSupervisor && (
+                    <div className="flex items-center gap-3 rounded-lg border border-navy/10 bg-white px-3 py-3">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-navy/5">
+                        <UserCheck className="h-5 w-5" aria-hidden />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-semibold">{selectedSupervisor.full_name}</p>
+                        <p className="text-xs text-slategray">{selectedSupervisor.employee_code} · {selectedSupervisor.designation}</p>
+                      </div>
+                      <Badge variant="success">Selected</Badge>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${selectedSupervisor.full_name} from this shift`}
+                        className="rounded-md p-1.5 text-slategray hover:bg-rose-50 hover:text-rose-700"
+                        onClick={() => updateGroup(g.id, { reportingSupervisorId: undefined })}
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
               {allowSupervisorScheduling && supervisors.length > 0 && (
                 <div className="space-y-1">
                   <SearchableEmployeeDropdown
-                    label="Supervisor's Own Personal Duty Shift (Optional · Admin-Only)"
+                    label="Personal supervisor duty (optional)"
                     employees={supervisors}
                     selectedIds={g.supervisorIds}
                     onChange={(ids) => updateGroup(g.id, { supervisorIds: ids })}
@@ -636,7 +703,7 @@ export function DynamicShiftBuilder({
                     allGroups={groups}
                   />
                   <p className="text-[11px] text-slategray">
-                    Only select a supervisor here for their own personal duty shift (max 16h/day). Reporting oversight is already linked in Step 1.
+                    Select only for a personal shift. Conflicts and the 16-hour daily limit apply to personal duty only.
                   </p>
                 </div>
               )}
@@ -659,8 +726,9 @@ export function DynamicShiftBuilder({
               <span>Groups: <b className="text-navy">{groups.length}</b></span>
               <span>Overnight: <b className="text-navy">{summary.overnightCount}</b></span>
               <span>Guards Scheduled: <b className="text-emerald-700">{summary.scheduledGuardsCount}/{guards.length}</b></span>
+              {assignSupervisor && <span>Supervisors assigned: <b className="text-emerald-700">{summary.scheduledSupsCount}</b></span>}
               {supervisors.length > 0 && allowSupervisorScheduling && (
-                <span>Supervisors Scheduled: <b className="text-emerald-700">{summary.scheduledSupsCount}/{supervisors.length}</b></span>
+                <span>Supervisors on personal duty: <b className="text-emerald-700">{summary.scheduledSupsCount}</b></span>
               )}
             </div>
           </div>
@@ -702,17 +770,17 @@ export function DynamicShiftBuilder({
             </div>
           </div>
 
-          {(summary.pendingGuards.length > 0 || (allowSupervisorScheduling && summary.pendingSups.length > 0)) && (
+          {summary.pendingGuards.length > 0 && (
             <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
               <div>
                 <p className="font-semibold">
                   Pending Shift Assignment:{" "}
-                  {summary.pendingGuards.length + (allowSupervisorScheduling ? summary.pendingSups.length : 0)} employee(s)
+                  {summary.pendingGuards.length} guard(s)
                   are not assigned to a shift group yet.
                 </p>
                 <p className="mt-0.5 text-amber-800">
-                  {[...summary.pendingGuards, ...(allowSupervisorScheduling ? summary.pendingSups : [])]
+                  {summary.pendingGuards
                     .map((e) => `${e.full_name} (${e.employee_code})`)
                     .join(", ")}
                 </p>
