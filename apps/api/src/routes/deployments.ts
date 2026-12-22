@@ -15,7 +15,30 @@ import {
   validateAndCreateShiftGroups,
   type ShiftGroupInput,
 } from "../services/shift-scheduler.js";
-import { buildPaginationMeta, parsePagination, todayInTimezone } from "../lib/timezone-and-pagination.js";
+import {
+  addDaysIsoDate,
+  buildPaginationMeta,
+  parsePagination,
+  resolveOperationalShiftStatus,
+  todayInTimezone,
+} from "../lib/timezone-and-pagination.js";
+
+function isNightOrOvernightShift(startTime: string, endTime: string): boolean {
+  return endTime <= startTime || startTime >= "18:00" || startTime < "05:00";
+}
+
+function getMonthDateBounds(monthParam?: string | null): { month: string; monthStart: string; monthEnd: string } {
+  const fallback = todayInTimezone().slice(0, 7);
+  const candidate = String(monthParam || "").trim();
+  const valid = /^\d{4}-(0[1-9]|1[0-2])$/.test(candidate) ? candidate : fallback;
+  const [y, m] = valid.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {
+    month: valid,
+    monthStart: `${valid}-01`,
+    monthEnd: `${valid}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
 
 export const deploymentRoutes = new Hono();
 export const rosterRoutes = new Hono();
@@ -634,6 +657,284 @@ rosterRoutes.post("/templates", requirePermission("rosters", "create"), async (c
   return c.json({ id: tplId, isOvernight: isOvernight === 1 }, 201);
 });
 
+rosterRoutes.get("/calendar-summary", requirePermission("rosters", "view"), async (c) => {
+  const user = c.get("user");
+  const { month, monthStart, monthEnd } = getMonthDateBounds(c.req.query("month"));
+  const clientId = c.req.query("clientId") || "";
+  const siteId = c.req.query("siteId") || "";
+  const supervisorId = c.req.query("supervisorId") || "";
+  const employeeId = c.req.query("employeeId") || "";
+  const statusFilter = c.req.query("status") || "";
+  const search = (c.req.query("search") || "").trim();
+
+  // 1. Compact Client / Site Staffing & Vacancy Summary (active approved contracts & active sites)
+  let siteWhereSql = ` WHERE cl.organization_id = ? AND cl.status = 'active' AND s.status = 'active'`;
+  const siteParams: unknown[] = [user.organization_id];
+  if (clientId && clientId !== "all") {
+    siteWhereSql += ` AND cl.id = ?`;
+    siteParams.push(clientId);
+  }
+  if (siteId && siteId !== "all") {
+    siteWhereSql += ` AND s.id = ?`;
+    siteParams.push(siteId);
+  }
+  if (search) {
+    const pat = `%${search}%`;
+    siteWhereSql += ` AND (LOWER(cl.name) LIKE LOWER(?) OR LOWER(COALESCE(cl.client_code, '')) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?) OR LOWER(COALESCE(ctr.contract_code, '')) LIKE LOWER(?))`;
+    siteParams.push(pat, pat, pat, pat);
+  }
+
+  const rawSites = (await db
+    .prepare(
+      `SELECT cl.id as client_id, cl.client_code, cl.name as client_name, cl.status as client_status,
+              s.id as site_id, s.name as site_name, s.address as site_address,
+              s.required_guards as site_required_guards, s.required_supervisors as site_required_supervisors,
+              ctr.id as contract_id, ctr.contract_code, ctr.start_date as contract_start, ctr.end_date as contract_end,
+              COALESCE(NULLIF(ctr.guards_count, 0), dr.guards_required, 0) as contract_required_guards,
+              COALESCE(NULLIF(ctr.supervisors_count, 0), dr.supervisors_required, 0) as contract_required_supervisors,
+              (SELECT COUNT(*) FROM client_sites s2 WHERE s2.client_id = cl.id AND s2.status = 'active') as client_site_count
+       FROM client_sites s
+       JOIN clients cl ON cl.id = s.client_id
+       LEFT JOIN contracts ctr ON ctr.id = (
+         SELECT c2.id FROM contracts c2
+         WHERE c2.client_id = cl.id AND c2.status = 'active' AND c2.approval_status = 'approved'
+         ORDER BY c2.end_date DESC, c2.created_at DESC
+         LIMIT 1
+       )
+       LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
+       ${siteWhereSql}
+       ORDER BY cl.name ASC, s.name ASC`,
+    )
+    .all(...siteParams)) as Array<Record<string, any>>;
+
+  const siteIds = rawSites.map((r) => String(r.site_id));
+  const siteInClause = siteIds.map(() => "?").join(", ");
+  const depRows = siteIds.length
+    ? ((await db
+        .prepare(
+          `SELECT d.site_id, d.employee_id, d.supervisor_id, d.pending_shift_assignment,
+                  e.designation, COALESCE(d.designation, '') as dep_designation
+           FROM deployments d
+           JOIN employees e ON e.id = d.employee_id
+           WHERE d.status = 'active' AND d.site_id IN (${siteInClause})`,
+        )
+        .all(...siteIds)) as Array<Record<string, any>>)
+    : [];
+
+  const supAssignRows = siteIds.length
+    ? ((await db
+        .prepare(
+          `SELECT ssa.site_id, ssa.supervisor_employee_id, sup.full_name as supervisor_name, sup.employee_code as supervisor_code
+           FROM supervisor_site_assignments ssa
+           JOIN employees sup ON sup.id = ssa.supervisor_employee_id
+           WHERE ssa.status = 'active' AND sup.status = 'active' AND ssa.site_id IN (${siteInClause})`,
+        )
+        .all(...siteIds)) as Array<Record<string, any>>)
+    : [];
+
+  const guardsBySite = new Map<string, Set<string>>();
+  const pendingGuardsBySite = new Map<string, number>();
+  const supsBySite = new Map<string, Set<string>>();
+  const supNamesBySite = new Map<string, Map<string, string>>();
+
+  for (const r of depRows) {
+    const sid = String(r.site_id);
+    const isSup = String(r.designation || r.dep_designation || "").toUpperCase().includes("SUPERVISOR");
+    if (isSup) {
+      if (!supsBySite.has(sid)) supsBySite.set(sid, new Set());
+      supsBySite.get(sid)!.add(String(r.employee_id));
+    } else {
+      if (!guardsBySite.has(sid)) guardsBySite.set(sid, new Set());
+      guardsBySite.get(sid)!.add(String(r.employee_id));
+      if (Number(r.pending_shift_assignment || 0) === 1) {
+        pendingGuardsBySite.set(sid, (pendingGuardsBySite.get(sid) || 0) + 1);
+      }
+    }
+    if (r.supervisor_id) {
+      if (!supsBySite.has(sid)) supsBySite.set(sid, new Set());
+      supsBySite.get(sid)!.add(String(r.supervisor_id));
+    }
+  }
+  for (const ssa of supAssignRows) {
+    const sid = String(ssa.site_id);
+    const supId = String(ssa.supervisor_employee_id);
+    if (!supsBySite.has(sid)) supsBySite.set(sid, new Set());
+    supsBySite.get(sid)!.add(supId);
+    if (!supNamesBySite.has(sid)) supNamesBySite.set(sid, new Map());
+    supNamesBySite.get(sid)!.set(supId, `${ssa.supervisor_name} (${ssa.supervisor_code})`);
+  }
+
+  // Filter sites by supervisorId or employeeId if provided
+  const employeeActiveSites =
+    employeeId && employeeId !== "all"
+      ? new Set(depRows.filter((r) => String(r.employee_id) === employeeId).map((r) => String(r.site_id)))
+      : null;
+
+  const contractTotalsSeen = new Set<string>();
+  let totalRequiredGuards = 0;
+  let totalRequiredSupervisors = 0;
+  let totalAssignedGuards = 0;
+  let totalAssignedSupervisors = 0;
+  let totalPendingShifts = 0;
+
+  const siteSummaries = rawSites
+    .filter((row) => {
+      const sid = String(row.site_id);
+      if (supervisorId && supervisorId !== "all") {
+        if (supervisorId === "admin_managed") {
+          if ((supsBySite.get(sid)?.size || 0) > 0) return false;
+        } else if (!supsBySite.get(sid)?.has(supervisorId)) {
+          return false;
+        }
+      }
+      if (employeeActiveSites && !employeeActiveSites.has(sid)) return false;
+      return true;
+    })
+    .map((row) => {
+      const sid = String(row.site_id);
+      const siteCount = Math.max(1, Number(row.client_site_count || 1));
+      const siteReqGuards = Number(row.site_required_guards || 0);
+      const ctrReqGuards = Number(row.contract_required_guards || 0);
+      const requiredGuards =
+        siteReqGuards > 0 ? siteReqGuards : siteCount === 1 ? ctrReqGuards : Math.ceil(ctrReqGuards / siteCount);
+      const siteReqSups = Number(row.site_required_supervisors || 0);
+      const ctrReqSups = Number(row.contract_required_supervisors || 0);
+      const requiredSupervisors =
+        siteReqSups > 0 ? siteReqSups : siteCount === 1 ? ctrReqSups : Math.ceil(ctrReqSups / siteCount);
+
+      const assignedGuards = guardsBySite.get(sid)?.size || 0;
+      const assignedSupervisors = supsBySite.get(sid)?.size || 0;
+      const guardVacancies = Math.max(0, requiredGuards - assignedGuards);
+      const supervisorVacancies = Math.max(0, requiredSupervisors - assignedSupervisors);
+      const pendingShiftCount = pendingGuardsBySite.get(sid) || 0;
+
+      // Accurate org/filtered totals without double-counting multi-site contracts when site requirements fallback to contract level
+      const ctrKey = row.contract_id ? String(row.contract_id) : `site:${sid}`;
+      if (siteId && siteId !== "all") {
+        totalRequiredGuards += requiredGuards;
+        totalRequiredSupervisors += requiredSupervisors;
+      } else if (!contractTotalsSeen.has(ctrKey)) {
+        contractTotalsSeen.add(ctrKey);
+        totalRequiredGuards += row.contract_id ? ctrReqGuards : siteReqGuards;
+        totalRequiredSupervisors += row.contract_id ? ctrReqSups : siteReqSups;
+      }
+      totalAssignedGuards += assignedGuards;
+      totalAssignedSupervisors += assignedSupervisors;
+      totalPendingShifts += pendingShiftCount;
+
+      return {
+        client_id: row.client_id,
+        client_code: row.client_code,
+        client_name: row.client_name,
+        site_id: sid,
+        site_name: row.site_name,
+        site_address: row.site_address,
+        contract_id: row.contract_id,
+        contract_code: row.contract_code,
+        contract_start: row.contract_start ? String(row.contract_start).slice(0, 10) : null,
+        contract_end: row.contract_end ? String(row.contract_end).slice(0, 10) : null,
+        required_guards: requiredGuards,
+        assigned_guards: assignedGuards,
+        guard_vacancies: guardVacancies,
+        required_supervisors: requiredSupervisors,
+        assigned_supervisors: assignedSupervisors,
+        supervisor_vacancies: supervisorVacancies,
+        total_vacancies: guardVacancies + supervisorVacancies,
+        pending_shift_count: pendingShiftCount,
+        supervisors: Array.from(supNamesBySite.get(sid)?.entries() || []).map(([id, label]) => ({ id, label })),
+      };
+    });
+
+  // 2. Aggregated Monthly Calendar Counts (IST duty dates)
+  let calWhereSql = ` WHERE cl.organization_id = ? AND sh.shift_date >= ? AND sh.shift_date <= ?`;
+  const calParams: unknown[] = [user.organization_id, monthStart, monthEnd];
+  if (clientId && clientId !== "all") {
+    calWhereSql += ` AND s.client_id = ?`;
+    calParams.push(clientId);
+  }
+  if (siteId && siteId !== "all") {
+    calWhereSql += ` AND sh.site_id = ?`;
+    calParams.push(siteId);
+  }
+  if (supervisorId && supervisorId !== "all") {
+    if (supervisorId === "admin_managed") {
+      calWhereSql += ` AND COALESCE(sh.supervisor_id, d.supervisor_id) IS NULL`;
+    } else {
+      calWhereSql += ` AND COALESCE(sh.supervisor_id, d.supervisor_id) = ?`;
+      calParams.push(supervisorId);
+    }
+  }
+  if (employeeId && employeeId !== "all") {
+    calWhereSql += ` AND sh.employee_id = ?`;
+    calParams.push(employeeId);
+  }
+  if (statusFilter && statusFilter !== "all") {
+    calWhereSql += ` AND sh.status = ?`;
+    calParams.push(statusFilter);
+  } else {
+    calWhereSql += ` AND sh.status != 'cancelled'`;
+  }
+  if (search) {
+    const pat = `%${search}%`;
+    calWhereSql += ` AND (LOWER(COALESCE(e.full_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?) OR LOWER(cl.name) LIKE LOWER(?) OR LOWER(COALESCE(sh.name, '')) LIKE LOWER(?))`;
+    calParams.push(pat, pat, pat, pat, pat);
+  }
+
+  const dayRows = (await db
+    .prepare(
+      `SELECT sh.shift_date as date,
+              COUNT(*)::int as total_shifts,
+              COUNT(CASE WHEN NOT (sh.end_time <= sh.start_time OR sh.start_time >= '18:00' OR sh.start_time < '05:00') THEN 1 END)::int as day_shifts,
+              COUNT(CASE WHEN (sh.end_time <= sh.start_time OR sh.start_time >= '18:00' OR sh.start_time < '05:00') THEN 1 END)::int as night_shifts,
+              COUNT(CASE WHEN sh.end_time <= sh.start_time THEN 1 END)::int as overnight_shifts,
+              COUNT(CASE WHEN sh.uncovered = 1 OR sh.employee_id IS NULL THEN 1 END)::int as uncovered_shifts,
+              COUNT(DISTINCT CASE WHEN sh.employee_id IS NOT NULL THEN sh.employee_id END)::int as unique_guards,
+              COUNT(DISTINCT COALESCE(sh.supervisor_id, d.supervisor_id))::int as unique_supervisors
+       FROM shifts sh
+       LEFT JOIN employees e ON e.id = sh.employee_id
+       JOIN client_sites s ON s.id = sh.site_id
+       JOIN clients cl ON cl.id = s.client_id
+       LEFT JOIN deployments d ON d.id = sh.deployment_id
+       ${calWhereSql}
+       GROUP BY sh.shift_date
+       ORDER BY sh.shift_date ASC`,
+    )
+    .all(...calParams)) as Array<Record<string, any>>;
+
+  // 3. Compact supervisor directory for filter & Assign Supervisor modal action (never hundreds of guard rows)
+  const supervisorsDirectory = (await db
+    .prepare(
+      `SELECT id, employee_code, full_name, designation, COALESCE(data_scope, 'production') as data_scope
+       FROM employees
+       WHERE organization_id = ? AND status = 'active'
+         AND UPPER(COALESCE(designation, '')) LIKE '%SUPERVISOR%'
+       ORDER BY full_name ASC
+       LIMIT 100`,
+    )
+    .all(user.organization_id)) as Array<Record<string, any>>;
+
+  return c.json({
+    month,
+    monthStart,
+    monthEnd,
+    today: todayInTimezone(),
+    totals: {
+      sites: siteSummaries.length,
+      requiredGuards: totalRequiredGuards,
+      assignedGuards: totalAssignedGuards,
+      guardVacancies: Math.max(0, totalRequiredGuards - totalAssignedGuards),
+      requiredSupervisors: totalRequiredSupervisors,
+      assignedSupervisors: totalAssignedSupervisors,
+      supervisorVacancies: Math.max(0, totalRequiredSupervisors - totalAssignedSupervisors),
+      totalVacancies: Math.max(0, totalRequiredGuards - totalAssignedGuards) + Math.max(0, totalRequiredSupervisors - totalAssignedSupervisors),
+      pendingShiftCount: totalPendingShifts,
+    },
+    siteSummaries,
+    days: dayRows,
+    supervisors: supervisorsDirectory,
+  });
+});
+
 rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
   const user = c.get("user");
   const date = c.req.query("date");
@@ -704,8 +1005,10 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
   }
   if (shiftType === "overnight") {
     whereSql += ` AND sh.end_time <= sh.start_time`;
+  } else if (shiftType === "night") {
+    whereSql += ` AND (sh.end_time <= sh.start_time OR sh.start_time >= '18:00' OR sh.start_time < '05:00')`;
   } else if (shiftType === "day") {
-    whereSql += ` AND sh.end_time > sh.start_time`;
+    whereSql += ` AND NOT (sh.end_time <= sh.start_time OR sh.start_time >= '18:00' OR sh.start_time < '05:00')`;
   }
   if (pagination.search) {
     whereSql += ` AND (LOWER(COALESCE(e.full_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(e.employee_code, '')) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?) OR LOWER(cl.name) LIKE LOWER(?) OR LOWER(COALESCE(sh.name, '')) LIKE LOWER(?))`;
@@ -741,11 +1044,84 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
     )
     .all(...params, pagination.limit, pagination.offset)) as Array<Record<string, any>>;
 
-  const shifts = rawShifts.map((sh) => ({
-    ...sh,
-    duration_minutes: computeShiftDurationMinutes(sh.start_time, sh.end_time),
-    is_overnight: isOvernightShift(sh.start_time, sh.end_time),
-  }));
+  const shiftIdsList = rawShifts.map((sh) => String(sh.id)).filter(Boolean);
+  const shiftInClause = shiftIdsList.map(() => "?").join(", ");
+  const attRows = shiftIdsList.length
+    ? ((await db
+        .prepare(
+          `SELECT a.shift_id, a.type, a.recorded_at, a.validation_status
+           FROM attendance a
+           WHERE a.shift_id IN (${shiftInClause})
+           ORDER BY a.recorded_at ASC`,
+        )
+        .all(...shiftIdsList)) as Array<{ shift_id: string; type: string; recorded_at: string; validation_status: string | null }>)
+    : [];
+  const attByShift = new Map<string, { checkInIso?: string; checkOutIso?: string; checkInVer?: string | null; checkOutVer?: string | null }>();
+  for (const a of attRows) {
+    const sid = String(a.shift_id);
+    const cur = attByShift.get(sid) || {};
+    if (a.type === "check_in" && !cur.checkInIso) {
+      cur.checkInIso = a.recorded_at;
+      cur.checkInVer = a.validation_status;
+    } else if (a.type === "check_out") {
+      cur.checkOutIso = a.recorded_at;
+      cur.checkOutVer = a.validation_status;
+    }
+    attByShift.set(sid, cur);
+  }
+
+  let incomingOvernightCount = 0;
+  if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const prevDutyDate = addDaysIsoDate(date, -1);
+    const carryRow = (await db
+      .prepare(
+        `SELECT COUNT(*)::int as c
+         FROM shifts sh
+         JOIN client_sites s ON s.id = sh.site_id
+         JOIN clients cl ON cl.id = s.client_id
+         WHERE cl.organization_id = ? AND sh.shift_date = ? AND sh.status != 'cancelled' AND sh.end_time <= sh.start_time
+           ${clientId && clientId !== "all" ? "AND s.client_id = ?" : ""}
+           ${siteId && siteId !== "all" ? "AND sh.site_id = ?" : ""}`,
+      )
+      .get(
+        user.organization_id,
+        prevDutyDate,
+        ...(clientId && clientId !== "all" ? [clientId] : []),
+        ...(siteId && siteId !== "all" ? [siteId] : []),
+      )) as { c: number } | undefined;
+    incomingOvernightCount = Number(carryRow?.c || 0);
+  }
+
+  const now = new Date();
+  const shifts = rawShifts.map((sh) => {
+    const overnight = isOvernightShift(sh.start_time, sh.end_time);
+    const att = attByShift.get(String(sh.id));
+    const opStatus =
+      sh.uncovered || !sh.employee_id
+        ? { operationalStatus: "unscheduled", operationalLabel: "Uncovered" }
+        : resolveOperationalShiftStatus({
+            dutyDate: String(sh.shift_date).slice(0, 10),
+            startTime: sh.start_time,
+            endTime: sh.end_time,
+            shiftStatus: sh.status,
+            checkInIso: att?.checkInIso || null,
+            checkOutIso: att?.checkOutIso || null,
+            checkInVerificationStatus: att?.checkInVer || null,
+            checkOutVerificationStatus: att?.checkOutVer || null,
+            now,
+          });
+    return {
+      ...sh,
+      duration_minutes: computeShiftDurationMinutes(sh.start_time, sh.end_time),
+      is_overnight: overnight,
+      is_night_shift: isNightOrOvernightShift(sh.start_time, sh.end_time),
+      ends_on_date: overnight ? addDaysIsoDate(String(sh.shift_date).slice(0, 10), 1) : String(sh.shift_date).slice(0, 10),
+      check_in_at: att?.checkInIso || null,
+      check_out_at: att?.checkOutIso || null,
+      duty_status: opStatus.operationalStatus,
+      duty_status_label: opStatus.operationalLabel,
+    };
+  });
 
   // Collapsed recurring shift-groups summary (BUG-013) computed efficiently in SQL
   const shiftGroups = (await db
@@ -819,8 +1195,10 @@ rosterRoutes.get("/shifts", requirePermission("rosters", "view"), async (c) => {
       ...g,
       duration_minutes: computeShiftDurationMinutes(g.start_time, g.end_time),
       is_overnight: isOvernightShift(g.start_time, g.end_time),
+      is_night_shift: isNightOrOvernightShift(g.start_time, g.end_time),
     })),
     pendingDeployments,
+    incomingOvernightCount,
     pagination: buildPaginationMeta(total, pagination.page, pagination.pageSize),
   });
 });
@@ -1299,6 +1677,171 @@ rosterRoutes.post("/shifts/:id/replace-guard", requirePermission("rosters", "edi
   }
   const notificationDelivery = await dispatchNotifications(notifications);
   return c.json({ ok: true, notificationDelivery });
+});
+
+rosterRoutes.post("/shifts/:id/assign-supervisor", requirePermission("rosters", "edit"), async (c) => {
+  const user = c.get("user");
+  const shiftId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { supervisorId?: string | null; applyToDeploymentShifts?: boolean };
+  const nextSupId = body.supervisorId ? String(body.supervisorId).trim() : null;
+  const applyToDeployment = Boolean(body.applyToDeploymentShifts);
+
+  const shift = (await db
+    .prepare(
+      `SELECT sh.*, s.name as site_name, s.client_id, cl.organization_id, cl.name as client_name,
+              COALESCE(s.data_scope, cl.data_scope, 'production') as site_scope,
+              d.contract_id, d.supervisor_id as deployment_supervisor_id
+       FROM shifts sh
+       JOIN client_sites s ON s.id = sh.site_id
+       JOIN clients cl ON cl.id = s.client_id
+       LEFT JOIN deployments d ON d.id = sh.deployment_id
+       WHERE sh.id = ? AND cl.organization_id = ?`,
+    )
+    .get(shiftId, user.organization_id)) as Record<string, any> | undefined;
+  if (!shift) return c.json({ error: "Shift not found" }, 404);
+
+  const today = todayInTimezone();
+  if (String(shift.shift_date).slice(0, 10) < today || ["completed", "cancelled"].includes(String(shift.status))) {
+    return c.json({ error: "Completed, cancelled, or historical shifts cannot be modified" }, 409);
+  }
+  if (nextSupId && shift.employee_id && nextSupId === shift.employee_id) {
+    return c.json({ error: "Guard cannot be assigned as their own reporting supervisor" }, 400);
+  }
+
+  const targetScope = resolveDataScope(shift.data_scope || shift.site_scope);
+  let supEmp: Record<string, any> | undefined;
+  if (nextSupId) {
+    supEmp = (await db
+      .prepare(
+        `SELECT id, user_id, employee_code, full_name, designation, status, verification_status, training_status,
+                COALESCE(data_scope, 'production') as data_scope
+         FROM employees
+         WHERE id = ? AND organization_id = ?`,
+      )
+      .get(nextSupId, user.organization_id)) as Record<string, any> | undefined;
+    if (!supEmp || supEmp.status !== "active") {
+      return c.json({ error: "Supervisor not found or inactive" }, 400);
+    }
+    if (!String(supEmp.designation || "").toUpperCase().includes("SUPERVISOR")) {
+      return c.json({ error: "Selected employee is not designated as a Supervisor" }, 400);
+    }
+    if (resolveDataScope(supEmp.data_scope) !== targetScope) {
+      return c.json({ error: `Cannot assign ${supEmp.data_scope} supervisor to ${targetScope} site shift` }, 409);
+    }
+    const onboardingValid =
+      targetScope === "test"
+        ? ["verified", "synthetic_bypass"].includes(supEmp.verification_status) && ["completed", "synthetic_bypass"].includes(supEmp.training_status)
+        : supEmp.verification_status === "verified" && supEmp.training_status === "completed";
+    if (!onboardingValid) {
+      return c.json({ error: `${supEmp.full_name} has not completed required onboarding verification/training` }, 400);
+    }
+  }
+
+  try {
+    await db.transaction(async () => {
+      const now = nowIso();
+      if (applyToDeployment && shift.deployment_id) {
+        await db
+          .prepare(
+            `UPDATE shifts SET supervisor_id = ?, updated_at = ?
+             WHERE deployment_id = ? AND shift_date >= ? AND status = 'scheduled'`,
+          )
+          .run(nextSupId, now, shift.deployment_id, today);
+      } else {
+        await db.prepare(`UPDATE shifts SET supervisor_id = ?, updated_at = ? WHERE id = ?`).run(nextSupId, now, shiftId);
+      }
+
+      if (shift.deployment_id) {
+        await db.prepare(`UPDATE deployments SET supervisor_id = ?, updated_at = ? WHERE id = ?`).run(nextSupId, now, shift.deployment_id);
+      }
+
+      if (nextSupId) {
+        // Ensure active site assignment & active supervisor deployment if contract permits without creating any personal duty shift
+        const existingSsa = (await db
+          .prepare(`SELECT id FROM supervisor_site_assignments WHERE supervisor_employee_id = ? AND site_id = ?`)
+          .get(nextSupId, shift.site_id)) as { id: string } | undefined;
+        if (existingSsa) {
+          await db
+            .prepare(`UPDATE supervisor_site_assignments SET status = 'active', effective_from = COALESCE(effective_from, ?) WHERE id = ?`)
+            .run(today, existingSsa.id);
+        } else {
+          await db
+            .prepare(
+              `INSERT INTO supervisor_site_assignments (id, supervisor_employee_id, site_id, effective_from, status)
+               VALUES (?, ?, ?, ?, 'active')`,
+            )
+            .run(id("ssa_"), nextSupId, shift.site_id, today);
+        }
+
+        if (shift.contract_id) {
+          const existingSupDep = (await db
+            .prepare(`SELECT id FROM deployments WHERE contract_id = ? AND site_id = ? AND employee_id = ? AND status = 'active' LIMIT 1`)
+            .get(shift.contract_id, shift.site_id, nextSupId)) as { id: string } | undefined;
+          if (!existingSupDep) {
+            const ctr = (await db
+              .prepare(`SELECT start_date, end_date, supervisors_count FROM contracts WHERE id = ?`)
+              .get(shift.contract_id)) as { start_date: string; end_date: string; supervisors_count: number | null } | undefined;
+            const currentSupsRow = (await db
+              .prepare(
+                `SELECT COUNT(*)::int as c FROM deployments d JOIN employees e ON e.id = d.employee_id
+                 WHERE d.contract_id = ? AND d.status = 'active' AND UPPER(COALESCE(e.designation, d.designation, '')) LIKE '%SUPERVISOR%'`,
+              )
+              .get(shift.contract_id)) as { c: number } | undefined;
+            const cap = Number(ctr?.supervisors_count || 0);
+            if (ctr && (cap === 0 || Number(currentSupsRow?.c || 0) < cap)) {
+              await db
+                .prepare(
+                  `INSERT INTO deployments (id, client_id, contract_id, site_id, employee_id, supervisor_id, designation, shift_start, shift_end, start_date, end_date, status, organization_id, created_at, data_scope, pending_shift_assignment, assignment_source)
+                   VALUES (?, ?, ?, ?, ?, NULL, ?, '09:00', '18:00', ?, ?, 'active', ?, ?, ?, 0, 'direct_shift_supervisor')`,
+                )
+                .run(
+                  id("dep_"),
+                  shift.client_id,
+                  shift.contract_id,
+                  shift.site_id,
+                  nextSupId,
+                  supEmp!.designation,
+                  String(ctr.start_date).slice(0, 10) > today ? String(ctr.start_date).slice(0, 10) : today,
+                  String(ctr.end_date).slice(0, 10),
+                  user.organization_id,
+                  now,
+                  targetScope,
+                );
+            }
+          }
+        }
+      }
+
+      await auditExtended({
+        actorUserId: user.id,
+        action: "shift_supervisor_assigned",
+        entityType: "shift",
+        entityId: shiftId,
+        organizationId: user.organization_id,
+        previousValue: { supervisorId: shift.supervisor_id ?? shift.deployment_supervisor_id ?? null },
+        newValue: { supervisorId: nextSupId, applyToDeployment },
+      });
+    })();
+  } catch (err) {
+    if (err instanceof TxAbortError) return c.json(err.body, err.status);
+    throw err;
+  }
+
+  let notificationDelivery: { sentCount: number; failedCount: number } = { sentCount: 0, failedCount: 0 };
+  if (supEmp?.user_id) {
+    notificationDelivery = await dispatchNotifications([
+      {
+        userId: supEmp.user_id,
+        title: "Reporting supervision assigned",
+        body: `You are assigned as reporting supervisor at ${shift.site_name} (${shift.shift_date} ${shift.start_time}–${shift.end_time}).`,
+        category: "workforce",
+        meta: { shiftId, siteId: shift.site_id, path: "/app/supervisor/workforce" },
+        dedupeKey: `sup_shift_assign:${shiftId}:${nextSupId}`,
+      },
+    ]);
+  }
+
+  return c.json({ ok: true, supervisorId: nextSupId, supervisorName: supEmp?.full_name || null, notificationDelivery });
 });
 
 rosterRoutes.get("/uncovered", requirePermission("rosters", "view"), async (c) => {

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Calendar, CheckCircle2, Moon, Plus, RefreshCw, Users, X } from "lucide-react";
+import { Calendar, CheckCircle2, ChevronLeft, ChevronRight, Clock, Moon, Plus, RefreshCw, ShieldCheck, Sun, UserCheck, Users, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -23,7 +23,7 @@ import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useSubmissionLock } from "@/lib/submission-lock";
-import { todayIST } from "@/lib/utils";
+import { currentMonthIST, formatDateIST, formatTimeIST, todayIST } from "@/lib/utils";
 
 export function ShiftTemplatesPage() {
   const { can } = useAuth();
@@ -100,15 +100,41 @@ export function ShiftTemplatesPage() {
   );
 }
 
-function formatWeeklyOffSummary(raw: unknown): string {
-  try {
-    const arr = typeof raw === "string" ? JSON.parse(raw) : Array.isArray(raw) ? raw : [];
-    if (!Array.isArray(arr) || arr.length === 0 || arr.length >= 7) return "None";
-    const labels: Record<number, string> = { 0: "Sun", 1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat" };
-    return [1, 2, 3, 4, 5, 6, 0].filter((d) => !arr.includes(d)).map((d) => labels[d]).join(", ") || "None";
-  } catch {
-    return "None";
+function shiftMonth(month: string, delta: number): string {
+  const [y, m] = month.split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1 + delta, 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function formatMonthLabel(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y || 2026, (m || 1) - 1, 1)).toLocaleDateString("en-IN", {
+    timeZone: "UTC",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function buildCalendarCells(month: string): Array<string | null> {
+  const [y, m] = month.split("-").map(Number);
+  const firstDay = new Date(Date.UTC(y, m - 1, 1));
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  // Monday-first grid: Mon=0 .. Sun=6
+  const startOffset = (firstDay.getUTCDay() + 6) % 7;
+  const cells: Array<string | null> = [];
+  for (let i = 0; i < startOffset; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push(`${month}-${String(d).padStart(2, "0")}`);
   }
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+}
+
+function dutyStatusVariant(status?: string | null): string {
+  if (["verified", "on_duty", "completed"].includes(String(status))) return "success";
+  if (["absent", "missing_checkout", "missing_checkin", "rejected", "cancelled"].includes(String(status))) return "danger";
+  if (["late", "awaiting_checkout", "pending_verification", "unscheduled"].includes(String(status))) return "warning";
+  return "default";
 }
 
 export function DutyRosterPage() {
@@ -121,15 +147,21 @@ export function DutyRosterPage() {
   const [contractId] = useState(searchParams.get("contractId") || "");
   const [siteId, setSiteId] = useState(searchParams.get("siteId") || "");
   const [supervisorId, setSupervisorId] = useState("");
-  const [employeeId, setEmployeeId] = useState("");
-  const [viewMode, setViewMode] = useState<"daily" | "weekly" | "monthly" | "all">("weekly");
-  const [rosterTab, setRosterTab] = useState<"roster" | "pending">("roster");
-  const [presentationMode, setPresentationMode] = useState<"grouped" | "occurrences">("grouped");
   const [searchQuery, setSearchQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const [focusDate, setFocusDate] = useState(() => todayIST());
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const qp = searchParams.get("date");
+    return qp && /^\d{4}-\d{2}-\d{2}$/.test(qp) ? qp.slice(0, 7) : currentMonthIST();
+  });
 
+  // Single Date Modal state
+  const [selectedDate, setSelectedDate] = useState<string | null>(() => {
+    const qp = searchParams.get("date");
+    return qp && /^\d{4}-\d{2}-\d{2}$/.test(qp) ? qp : null;
+  });
+  const [modalTab, setModalTab] = useState<"all" | "day" | "night">("all");
+  const [showPendingDrawer, setShowPendingDrawer] = useState(false);
+
+  // Add Shift Direct Builder state
   const [showBuilder, setShowBuilder] = useState(searchParams.get("assign") === "1");
   const [builderClientId, setBuilderClientId] = useState(searchParams.get("clientId") || "");
   const [builderContractId, setBuilderContractId] = useState(searchParams.get("contractId") || "");
@@ -138,6 +170,7 @@ export function DutyRosterPage() {
   const [groups, setGroups] = useState<ShiftGroupDraft[]>([]);
   const bulkKeyRef = useRef<string>(crypto.randomUUID());
 
+  // Inside-modal shift actions
   const [editShift, setEditShift] = useState<any | null>(null);
   const [editName, setEditName] = useState("");
   const [editStart, setEditStart] = useState("");
@@ -148,18 +181,9 @@ export function DutyRosterPage() {
   const [replaceShift, setReplaceShift] = useState<any | null>(null);
   const [replaceEmpId, setReplaceEmpId] = useState("");
 
-  const dateRange = useMemo(() => {
-    if (viewMode === "all") return { from: "", to: "" };
-    const base = new Date(`${focusDate}T00:00:00Z`);
-    if (viewMode === "daily") return { from: focusDate, to: focusDate };
-    if (viewMode === "weekly") {
-      const end = new Date(base.getTime() + 6 * 86400000).toISOString().slice(0, 10);
-      return { from: focusDate, to: end };
-    }
-    const startMonth = `${focusDate.slice(0, 7)}-01`;
-    const endMonthDate = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-    return { from: startMonth, to: endMonthDate };
-  }, [viewMode, focusDate]);
+  const [assignSupShift, setAssignSupShift] = useState<any | null>(null);
+  const [assignSupId, setAssignSupId] = useState("");
+  const [assignSupApplyAll, setAssignSupApplyAll] = useState(false);
 
   const { data: clientsData } = useQuery({
     queryKey: ["roster-clients-filter"],
@@ -170,25 +194,104 @@ export function DutyRosterPage() {
     queryFn: () => api<{ sites: any[] }>("/clients/admin/all-sites"),
   });
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["roster-shifts", clientId, siteId, supervisorId, employeeId, dateRange.from, dateRange.to, searchQuery, page, pageSize],
+  // Main page compact query: Client/Site staffing summary + aggregated calendar counts (never hundreds of daily rows)
+  const calendarSummaryQuery = useQuery({
+    queryKey: ["roster-calendar-summary", selectedMonth, clientId, siteId, supervisorId, searchQuery],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      qs.set("month", selectedMonth);
+      if (clientId) qs.set("clientId", clientId);
+      if (siteId) qs.set("siteId", siteId);
+      if (supervisorId) qs.set("supervisorId", supervisorId);
+      if (searchQuery.trim()) qs.set("search", searchQuery.trim());
+      return api<{
+        month: string;
+        monthStart: string;
+        monthEnd: string;
+        today: string;
+        totals: {
+          sites: number;
+          requiredGuards: number;
+          assignedGuards: number;
+          guardVacancies: number;
+          requiredSupervisors: number;
+          assignedSupervisors: number;
+          supervisorVacancies: number;
+          totalVacancies: number;
+          pendingShiftCount: number;
+        };
+        siteSummaries: Array<{
+          client_id: string;
+          client_code: string;
+          client_name: string;
+          site_id: string;
+          site_name: string;
+          site_address?: string;
+          contract_id?: string | null;
+          contract_code?: string | null;
+          required_guards: number;
+          assigned_guards: number;
+          guard_vacancies: number;
+          required_supervisors: number;
+          assigned_supervisors: number;
+          supervisor_vacancies: number;
+          total_vacancies: number;
+          pending_shift_count: number;
+          supervisors: Array<{ id: string; label: string }>;
+        }>;
+        days: Array<{
+          date: string;
+          total_shifts: number;
+          day_shifts: number;
+          night_shifts: number;
+          overnight_shifts: number;
+          uncovered_shifts: number;
+          unique_guards: number;
+          unique_supervisors: number;
+        }>;
+        supervisors: Array<{
+          id: string;
+          employee_code: string;
+          full_name: string;
+          designation: string;
+          data_scope: string;
+        }>;
+      }>(`/rosters/calendar-summary?${qs.toString()}`);
+    },
+  });
+
+  // Single-date modal query: only fetched when a calendar date is selected
+  const dateShiftsQuery = useQuery({
+    queryKey: ["roster-date-shifts", selectedDate, clientId, siteId, supervisorId, searchQuery],
+    enabled: Boolean(selectedDate),
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      qs.set("date", selectedDate!);
+      if (clientId) qs.set("clientId", clientId);
+      if (siteId) qs.set("siteId", siteId);
+      if (supervisorId) qs.set("supervisorId", supervisorId);
+      if (searchQuery.trim()) qs.set("search", searchQuery.trim());
+      qs.set("pageSize", "100");
+      return api<{
+        shifts: any[];
+        pendingDeployments: any[];
+        incomingOvernightCount?: number;
+        pagination?: { total: number; page: number; pageSize: number; totalPages: number; hasMore: boolean };
+      }>(`/rosters/shifts?${qs.toString()}`);
+    },
+  });
+
+  // Pending shift assignments drawer (fetched only on demand)
+  const pendingQuery = useQuery({
+    queryKey: ["roster-pending-deployments", clientId, siteId, supervisorId],
+    enabled: showPendingDrawer,
     queryFn: () => {
       const qs = new URLSearchParams();
       if (clientId) qs.set("clientId", clientId);
       if (siteId) qs.set("siteId", siteId);
       if (supervisorId) qs.set("supervisorId", supervisorId);
-      if (employeeId) qs.set("employeeId", employeeId);
-      if (dateRange.from) qs.set("from", dateRange.from);
-      if (dateRange.to) qs.set("to", dateRange.to);
-      if (searchQuery.trim()) qs.set("search", searchQuery.trim());
-      qs.set("page", String(page));
-      qs.set("pageSize", String(pageSize));
-      return api<{
-        shifts: any[];
-        shiftGroups?: any[];
-        pendingDeployments: any[];
-        pagination?: { total: number; page: number; pageSize: number; totalPages: number; hasMore: boolean };
-      }>(`/rosters/shifts?${qs.toString()}`);
+      qs.set("pageSize", "25");
+      return api<{ pendingDeployments: any[] }>(`/rosters/shifts?${qs.toString()}`);
     },
   });
 
@@ -212,9 +315,9 @@ export function DutyRosterPage() {
     const cStart = String(builderCtx.contract.start_date || "").slice(0, 10);
     const cEnd = String(builderCtx.contract.end_date || "").slice(0, 10);
     const today = todayIST();
-    const defStart = cStart > today ? cStart : today <= cEnd ? today : cStart;
+    const defStart = selectedDate || (cStart > today ? cStart : today <= cEnd ? today : cStart);
     setGroups((prev) => (prev.length ? prev : [createEmptyShiftGroup(defStart, cEnd, "06:00", "14:00")]));
-  }, [builderCtx, builderContractId, builderSiteId]);
+  }, [builderCtx, builderContractId, builderSiteId, selectedDate]);
 
   const builderEligibleQuery = useQuery({
     queryKey: ["roster-builder-eligible", builderContractId, builderSiteId],
@@ -240,6 +343,19 @@ export function DutyRosterPage() {
   useEffect(() => {
     bulkKeyRef.current = crypto.randomUUID();
   }, [builderContractId, builderSiteId, groups]);
+
+  function invalidateRosterQueries() {
+    return Promise.all([
+      qc.invalidateQueries({ queryKey: ["roster-calendar-summary"] }),
+      qc.invalidateQueries({ queryKey: ["roster-date-shifts"] }),
+      qc.invalidateQueries({ queryKey: ["roster-pending-deployments"] }),
+      qc.invalidateQueries({ queryKey: ["roster-builder-ctx"] }),
+      qc.invalidateQueries({ queryKey: ["roster-builder-eligible"] }),
+      qc.invalidateQueries({ queryKey: ["admin-clients"] }),
+      qc.invalidateQueries({ queryKey: ["admin-client-detail"] }),
+      qc.invalidateQueries({ queryKey: ["deployment-plans"] }),
+    ]);
+  }
 
   async function saveBulkShifts() {
     await runBulkSave(async () => {
@@ -267,14 +383,7 @@ export function DutyRosterPage() {
             })),
           },
         });
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: ["roster-shifts"] }),
-          qc.invalidateQueries({ queryKey: ["roster-builder-ctx"] }),
-          qc.invalidateQueries({ queryKey: ["roster-builder-eligible"] }),
-          qc.invalidateQueries({ queryKey: ["admin-clients"] }),
-          qc.invalidateQueries({ queryKey: ["admin-client-detail"] }),
-          qc.invalidateQueries({ queryKey: ["deployment-plans"] }),
-        ]);
+        await invalidateRosterQueries();
         if (res?.notificationDelivery?.failedCount > 0) {
           toast.warning(`Saved ${res.shiftIds?.length || 0} shift(s) and ${res.deploymentIds?.length || 0} deployment(s), but ${res.notificationDelivery.failedCount} notification(s) failed.`);
         } else {
@@ -300,16 +409,16 @@ export function DutyRosterPage() {
     onSuccess: () => {
       toast.success("Shift updated");
       setEditShift(null);
-      void qc.invalidateQueries({ queryKey: ["roster-shifts"] });
+      void invalidateRosterQueries();
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
   const cancelShiftMut = useMutation({
-    mutationFn: (shiftId: string) => api(`/rosters/shifts/${shiftId}/cancel`, { method: "POST", json: {} }),
+    mutationFn: (idStr: string) => api(`/rosters/shifts/${idStr}/cancel`, { method: "POST", json: {} }),
     onSuccess: () => {
       toast.success("Shift cancelled (historical records preserved)");
-      void qc.invalidateQueries({ queryKey: ["roster-shifts"] });
+      void invalidateRosterQueries();
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -324,54 +433,70 @@ export function DutyRosterPage() {
       toast.success("Guard replaced on shift");
       setReplaceShift(null);
       setReplaceEmpId("");
-      void qc.invalidateQueries({ queryKey: ["roster-shifts"] });
+      void invalidateRosterQueries();
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const shifts = useMemo(() => data?.shifts ?? [], [data?.shifts]);
-  const shiftGroupsSummary = data?.shiftGroups ?? [];
-  const rosterPagination = data?.pagination;
-  const pendingDeployments = data?.pendingDeployments ?? [];
-
-  // Group shifts by Client · Site · Date · Shift Interval · Supervisor
-  const groupedBlocks = useMemo(() => {
-    const map = new Map<string, { key: string; meta: any; items: any[] }>();
-    for (const sh of shifts) {
-      const k = `${sh.client_id}|${sh.site_id}|${sh.shift_date}|${sh.start_time}|${sh.end_time}|${sh.supervisor_id || "admin"}`;
-      const existing = map.get(k);
-      if (existing) {
-        existing.items.push(sh);
-      } else {
-        map.set(k, { key: k, meta: sh, items: [sh] });
-      }
-    }
-    return Array.from(map.values());
-  }, [shifts]);
-
-  const supervisorFilterOptions = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const sh of shifts) {
-      if (sh.supervisor_id && sh.supervisor_name) m.set(sh.supervisor_id, sh.supervisor_name);
-    }
-    return Array.from(m.entries());
-  }, [shifts]);
-
-  const employeeFilterOptions = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const sh of shifts) {
-      if (sh.employee_id && sh.employee_name) m.set(sh.employee_id, `${sh.employee_name} (${sh.employee_code})`);
-    }
-    return Array.from(m.entries());
-  }, [shifts]);
+  const assignSupervisorMut = useMutation({
+    mutationFn: () =>
+      api(`/rosters/shifts/${assignSupShift.id}/assign-supervisor`, {
+        method: "POST",
+        json: { supervisorId: assignSupId || null, applyToDeploymentShifts: assignSupApplyAll },
+      }),
+    onSuccess: () => {
+      toast.success("Reporting supervisor updated");
+      setAssignSupShift(null);
+      setAssignSupId("");
+      setAssignSupApplyAll(false);
+      void invalidateRosterQueries();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   const today = todayIST();
+  const calData = calendarSummaryQuery.data;
+  const totals = calData?.totals;
+  const siteSummaries = calData?.siteSummaries || [];
+  const supervisorDirectory = calData?.supervisors || [];
+
+  const dayCountsMap = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const d of calData?.days || []) map.set(d.date, d);
+    return map;
+  }, [calData?.days]);
+
+  const calendarCells = useMemo(() => buildCalendarCells(selectedMonth), [selectedMonth]);
+
+  const dateShifts = useMemo(() => dateShiftsQuery.data?.shifts || [], [dateShiftsQuery.data?.shifts]);
+  const dayShifts = useMemo(() => dateShifts.filter((sh: any) => !sh.is_night_shift), [dateShifts]);
+  const nightShifts = useMemo(() => dateShifts.filter((sh: any) => Boolean(sh.is_night_shift)), [dateShifts]);
+  const visibleModalShifts = useMemo(() => {
+    if (modalTab === "day") return dayShifts;
+    if (modalTab === "night") return nightShifts;
+    return dateShifts;
+  }, [modalTab, dateShifts, dayShifts, nightShifts]);
+
+  function openDateModal(dateStr: string) {
+    setSelectedDate(dateStr);
+    setModalTab("all");
+    setEditShift(null);
+    setReplaceShift(null);
+    setAssignSupShift(null);
+  }
+
+  function closeDateModal() {
+    setSelectedDate(null);
+    setEditShift(null);
+    setReplaceShift(null);
+    setAssignSupShift(null);
+  }
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Duty Roster & Shifts"
-        description="Consolidated duty schedule grouped by client, site, date, shift interval and supervisor."
+        description="Calendar-driven IST duty roster with compact client/site coverage and single-date shift management."
         breadcrumbs={[{ label: "Duty & Payroll" }, { label: "Duty Shifts" }]}
         actions={
           <div className="flex flex-wrap gap-2">
@@ -388,6 +513,16 @@ export function DutyRosterPage() {
                 <Plus className="h-4 w-4" /> {showBuilder ? "Close Shift Builder" : "Add Shift"}
               </Button>
             )}
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSelectedMonth(today.slice(0, 7));
+                openDateModal(today);
+              }}
+              className="gap-1.5"
+            >
+              <Calendar className="h-4 w-4" /> Today ({today})
+            </Button>
             <Link to={`/app/admin/duty/attendance${clientId ? `?clientId=${encodeURIComponent(clientId)}` : ""}`}>
               <Button variant="outline">View Attendance</Button>
             </Link>
@@ -536,62 +671,14 @@ export function DutyRosterPage() {
         </Card>
       )}
 
-      {/* Filters & View Mode Bar */}
+      {/* Compact Filters */}
       <Card className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-1.5">
-            <Button
-              size="sm"
-              variant={rosterTab === "roster" ? "default" : "outline"}
-              onClick={() => setRosterTab("roster")}
-            >
-              Scheduled Roster ({rosterPagination?.total ?? shifts.length})
-            </Button>
-            <Button
-              size="sm"
-              variant={rosterTab === "pending" ? "default" : "outline"}
-              onClick={() => setRosterTab("pending")}
-            >
-              Pending Shift Assignments ({pendingDeployments.length})
-            </Button>
-            {rosterTab === "roster" && (
-              <>
-                <Button
-                  size="sm"
-                  variant={presentationMode === "grouped" ? "default" : "outline"}
-                  onClick={() => setPresentationMode("grouped")}
-                >
-                  Grouped Schedules ({shiftGroupsSummary.length})
-                </Button>
-                <Button
-                  size="sm"
-                  variant={presentationMode === "occurrences" ? "default" : "outline"}
-                  onClick={() => setPresentationMode("occurrences")}
-                >
-                  Daily Occurrences
-                </Button>
-              </>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(["daily", "weekly", "monthly", "all"] as const).map((vm) => (
-              <Button key={vm} size="sm" variant={viewMode === vm ? "default" : "outline"} onClick={() => { setViewMode(vm); setPage(1); }}>
-                {vm.charAt(0).toUpperCase() + vm.slice(1)}
-              </Button>
-            ))}
-            <Input type="date" className="h-9 w-40" value={focusDate} onChange={(e) => { setFocusDate(e.target.value); setPage(1); }} />
-          </div>
-        </div>
-
         <div className="grid gap-2 md:grid-cols-6">
           <Input
             className="h-9"
-            placeholder="Search employee, site, shift..."
+            placeholder="Search client, site, shift or guard..."
             value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setSearchQuery(e.target.value)}
           />
           <select
             className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
@@ -599,7 +686,6 @@ export function DutyRosterPage() {
             onChange={(e) => {
               setClientId(e.target.value);
               setSiteId("");
-              setPage(1);
             }}
           >
             <option value="">All Clients</option>
@@ -610,7 +696,7 @@ export function DutyRosterPage() {
           <select
             className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
             value={siteId}
-            onChange={(e) => { setSiteId(e.target.value); setPage(1); }}
+            onChange={(e) => setSiteId(e.target.value)}
           >
             <option value="">All Sites</option>
             {(sitesData?.sites || [])
@@ -622,351 +708,563 @@ export function DutyRosterPage() {
           <select
             className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
             value={supervisorId}
-            onChange={(e) => { setSupervisorId(e.target.value); setPage(1); }}
+            onChange={(e) => setSupervisorId(e.target.value)}
           >
             <option value="">All Supervisors</option>
             <option value="admin_managed">Admin-Managed Only</option>
-            {supervisorFilterOptions.map(([id, name]) => (
-              <option key={id} value={id}>{name}</option>
+            {supervisorDirectory.map((sup) => (
+              <option key={sup.id} value={sup.id}>{sup.full_name} ({sup.employee_code})</option>
             ))}
           </select>
-          <select
-            className="h-9 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
-            value={employeeId}
-            onChange={(e) => { setEmployeeId(e.target.value); setPage(1); }}
-          >
-            <option value="">All Employees</option>
-            {employeeFilterOptions.map(([id, name]) => (
-              <option key={id} value={id}>{name}</option>
-            ))}
-          </select>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setClientId("");
-              setSiteId("");
-              setSupervisorId("");
-              setEmployeeId("");
-              setSearchQuery("");
-              setFocusDate(todayIST());
-              setViewMode("weekly");
-              setPage(1);
-            }}
-          >
-            Clear Filters
-          </Button>
+          <Input
+            type="month"
+            className="h-9"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value || currentMonthIST())}
+          />
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="flex-1"
+              onClick={() => {
+                setClientId("");
+                setSiteId("");
+                setSupervisorId("");
+                setSearchQuery("");
+                setSelectedMonth(currentMonthIST());
+              }}
+            >
+              Clear Filters
+            </Button>
+            {totals && totals.pendingShiftCount > 0 && (
+              <Button size="sm" variant="outline" onClick={() => setShowPendingDrawer((v) => !v)}>
+                Pending ({totals.pendingShiftCount})
+              </Button>
+            )}
+          </div>
         </div>
       </Card>
 
-      {editShift && (
-        <Card className="space-y-3 border-royal/30 bg-royal/5 p-4">
+      {showPendingDrawer && (
+        <Card className="space-y-3 border-amber-200 bg-amber-50/40 p-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-navy">
-              Edit Future Shift — {editShift.employee_name} @ {editShift.site_name} ({editShift.shift_date})
-            </h3>
-            <Button size="sm" variant="ghost" onClick={() => setEditShift(null)}>Close</Button>
+            <h3 className="text-sm font-bold text-navy">Pending Shift Assignments</h3>
+            <Button size="sm" variant="ghost" onClick={() => setShowPendingDrawer(false)}>Close</Button>
           </div>
-          <div className="grid gap-3 md:grid-cols-5">
-            <Input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Shift Name" className="md:col-span-2 bg-white" />
-            <Input type="time" value={editStart} onChange={(e) => setEditStart(e.target.value)} className="bg-white" />
-            <Input type="time" value={editEnd} onChange={(e) => setEditEnd(e.target.value)} className="bg-white" />
-            <Input type="number" min={0} value={editBreak} onChange={(e) => setEditBreak(Number(e.target.value || 0))} placeholder="Break min" className="bg-white" />
-          </div>
-          <Input value={editInst} onChange={(e) => setEditInst(e.target.value)} placeholder="Duty instructions" className="bg-white" />
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={() => setEditShift(null)}>Cancel</Button>
-            <Button size="sm" disabled={editShiftMut.isPending} onClick={() => editShiftMut.mutate()}>Save Shift Changes</Button>
-          </div>
-        </Card>
-      )}
-
-      {replaceShift && (
-        <Card className="space-y-3 border-amber-300 bg-amber-50 p-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-navy">
-              Replace Guard on Shift — {replaceShift.shift_date} ({replaceShift.start_time}–{replaceShift.end_time}) @ {replaceShift.site_name}
-            </h3>
-            <Button size="sm" variant="ghost" onClick={() => setReplaceShift(null)}>Close</Button>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <select
-              className="h-10 min-w-[260px] flex-1 rounded-lg border border-navy/15 bg-white px-3 text-sm"
-              value={replaceEmpId}
-              onChange={(e) => setReplaceEmpId(e.target.value)}
-            >
-              <option value="">Select replacement guard at this site *</option>
-              {(replaceEligibleQuery.data?.employees || [])
-                .filter((e) => e.id !== replaceShift.employee_id)
-                .map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.full_name} ({e.employee_code}) — {e.designation}
-                  </option>
-                ))}
-            </select>
-            <Button disabled={!replaceEmpId || replaceGuardMut.isPending} onClick={() => replaceGuardMut.mutate()}>
-              Confirm Guard Replacement
-            </Button>
-          </div>
-        </Card>
-      )}
-
-      {rosterTab === "pending" && (
-        <Card className="overflow-x-auto p-0">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-navy/10 bg-slate-50 text-xs uppercase text-slategray">
-              <tr>
-                <th className="px-4 py-3">Employee</th>
-                <th className="px-4 py-3">Client / Site</th>
-                <th className="px-4 py-3">Supervisor</th>
-                <th className="px-4 py-3">Assignment Dates</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-navy/10">
-              {pendingDeployments.map((p: any) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-3">
-                    <p className="font-semibold text-navy">{p.full_name}</p>
-                    <p className="font-mono text-xs text-slategray">{p.employee_code} · {p.designation}</p>
-                  </td>
-                  <td className="px-4 py-3 text-xs">
-                    <p className="font-medium text-navy">{p.client_name}</p>
-                    <p className="text-slategray">{p.site_name}</p>
-                  </td>
-                  <td className="px-4 py-3 text-xs">{p.supervisor_name || "Admin-managed"}</td>
-                  <td className="px-4 py-3 font-mono text-xs">{String(p.start_date).slice(0, 10)} → {p.end_date ? String(p.end_date).slice(0, 10) : "Ongoing"}</td>
-                  <td className="px-4 py-3">
-                    <StatusBadge
-                      status="warning"
-                      label={p.shift_delegated_to_supervisor ? "Delegated to Supervisor" : "Pending Shift Assignment"}
-                    />
-                  </td>
-                  <td className="px-4 py-3">
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        setBuilderClientId(p.client_id);
-                        setBuilderContractId(p.contract_id);
-                        setBuilderSiteId(p.site_id);
-                        setGroups([createEmptyShiftGroup(String(p.start_date).slice(0, 10), String(p.end_date || p.start_date).slice(0, 10), "06:00", "14:00")]);
-                        setShowBuilder(true);
-                      }}
-                    >
-                      Assign Shift
-                    </Button>
-                  </td>
-                </tr>
+          {pendingQuery.isLoading ? (
+            <ListSkeleton rows={3} />
+          ) : (
+            <div className="divide-y divide-navy/10 rounded-lg border border-navy/10 bg-white">
+              {(pendingQuery.data?.pendingDeployments || []).map((p: any) => (
+                <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                  <div>
+                    <p className="font-semibold text-navy">{p.full_name} ({p.employee_code})</p>
+                    <p className="text-slategray">{p.client_name} · {p.site_name} · Sup: {p.supervisor_name || "Admin-managed"}</p>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setBuilderClientId(p.client_id);
+                      setBuilderContractId(p.contract_id);
+                      setBuilderSiteId(p.site_id);
+                      setGroups([createEmptyShiftGroup(String(p.start_date).slice(0, 10), String(p.end_date || p.start_date).slice(0, 10), "06:00", "14:00")]);
+                      setShowBuilder(true);
+                    }}
+                  >
+                    Assign Shift
+                  </Button>
+                </div>
               ))}
-              {pendingDeployments.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-sm text-slategray">
-                    All assigned employees currently have scheduled shifts.
-                  </td>
-                </tr>
+              {(pendingQuery.data?.pendingDeployments || []).length === 0 && (
+                <p className="px-4 py-4 text-center text-xs text-slategray">All assigned employees currently have scheduled shifts.</p>
               )}
-            </tbody>
-          </table>
+            </div>
+          )}
         </Card>
       )}
 
-      {rosterTab === "roster" && (
-        isLoading ? (
-          <ListSkeleton rows={5} />
-        ) : error ? (
-          <Card className="border-rose-300 bg-rose-50 p-4 text-rose-700">{(error as Error).message}</Card>
-        ) : presentationMode === "grouped" && shiftGroupsSummary.length > 0 ? (
+      {calendarSummaryQuery.isLoading ? (
+        <ListSkeleton rows={5} />
+      ) : calendarSummaryQuery.error ? (
+        <Card className="border-rose-300 bg-rose-50 p-4 text-rose-700">{(calendarSummaryQuery.error as Error).message}</Card>
+      ) : (
+        <>
+          {/* Compact Staffing & Coverage Summary */}
+          <div className="grid gap-3 md:grid-cols-4">
+            <Card className="p-3.5">
+              <p className="text-[11px] font-semibold uppercase text-slategray">Guards Coverage</p>
+              <p className="mt-1 text-xl font-bold text-navy">
+                {totals?.assignedGuards ?? 0} <span className="text-sm font-normal text-slategray">/ {totals?.requiredGuards ?? 0} req</span>
+              </p>
+              <p className="text-xs text-slategray">
+                Guard Vacancies: <b className={(totals?.guardVacancies ?? 0) > 0 ? "text-amber-700" : "text-emerald-700"}>{totals?.guardVacancies ?? 0}</b>
+              </p>
+            </Card>
+            <Card className="p-3.5">
+              <p className="text-[11px] font-semibold uppercase text-slategray">Supervisors Coverage</p>
+              <p className="mt-1 text-xl font-bold text-navy">
+                {totals?.assignedSupervisors ?? 0} <span className="text-sm font-normal text-slategray">/ {totals?.requiredSupervisors ?? 0} req</span>
+              </p>
+              <p className="text-xs text-slategray">
+                Supervisor Vacancies: <b className={(totals?.supervisorVacancies ?? 0) > 0 ? "text-amber-700" : "text-emerald-700"}>{totals?.supervisorVacancies ?? 0}</b>
+              </p>
+            </Card>
+            <Card className="p-3.5">
+              <p className="text-[11px] font-semibold uppercase text-slategray">Total Vacancies</p>
+              <p className={`mt-1 text-xl font-bold ${(totals?.totalVacancies ?? 0) > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                {totals?.totalVacancies ?? 0}
+              </p>
+              <p className="text-xs text-slategray">Across {totals?.sites ?? 0} active site(s)</p>
+            </Card>
+            <Card className="p-3.5">
+              <p className="text-[11px] font-semibold uppercase text-slategray">Pending Shift Assignment</p>
+              <p className="mt-1 text-xl font-bold text-navy">{totals?.pendingShiftCount ?? 0}</p>
+              <p className="text-xs text-slategray">Click any calendar date below to manage shifts</p>
+            </Card>
+          </div>
+
           <Card className="overflow-x-auto p-0">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-navy/10 bg-slate-50 text-xs uppercase text-slategray">
+            <div className="flex items-center justify-between border-b border-navy/10 px-4 py-2.5">
+              <h3 className="text-sm font-bold text-navy">Client &amp; Site Assignment Summary</h3>
+              <span className="text-xs text-slategray">{siteSummaries.length} active site(s)</span>
+            </div>
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-navy/10 bg-slate-50 uppercase text-slategray">
                 <tr>
-                  <th className="px-4 py-3">Employee</th>
-                  <th className="px-4 py-3">Client &amp; Site</th>
-                  <th className="px-4 py-3">Shift Timing</th>
-                  <th className="px-4 py-3">Effective Period</th>
-                  <th className="px-4 py-3">Occurrences</th>
-                  <th className="px-4 py-3">Action</th>
+                  <th className="px-4 py-2.5">Client</th>
+                  <th className="px-4 py-2.5">Site &amp; Contract</th>
+                  <th className="px-4 py-2.5">Guards (Asg / Req)</th>
+                  <th className="px-4 py-2.5">Supervisors (Asg / Req)</th>
+                  <th className="px-4 py-2.5">Vacancies</th>
+                  <th className="px-4 py-2.5">Reporting Supervisor(s)</th>
+                  <th className="px-4 py-2.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-navy/10">
-                {shiftGroupsSummary.map((g: any, idx: number) => (
-                  <tr key={`${g.group_key}-${idx}`} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-navy">{g.employee_name || "Uncovered"}</p>
-                      <p className="font-mono text-xs text-slategray">{g.employee_code || "—"} {g.designation ? `· ${g.designation}` : ""}</p>
+                {siteSummaries.map((row) => (
+                  <tr key={row.site_id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-2.5">
+                      <p className="font-semibold text-navy">{row.client_name}</p>
+                      <p className="font-mono text-[11px] text-slategray">{row.client_code}</p>
                     </td>
-                    <td className="px-4 py-3 text-xs">
-                      <p className="font-semibold text-navy">{g.client_name}</p>
-                      <p className="text-slategray">{g.site_name} · Sup: {g.supervisor_name || "Admin"}</p>
+                    <td className="px-4 py-2.5">
+                      <p className="font-semibold text-navy">{row.site_name}</p>
+                      <p className="font-mono text-[11px] text-slategray">{row.contract_code || "No active contract"}</p>
                     </td>
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-navy">{g.shift_name || `${g.start_time}–${g.end_time}`}</p>
-                      <div className="flex items-center gap-1.5 font-mono text-xs text-royal">
-                        <span>{g.start_time}–{g.end_time}</span>
-                        {g.is_overnight && <Badge variant="warning">Overnight</Badge>}
-                      </div>
+                    <td className="px-4 py-2.5 font-mono font-semibold text-navy">
+                      {row.assigned_guards} / {row.required_guards}
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-slategray">
-                      {g.effective_start_date} → {g.effective_end_date}
+                    <td className="px-4 py-2.5 font-mono font-semibold text-navy">
+                      {row.assigned_supervisors} / {row.required_supervisors}
                     </td>
-                    <td className="px-4 py-3 text-xs">
-                      <Badge variant="default">{g.occurrence_count} shifts</Badge>
+                    <td className="px-4 py-2.5">
+                      {row.total_vacancies > 0 ? (
+                        <Badge variant="warning">{row.total_vacancies} open</Badge>
+                      ) : (
+                        <Badge variant="success">Full</Badge>
+                      )}
                     </td>
-                    <td className="px-4 py-3">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          if (g.employee_id) setEmployeeId(g.employee_id);
-                          setPresentationMode("occurrences");
-                          setPage(1);
-                        }}
-                      >
-                        View Shifts
-                      </Button>
+                    <td className="px-4 py-2.5 text-slategray">
+                      {row.supervisors.length > 0 ? row.supervisors.map((s) => s.label).join(", ") : "Admin-managed"}
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      {can("rosters", "create") && row.contract_id && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setBuilderClientId(row.client_id);
+                            setBuilderContractId(row.contract_id || "");
+                            setBuilderSiteId(row.site_id);
+                            setShowBuilder(true);
+                          }}
+                        >
+                          Add Shift
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}
+                {siteSummaries.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-6 text-center text-slategray">
+                      No active client sites match the selected filters.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </Card>
-        ) : groupedBlocks.length === 0 ? (
-          <Card className="p-8 text-center text-sm text-slategray">
-            No scheduled shifts found for the selected filters. Click <b>Add Shift</b> above to create shift groups.
-          </Card>
-        ) : (
-          <div className="space-y-4">
-            {groupedBlocks.map(({ key, meta, items }) => {
-              const duration = calcDurationMins(meta.start_time, meta.end_time);
-              const overnight = Boolean(meta.is_overnight);
-              const weeklyOff = formatWeeklyOffSummary(meta.working_days);
-              return (
-                <Card key={key} className="space-y-3 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-navy/10 pb-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="default" className="gap-1">
-                          <Calendar className="h-3 w-3" /> {meta.shift_date}
-                        </Badge>
-                        <span className="text-sm font-bold text-navy">
-                          {meta.name || `${meta.start_time}–${meta.end_time}`}
-                        </span>
-                        <span className="font-mono text-xs font-semibold text-royal">
-                          {meta.start_time} – {meta.end_time}
-                        </span>
-                        {overnight && (
-                          <Badge variant="warning" className="gap-1">
-                            <Moon className="h-3 w-3" /> Overnight
-                          </Badge>
-                        )}
-                        <span className="text-xs text-slategray">
-                          ({formatMinutesLabel(duration)}{meta.break_minutes ? `, ${meta.break_minutes}m break` : ""})
-                        </span>
-                      </div>
-                      <p className="text-xs text-slategray">
-                        Client: <b className="text-navy">{meta.client_name}</b> · Site: <b className="text-navy">{meta.site_name}</b> ·
-                        Supervisor: <b className="text-navy">{meta.supervisor_name || "Admin-managed"}</b> ·
-                        Weekly Off: <b className="text-navy">{weeklyOff}</b>
-                        {meta.effective_start_date && (
-                          <> · Effective: <span className="font-mono">{meta.effective_start_date} → {meta.effective_end_date || meta.effective_start_date}</span></>
-                        )}
-                      </p>
-                    </div>
-                    <Badge variant="success" className="gap-1">
-                      <Users className="h-3 w-3" /> {items.length} Employee{items.length > 1 ? "s" : ""}
-                    </Badge>
-                  </div>
 
-                  <div className="divide-y divide-navy/10">
-                    {items.map((sh) => {
-                      const canModify = String(sh.shift_date).slice(0, 10) >= today && sh.status === "scheduled";
-                      return (
-                        <div key={sh.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
-                          <div className="flex items-center gap-2.5">
-                            {sh.employee_photo_url ? (
-                              <img src={sh.employee_photo_url} alt="" className="h-8 w-8 rounded-full object-cover" />
-                            ) : (
-                              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-navy/10 text-[11px] font-bold text-navy">
-                                {(sh.employee_name || "UN").slice(0, 2).toUpperCase()}
-                              </div>
-                            )}
-                            <div>
-                              <p className="font-semibold text-navy">
-                                {sh.employee_name || <span className="text-rose-600">UNCOVERED</span>}
-                                {sh.employee_code && <span className="ml-1.5 font-mono text-slategray">{sh.employee_code}</span>}
-                              </p>
-                              <p className="text-slategray">{sh.designation || "Guard"}{sh.instructions ? ` · ${sh.instructions}` : ""}</p>
+          {/* Monthly IST Duty Calendar */}
+          <Card className="space-y-4 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-navy">
+                  Duty Calendar — {formatMonthLabel(selectedMonth)} <span className="text-xs font-normal text-slategray">(IST Duty Dates)</span>
+                </h3>
+                <p className="text-xs text-slategray">
+                  Select any date to inspect Day &amp; Night shifts, guard coverage, reporting supervisor, live duty status, and manage shifts in one modal.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Button size="sm" variant="outline" onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))} aria-label="Previous month">
+                  <ChevronLeft className="h-4 w-4" /> Prev
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setSelectedMonth(currentMonthIST())}>
+                  Current Month
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))} aria-label="Next month">
+                  Next <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-7 gap-2 text-center text-[11px] font-bold uppercase tracking-wide text-slategray">
+              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
+                <div key={d} className="py-1">{d}</div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-2">
+              {calendarCells.map((dateStr, idx) => {
+                if (!dateStr) {
+                  return <div key={`empty-${idx}`} className="min-h-[88px] rounded-xl border border-dashed border-navy/10 bg-slate-50/40" />;
+                }
+                const info = dayCountsMap.get(dateStr);
+                const isToday = dateStr === today;
+                const isSelected = dateStr === selectedDate;
+                const dayNum = Number(dateStr.slice(8, 10));
+                return (
+                  <button
+                    key={dateStr}
+                    type="button"
+                    data-calendar-date={dateStr}
+                    onClick={() => openDateModal(dateStr)}
+                    className={`flex min-h-[88px] flex-col justify-between rounded-xl border p-2 text-left transition hover:border-royal hover:bg-royal/5 ${
+                      isSelected
+                        ? "border-royal bg-royal/10 ring-2 ring-royal/30"
+                        : isToday
+                          ? "border-royal/60 bg-amber-50/40"
+                          : "border-navy/15 bg-white"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className={`text-xs font-bold ${isToday ? "rounded bg-royal px-1.5 py-0.5 text-white" : "text-navy"}`}>
+                        {dayNum}
+                      </span>
+                      {info ? (
+                        <Badge variant="default" className="px-1.5 py-0 text-[10px]">
+                          {info.total_shifts} shift{info.total_shifts === 1 ? "" : "s"}
+                        </Badge>
+                      ) : (
+                        <span className="text-[10px] text-slategray/60">—</span>
+                      )}
+                    </div>
+                    {info ? (
+                      <div className="mt-1 space-y-1 text-[10px]">
+                        <div className="flex flex-wrap gap-1">
+                          {info.day_shifts > 0 && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-sky-100 px-1.5 py-0.5 font-semibold text-sky-800">
+                              <Sun className="h-2.5 w-2.5" /> {info.day_shifts}
+                            </span>
+                          )}
+                          {info.night_shifts > 0 && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-indigo-100 px-1.5 py-0.5 font-semibold text-indigo-800">
+                              <Moon className="h-2.5 w-2.5" /> {info.night_shifts}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between text-slategray">
+                          <span>{info.unique_guards}G · {info.unique_supervisors}S</span>
+                          {info.uncovered_shifts > 0 && (
+                            <span className="font-bold text-rose-600">{info.uncovered_shifts} uncov</span>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="text-[10px] text-slategray/70">No shifts</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+        </>
+      )}
+
+      {/* Single Selected Date Modal */}
+      {selectedDate && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Duty Roster for ${selectedDate}`}
+        >
+          <Card className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden bg-white p-0 shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-navy/10 bg-slate-50 px-5 py-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Calendar className="h-4 w-4 text-royal" />
+                  <h2 className="text-base font-bold text-navy">
+                    Duty Shifts — {formatDateIST(selectedDate)} <span className="font-mono text-xs text-slategray">({selectedDate} IST)</span>
+                  </h2>
+                  {selectedDate === today && <Badge variant="success">Today (IST)</Badge>}
+                </div>
+                {Number(dateShiftsQuery.data?.incomingOvernightCount || 0) > 0 && (
+                  <p className="mt-1 flex items-center gap-1 text-xs text-indigo-700">
+                    <Moon className="h-3.5 w-3.5" />
+                    {dateShiftsQuery.data?.incomingOvernightCount} overnight shift(s) from the previous IST duty date cross midnight and finish this morning (attributed to their start duty date).
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {can("rosters", "create") && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      if (!builderClientId && clientId) setBuilderClientId(clientId);
+                      if (!builderSiteId && siteId) setBuilderSiteId(siteId);
+                      setGroups([{ ...createEmptyShiftGroup(selectedDate, selectedDate, "08:00", "20:00"), recurring: false }]);
+                      setShowBuilder(true);
+                      closeDateModal();
+                    }}
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" /> Add Shift on {selectedDate}
+                  </Button>
+                )}
+                <Button size="icon" variant="ghost" onClick={closeDateModal} aria-label="Close modal">
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+
+            {/* Modal Tabs: All Shifts | Day Shift | Night Shift */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-navy/10 px-5 py-2.5">
+              <div className="flex flex-wrap gap-1.5">
+                <Button size="sm" variant={modalTab === "all" ? "default" : "outline"} onClick={() => setModalTab("all")}>
+                  All Shifts ({dateShifts.length})
+                </Button>
+                <Button size="sm" variant={modalTab === "day" ? "default" : "outline"} onClick={() => setModalTab("day")}>
+                  <Sun className="mr-1 h-3.5 w-3.5" /> Day Shift ({dayShifts.length})
+                </Button>
+                <Button size="sm" variant={modalTab === "night" ? "default" : "outline"} onClick={() => setModalTab("night")}>
+                  <Moon className="mr-1 h-3.5 w-3.5" /> Night Shift ({nightShifts.length})
+                </Button>
+              </div>
+              <span className="text-xs text-slategray">
+                Showing {visibleModalShifts.length} shift{visibleModalShifts.length === 1 ? "" : "s"}
+              </span>
+            </div>
+
+            {/* Modal Scrollable Shift Content */}
+            <div className="flex-1 space-y-3 overflow-y-auto p-5">
+              {dateShiftsQuery.isLoading ? (
+                <ListSkeleton rows={4} />
+              ) : dateShiftsQuery.error ? (
+                <Card className="border-rose-300 bg-rose-50 p-4 text-xs text-rose-700">
+                  {(dateShiftsQuery.error as Error).message}
+                </Card>
+              ) : visibleModalShifts.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-navy/15 p-8 text-center text-sm text-slategray">
+                  No shifts match this tab on {selectedDate}.
+                </div>
+              ) : (
+                visibleModalShifts.map((sh: any) => {
+                  const canModify = String(sh.shift_date).slice(0, 10) >= today && sh.status === "scheduled";
+                  const isEditingThis = editShift?.id === sh.id;
+                  const isReplacingThis = replaceShift?.id === sh.id;
+                  const isAssigningSupThis = assignSupShift?.id === sh.id;
+                  const duration = calcDurationMins(sh.start_time, sh.end_time);
+
+                  return (
+                    <div key={sh.id} className="space-y-3 rounded-xl border border-navy/15 bg-white p-4 shadow-sm">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                          {sh.employee_photo_url ? (
+                            <img src={sh.employee_photo_url} alt="" className="h-10 w-10 rounded-full object-cover" />
+                          ) : (
+                            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-navy/10 text-xs font-bold text-navy">
+                              {(sh.employee_name || "UN").slice(0, 2).toUpperCase()}
                             </div>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <StatusBadge status={sh.uncovered ? "warning" : sh.status} label={sh.uncovered ? "Uncovered" : sh.status} />
-                            {can("rosters", "edit") && canModify && (
-                              <>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => {
-                                    setEditShift(sh);
-                                    setEditName(sh.name || `${sh.start_time}–${sh.end_time}`);
-                                    setEditStart(sh.start_time);
-                                    setEditEnd(sh.end_time);
-                                    setEditBreak(Number(sh.break_minutes || 0));
-                                    setEditInst(sh.instructions || "");
-                                  }}
-                                >
-                                  Edit Shift
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => {
-                                    setReplaceShift(sh);
-                                    setReplaceEmpId("");
-                                  }}
-                                >
-                                  <RefreshCw className="mr-1 h-3 w-3" /> Replace Guard
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="text-rose-600"
-                                  onClick={() => cancelShiftMut.mutate(sh.id)}
-                                >
-                                  Cancel
-                                </Button>
-                              </>
-                            )}
+                          )}
+                          <div className="space-y-1 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-navy">
+                                {sh.employee_name || <span className="text-rose-600">UNCOVERED GUARD</span>}
+                              </span>
+                              {sh.employee_code && <span className="font-mono text-slategray">{sh.employee_code}</span>}
+                              <StatusBadge
+                                status={dutyStatusVariant(sh.duty_status || sh.status)}
+                                label={sh.duty_status_label || sh.status}
+                              />
+                              {sh.is_overnight && (
+                                <Badge variant="warning" className="gap-1">
+                                  <Moon className="h-3 w-3" /> Overnight (Ends {sh.ends_on_date} {sh.end_time} IST)
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-slategray">
+                              <b className="text-navy">{sh.client_name}</b> · {sh.site_name} ·{" "}
+                              <span className="inline-flex items-center gap-1">
+                                <ShieldCheck className="h-3 w-3 text-royal" />
+                                Reporting Supervisor: <b className="text-navy">{sh.supervisor_name || "Admin-managed"}</b>
+                              </span>
+                            </p>
+                            <p className="flex flex-wrap items-center gap-2 font-mono text-royal">
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3 w-3" /> {sh.name || "Duty Shift"}: <b>{sh.start_time} – {sh.end_time} IST</b> ({formatMinutesLabel(duration)}{sh.break_minutes ? `, ${sh.break_minutes}m break` : ""})
+                              </span>
+                              {sh.check_in_at && <span className="text-emerald-700">In: {formatTimeIST(sh.check_in_at)}</span>}
+                              {sh.check_out_at && <span className="text-navy">Out: {formatTimeIST(sh.check_out_at)}</span>}
+                            </p>
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                </Card>
-              );
-            })}
-            {rosterPagination && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-navy/10 bg-slate-50 px-4 py-2.5 text-xs text-slategray">
-                <span>
-                  Showing {rosterPagination.total === 0 ? 0 : (rosterPagination.page - 1) * rosterPagination.pageSize + 1}–{Math.min(rosterPagination.total, rosterPagination.page * rosterPagination.pageSize)} of {rosterPagination.total} shifts
-                </span>
-                <div className="flex items-center gap-2">
-                  <select
-                    className="h-7 rounded border border-navy/15 bg-white px-1.5 text-xs"
-                    value={pageSize}
-                    onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
-                  >
-                    {[10, 25, 50, 100].map((sz) => (
-                      <option key={sz} value={sz}>{sz} / page</option>
-                    ))}
-                  </select>
-                  <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Previous</Button>
-                  <Button size="sm" variant="outline" disabled={!rosterPagination.hasMore} onClick={() => setPage((p) => p + 1)}>Next</Button>
-                </div>
-              </div>
-            )}
-          </div>
-        )
+
+                        {can("rosters", "edit") && canModify && (
+                          <div className="flex flex-wrap gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setReplaceShift(null);
+                                setAssignSupShift(null);
+                                setEditShift(sh);
+                                setEditName(sh.name || `${sh.start_time}–${sh.end_time}`);
+                                setEditStart(sh.start_time);
+                                setEditEnd(sh.end_time);
+                                setEditBreak(Number(sh.break_minutes || 0));
+                                setEditInst(sh.instructions || "");
+                              }}
+                            >
+                              Edit Shift
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setEditShift(null);
+                                setAssignSupShift(null);
+                                setReplaceShift(sh);
+                                setReplaceEmpId("");
+                              }}
+                            >
+                              <RefreshCw className="mr-1 h-3 w-3" /> Replace Guard
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setEditShift(null);
+                                setReplaceShift(null);
+                                setAssignSupShift(sh);
+                                setAssignSupId(sh.supervisor_id || "");
+                                setAssignSupApplyAll(false);
+                              }}
+                            >
+                              <UserCheck className="mr-1 h-3 w-3" /> Assign Supervisor
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="text-rose-600"
+                              onClick={() => cancelShiftMut.mutate(sh.id)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+
+                      {isEditingThis && (
+                        <div className="space-y-2 rounded-lg border border-royal/30 bg-royal/5 p-3 text-xs">
+                          <div className="flex items-center justify-between font-bold text-navy">
+                            <span>Edit Shift — {sh.employee_name || "Uncovered"} ({sh.shift_date})</span>
+                            <Button size="sm" variant="ghost" onClick={() => setEditShift(null)}>Close</Button>
+                          </div>
+                          <div className="grid gap-2 md:grid-cols-5">
+                            <Input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Shift Name" className="bg-white md:col-span-2" />
+                            <Input type="time" value={editStart} onChange={(e) => setEditStart(e.target.value)} className="bg-white" />
+                            <Input type="time" value={editEnd} onChange={(e) => setEditEnd(e.target.value)} className="bg-white" />
+                            <Input type="number" min={0} value={editBreak} onChange={(e) => setEditBreak(Number(e.target.value || 0))} placeholder="Break min" className="bg-white" />
+                          </div>
+                          <Input value={editInst} onChange={(e) => setEditInst(e.target.value)} placeholder="Duty instructions" className="bg-white" />
+                          <div className="flex justify-end gap-2">
+                            <Button size="sm" variant="outline" onClick={() => setEditShift(null)}>Cancel</Button>
+                            <Button size="sm" disabled={editShiftMut.isPending} onClick={() => editShiftMut.mutate()}>Save Shift Changes</Button>
+                          </div>
+                        </div>
+                      )}
+
+                      {isReplacingThis && (
+                        <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs">
+                          <div className="flex items-center justify-between font-bold text-navy">
+                            <span>Replace Guard on {sh.start_time}–{sh.end_time} Shift</span>
+                            <Button size="sm" variant="ghost" onClick={() => setReplaceShift(null)}>Close</Button>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <select
+                              className="h-9 min-w-[240px] flex-1 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
+                              value={replaceEmpId}
+                              onChange={(e) => setReplaceEmpId(e.target.value)}
+                            >
+                              <option value="">Select replacement guard deployed at {sh.site_name} *</option>
+                              {(replaceEligibleQuery.data?.employees || [])
+                                .filter((e: any) => !e.is_supervisor && e.id !== sh.employee_id && e.already_assigned)
+                                .map((e: any) => (
+                                  <option key={e.id} value={e.id}>
+                                    {e.full_name} ({e.employee_code}) — {e.designation}
+                                  </option>
+                                ))}
+                            </select>
+                            <Button size="sm" disabled={!replaceEmpId || replaceGuardMut.isPending} onClick={() => replaceGuardMut.mutate()}>
+                              Confirm Replacement
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+
+                      {isAssigningSupThis && (
+                        <div className="space-y-2 rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 text-xs">
+                          <div className="flex items-center justify-between font-bold text-navy">
+                            <span>Assign Reporting Supervisor — {sh.employee_name || "Shift"} @ {sh.site_name}</span>
+                            <Button size="sm" variant="ghost" onClick={() => setAssignSupShift(null)}>Close</Button>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              className="h-9 min-w-[240px] flex-1 rounded-lg border border-navy/15 bg-white px-2.5 text-sm"
+                              value={assignSupId}
+                              onChange={(e) => setAssignSupId(e.target.value)}
+                            >
+                              <option value="">Admin-Managed (No Reporting Supervisor)</option>
+                              {supervisorDirectory.map((sup) => (
+                                <option key={sup.id} value={sup.id}>
+                                  {sup.full_name} ({sup.employee_code})
+                                </option>
+                              ))}
+                            </select>
+                            <label className="flex items-center gap-1.5 text-xs text-navy">
+                              <input
+                                type="checkbox"
+                                checked={assignSupApplyAll}
+                                onChange={(e) => setAssignSupApplyAll(e.target.checked)}
+                              />
+                              Apply to future shifts of this deployment
+                            </label>
+                            <Button size="sm" disabled={assignSupervisorMut.isPending} onClick={() => assignSupervisorMut.mutate()}>
+                              Save Supervisor
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </Card>
+        </div>
       )}
     </div>
   );

@@ -418,10 +418,16 @@ async function runBrowserSuite() {
       checkExpr: `document.body.innerText.trim().length > 50`,
     });
 
-    await runBrowserCheck("Admin Duty Roster renders Grouped Schedules & Pagination (BUG-013)", "admin-rosters", {
+    await runBrowserCheck("Admin Duty Roster shows Compact Summary & Calendar without bulk daily rows", "admin-rosters", {
       token: adminToken,
       path: "/app/admin/rosters",
-      checkExpr: `document.body.innerText.includes('Grouped Schedules') && document.body.innerText.includes('Clear Filters') && document.body.innerText.includes('Deepak Verma')`,
+      checkExpr: `document.body.innerText.includes('Client & Site Assignment Summary') && document.body.innerText.includes('Duty Calendar') && document.body.innerText.includes('QA Apex Tower') && document.body.innerText.includes('Clear Filters') && !document.body.innerText.includes('Deepak Verma')`,
+    });
+
+    await runBrowserCheck("Admin Duty Roster Selected Date Modal shows Day/Night Tabs & Actions", "admin-roster-date-modal", {
+      token: adminToken,
+      path: `/app/admin/rosters?date=${encodeURIComponent(todayIst)}`,
+      checkExpr: `document.body.innerText.includes('All Shifts') && document.body.innerText.includes('Day Shift') && document.body.innerText.includes('Night Shift') && document.body.innerText.includes('Deepak Verma') && document.body.innerText.includes('20:00') && document.body.innerText.includes('Edit Shift') && document.body.innerText.includes('Replace Guard') && document.body.innerText.includes('Assign Supervisor')`,
     });
 
     await runBrowserCheck("Admin Clients table shows unified manpower coverage columns", "admin-clients", {
