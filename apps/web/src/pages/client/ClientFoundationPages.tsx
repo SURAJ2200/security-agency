@@ -10,6 +10,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { FormSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 
 export function ClientOrganizationPage() {
@@ -272,7 +273,16 @@ export function ClientOrganizationPage() {
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => archiveContactMutation.mutate({ id: ct.id, status: ct.status === "archived" ? "active" : "archived" })}
+                        onClick={async () => {
+                          const nextStatus = ct.status === "archived" ? "active" : "archived";
+                          const ok = await confirmAction({
+                            title: nextStatus === "archived" ? "Archive Client Contact" : "Restore Client Contact",
+                            description: `${nextStatus === "archived" ? "Archive" : "Restore"} contact "${ct.name}"?`,
+                            confirmText: nextStatus === "archived" ? "Archive" : "Restore",
+                            variant: nextStatus === "archived" ? "warning" : "default",
+                          });
+                          if (ok) archiveContactMutation.mutate({ id: ct.id, status: nextStatus });
+                        }}
                       >
                         {ct.status === "archived" ? "Restore" : "Archive"}
                       </Button>

@@ -12,6 +12,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DashboardSkeleton, ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -446,7 +447,21 @@ export function VerificationPage() {
         row.original.status !== "verified" && can("employees", "approve") ? (
           <div className="flex gap-1">
             <Button size="sm" onClick={() => reviewMutation.mutate({ id: row.original.id, status: "verified" })}>Verify</Button>
-            <Button size="sm" variant="outline" onClick={() => reviewMutation.mutate({ id: row.original.id, status: "rejected" })}>Reject</Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                const ok = await confirmAction({
+                  title: "Reject Verification Check",
+                  description: `Reject ${row.original.verification_type} verification for ${row.original.full_name} (${row.original.employee_code})?`,
+                  confirmText: "Reject Verification",
+                  variant: "danger",
+                });
+                if (ok) reviewMutation.mutate({ id: row.original.id, status: "rejected" });
+              }}
+            >
+              Reject
+            </Button>
           </div>
         ) : null,
     },
@@ -641,7 +656,20 @@ export function EmployeeExitPage() {
       header: "Action",
       cell: ({ row }) =>
         row.original.status !== "completed" && can("employees", "approve") ? (
-          <Button size="sm" onClick={() => completeMutation.mutate(row.original.id)}>Complete Clearance & Exit</Button>
+          <Button
+            size="sm"
+            onClick={async () => {
+              const ok = await confirmAction({
+                title: "Complete Clearance & Employee Exit",
+                description: `Finalize exit for ${row.original.full_name} (${row.original.employee_code})? Access will be deactivated while historical records remain preserved.`,
+                confirmText: "Complete Exit",
+                variant: "danger",
+              });
+              if (ok) completeMutation.mutate(row.original.id);
+            }}
+          >
+            Complete Clearance & Exit
+          </Button>
         ) : null,
     },
   ];

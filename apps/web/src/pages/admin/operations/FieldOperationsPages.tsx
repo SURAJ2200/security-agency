@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -198,7 +199,18 @@ export function CorrectiveActionsPage() {
       header: "Action",
       cell: ({ row }) =>
         row.original.status !== "verified_closed" && can("operations", "approve") ? (
-          <Button size="sm" onClick={() => closeMutation.mutate(row.original.id)}>
+          <Button
+            size="sm"
+            onClick={async () => {
+              const ok = await confirmAction({
+                title: "Verify & Close Corrective Action",
+                description: `Verify and close corrective action ${row.original.action_code}?`,
+                confirmText: "Verify & Close",
+                variant: "default",
+              });
+              if (ok) closeMutation.mutate(row.original.id);
+            }}
+          >
             <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Verify & Close
           </Button>
         ) : null,

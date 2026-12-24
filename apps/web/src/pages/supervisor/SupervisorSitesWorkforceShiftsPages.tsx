@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { useSubmissionLock } from "@/lib/submission-lock";
 import { translateSupStatus } from "@/lib/supervisor-i18n";
@@ -1093,7 +1094,15 @@ export function SupervisorDutyShiftsPage() {
                             size="sm"
                             variant="ghost"
                             className="text-red-600"
-                            onClick={() => cancelShiftMut.mutate(sh.id)}
+                            onClick={async () => {
+                              const ok = await confirmAction({
+                                title: "Cancel Guard Shift",
+                                description: `Cancel shift (${sh.start_time}–${sh.end_time}) for ${sh.employee_name || "assigned guard"}?`,
+                                confirmText: "Cancel Shift",
+                                variant: "danger",
+                              });
+                              if (ok) cancelShiftMut.mutate(sh.id);
+                            }}
                           >
                             Cancel
                           </Button>

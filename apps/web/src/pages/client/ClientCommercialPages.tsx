@@ -11,6 +11,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 
 function clientQueryParams(selectedClientId?: string | null, extra?: Record<string, string | undefined>) {
@@ -1005,7 +1006,15 @@ export function ClientQuotationsPage() {
                   size="sm"
                   variant="danger"
                   disabled={respondMut.isPending}
-                  onClick={() => respondMut.mutate({ id: selected.id, action: "reject" })}
+                  onClick={async () => {
+                    const ok = await confirmAction({
+                      title: "Reject Quotation",
+                      description: `Reject quotation ${selected.quotation_number || selected.id}?`,
+                      confirmText: "Reject Quotation",
+                      variant: "danger",
+                    });
+                    if (ok) respondMut.mutate({ id: selected.id, action: "reject" });
+                  }}
                 >
                   <XCircle className="h-4 w-4" />
                   Reject
@@ -1312,8 +1321,14 @@ export function ClientContractsPage() {
                   !signatureConsent ||
                   signMut.isPending
                 }
-                onClick={() => {
-                  if (window.confirm("Confirm signing this agreement?")) {
+                onClick={async () => {
+                  const ok = await confirmAction({
+                    title: "Confirm Agreement Signature",
+                    description: "Confirm signing this agreement? Your digital signature timestamp will be recorded.",
+                    confirmText: "Confirm & Sign",
+                    variant: "info",
+                  });
+                  if (ok) {
                     signMut.mutate();
                   }
                 }}

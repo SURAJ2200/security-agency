@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -54,7 +55,21 @@ export function AllIncidentsPage() {
             {row.original.status !== "resolved" && (
               <Button size="sm" onClick={() => statusMutation.mutate({ id: row.original.id, status: "resolved" })}>Resolve</Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => statusMutation.mutate({ id: row.original.id, status: "closed" })}>Close</Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                const ok = await confirmAction({
+                  title: "Close Security Incident",
+                  description: `Close security incident (${row.original.category})? Closed incidents are locked from routine edits.`,
+                  confirmText: "Close Incident",
+                  variant: "warning",
+                });
+                if (ok) statusMutation.mutate({ id: row.original.id, status: "closed" });
+              }}
+            >
+              Close
+            </Button>
           </div>
         ) : null,
     },
@@ -168,7 +183,24 @@ export function SupportTicketsPage() {
     {
       id: "actions",
       header: "Action",
-      cell: ({ row }) => row.original.status !== "closed" ? <Button size="sm" variant="outline" onClick={() => closeMutation.mutate(row.original.id)}>Close Ticket</Button> : null,
+      cell: ({ row }) =>
+        row.original.status !== "closed" ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={async () => {
+              const ok = await confirmAction({
+                title: "Close Support Ticket",
+                description: `Close ticket "${row.original.subject}" as resolved?`,
+                confirmText: "Close Ticket",
+                variant: "warning",
+              });
+              if (ok) closeMutation.mutate(row.original.id);
+            }}
+          >
+            Close Ticket
+          </Button>
+        ) : null,
     },
   ];
   return (

@@ -6,6 +6,7 @@ import App from "./App";
 import { AuthProvider } from "./lib/auth";
 import { AppModeProvider } from "./lib/app-mode";
 import { ToastProvider } from "@/components/ui/toast";
+import { ConfirmModalProvider } from "@/components/ui/confirm-modal";
 import "./index.css";
 
 // Remove the retired API cache without touching offline app assets.
@@ -85,7 +86,9 @@ createRoot(container!).render(
         <AuthProvider>
           <AppModeProvider>
             <ToastProvider>
-              <App />
+              <ConfirmModalProvider>
+                <App />
+              </ConfirmModalProvider>
             </ToastProvider>
           </AppModeProvider>
         </AuthProvider>

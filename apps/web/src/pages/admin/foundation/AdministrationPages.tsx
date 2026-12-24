@@ -12,6 +12,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { FormSkeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -168,7 +169,15 @@ export function AdminUsersPage() {
               variant="ghost"
               size="sm"
               className="gap-1"
-              onClick={() => revokeMutation.mutate(row.original.id)}
+              onClick={async () => {
+                const ok = await confirmAction({
+                  title: "Revoke Active Sessions",
+                  description: `Sign out all active sessions for ${row.original.full_name || row.original.email}?`,
+                  confirmText: "Revoke Sessions",
+                  variant: "warning",
+                });
+                if (ok) revokeMutation.mutate(row.original.id);
+              }}
             >
               <KeyRound className="h-3.5 w-3.5" /> Revoke Sessions
             </Button>

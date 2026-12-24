@@ -12,6 +12,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DashboardSkeleton, ListSkeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { downloadTablePdf } from "@/lib/tablePdf";
 
@@ -434,7 +435,19 @@ export function DynamicEmployeeModulePage() {
                           </Button>
                         )}
                         {actions.includes("reject") && r.status === "pending" && (
-                          <Button size="sm" variant="danger" onClick={() => leaveDecisionMut.mutate({ id: r.id, decision: "reject" })}>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={async () => {
+                              const ok = await confirmAction({
+                                title: "Reject Leave Request",
+                                description: "Reject this employee leave request?",
+                                confirmText: "Reject Leave",
+                                variant: "danger",
+                              });
+                              if (ok) leaveDecisionMut.mutate({ id: r.id, decision: "reject" });
+                            }}
+                          >
                             <XCircle className="h-3.5 w-3.5" />
                             Reject
                           </Button>

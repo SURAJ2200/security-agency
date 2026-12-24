@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { toast } from "@/components/ui/toast";
+import { promptAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { downloadTablePdf } from "@/lib/tablePdf";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -523,10 +524,17 @@ export function ContactEnquiriesPage() {
                         className="h-10 w-full rounded border border-slate-200 bg-white px-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                         value={selectedEnquiry.status}
                         disabled={statusMutation.isPending}
-                        onChange={(e) => {
+                        onChange={async (e) => {
                           const nextStatus = e.target.value;
                           if (nextStatus === "lost") {
-                            const reason = window.prompt("Reason for closing this enquiry as lost:");
+                            const reason = await promptAction({
+                              title: "Mark Enquiry as Lost",
+                              description: "Provide the reason for closing this enquiry as lost.",
+                              inputLabel: "Lost Reason",
+                              placeholder: "Reason for closing as lost...",
+                              variant: "warning",
+                              confirmText: "Close as Lost",
+                            });
                             if (!reason?.trim()) return;
                             statusMutation.mutate({ id: selectedEnquiry.id, status: nextStatus, lostReason: reason.trim() });
                           } else {

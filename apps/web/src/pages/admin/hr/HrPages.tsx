@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -56,7 +57,21 @@ export function LeaveRequestsPage() {
         row.original.status === "pending" && can("hr", "approve") ? (
           <div className="flex gap-1">
             <Button size="sm" onClick={() => reviewMutation.mutate({ id: row.original.id, status: "approved" })}>Approve</Button>
-            <Button size="sm" variant="outline" onClick={() => reviewMutation.mutate({ id: row.original.id, status: "rejected" })}>Reject</Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                const ok = await confirmAction({
+                  title: "Reject Leave Request",
+                  description: `Reject ${row.original.leave_type} leave request for ${row.original.full_name} (${row.original.start_date} → ${row.original.end_date})?`,
+                  confirmText: "Reject Leave",
+                  variant: "danger",
+                });
+                if (ok) reviewMutation.mutate({ id: row.original.id, status: "rejected" });
+              }}
+            >
+              Reject
+            </Button>
           </div>
         ) : null,
     },

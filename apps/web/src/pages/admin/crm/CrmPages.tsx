@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { DashboardSkeleton, ListSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { openQuotationPdfWindow } from "@/lib/quotationPdf";
 import { formatINR } from "@/lib/utils";
@@ -1888,7 +1889,20 @@ export function QuotationsPage() {
                 <Eye className="mr-1 h-3 w-3" /> View Contract
               </Button>
             ) : canApprove ? (
-              <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => approveMutation.mutate(q.id)}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-xs"
+                onClick={async () => {
+                  const ok = await confirmAction({
+                    title: "Approve Commercial Quotation",
+                    description: `Approve quotation ${q.quotation_number || q.id} for sending/conversion?`,
+                    confirmText: "Approve Quotation",
+                    variant: "default",
+                  });
+                  if (ok) approveMutation.mutate(q.id);
+                }}
+              >
                 <CheckCircle2 className="mr-1 h-3 w-3" /> Approve
               </Button>
             ) : canSend ? (

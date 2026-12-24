@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -257,7 +258,21 @@ export function SiteAssignmentsPage() {
       header: "Action",
       cell: ({ row }) =>
         row.original.status === "active" && can("deployments", "edit") ? (
-          <Button size="sm" variant="outline" onClick={() => releaseMutation.mutate(row.original.id)}>Release</Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={async () => {
+              const ok = await confirmAction({
+                title: "Release Site Assignment",
+                description: `Release ${row.original.full_name} from ${row.original.site_name} (${row.original.client_name})?`,
+                confirmText: "Release Assignment",
+                variant: "warning",
+              });
+              if (ok) releaseMutation.mutate(row.original.id);
+            }}
+          >
+            Release
+          </Button>
         ) : null,
     },
   ];

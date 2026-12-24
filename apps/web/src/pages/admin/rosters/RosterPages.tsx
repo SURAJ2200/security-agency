@@ -20,6 +20,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useSubmissionLock } from "@/lib/submission-lock";
@@ -947,7 +948,15 @@ export function DutyRosterPage() {
                               variant="ghost"
                               title="Cancel Shift"
                               className="h-7 gap-1 px-2 text-[11px] text-rose-600 hover:bg-rose-50 hover:text-rose-700 whitespace-nowrap"
-                              onClick={() => cancelShiftMut.mutate(sh.id)}
+                              onClick={async () => {
+                                const ok = await confirmAction({
+                                  title: "Cancel Scheduled Shift",
+                                  description: `Cancel shift (${sh.start_time}–${sh.end_time}) for ${sh.employee_name || "assigned guard"}?`,
+                                  confirmText: "Cancel Shift",
+                                  variant: "danger",
+                                });
+                                if (ok) cancelShiftMut.mutate(sh.id);
+                              }}
                             >
                               <X className="h-3 w-3" /> Cancel
                             </Button>

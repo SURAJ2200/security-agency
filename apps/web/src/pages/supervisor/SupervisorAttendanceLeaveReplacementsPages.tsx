@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
+import { confirmAction, promptAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { translateSupStatus } from "@/lib/supervisor-i18n";
 import { downloadTablePdf, parseCsvRows } from "@/lib/tablePdf";
@@ -712,7 +713,21 @@ export function SupervisorAttendancePage() {
                         <Button size="sm" variant="outline" onClick={() => corrReviewMut.mutate({ id: c.id, action: "recommend_approve", notes: "Verified operational duty" })}>
                           Recommend Approve
                         </Button>
-                        <Button size="sm" variant="outline" onClick={() => corrReviewMut.mutate({ id: c.id, action: "recommend_reject", notes: "No supporting duty presence" })}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            const notes = await promptAction({
+                              title: "Recommend Rejection",
+                              description: "Provide justification for recommending rejection of this correction request.",
+                              inputLabel: "Rejection Reason",
+                              initialValue: "No supporting duty presence",
+                              variant: "danger",
+                              confirmText: "Recommend Reject",
+                            });
+                            if (notes) corrReviewMut.mutate({ id: c.id, action: "recommend_reject", notes });
+                          }}
+                        >
                           Recommend Reject
                         </Button>
                         <Button size="sm" variant="outline" onClick={() => corrReviewMut.mutate({ id: c.id, action: "request_info", notes: "Please provide supervisor clarification" })}>
@@ -959,7 +974,19 @@ export function SupervisorLeavePage() {
             <Button size="sm" onClick={() => reviewMut.mutate({ id: selectedLeave.id, decision: "recommend_approve" })}>
               Recommend Approval
             </Button>
-            <Button size="sm" variant="outline" onClick={() => reviewMut.mutate({ id: selectedLeave.id, decision: "recommend_reject" })}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                const ok = await confirmAction({
+                  title: "Recommend Leave Rejection",
+                  description: `Recommend rejecting ${selectedLeave.leave_type} leave request?`,
+                  confirmText: "Recommend Reject",
+                  variant: "danger",
+                });
+                if (ok) reviewMut.mutate({ id: selectedLeave.id, decision: "recommend_reject" });
+              }}
+            >
               Recommend Rejection
             </Button>
             <Button size="sm" variant="outline" onClick={() => reviewMut.mutate({ id: selectedLeave.id, decision: "clarification" })}>

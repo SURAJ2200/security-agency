@@ -32,6 +32,17 @@ import {
 
 type TabId = "simulator" | "workflow" | "results" | "history";
 
+type QaModalState =
+  | null
+  | { kind: "reset_run"; targetRunId: string; startNew: boolean }
+  | { kind: "remove_run"; targetRunId: string; status: string; title: string }
+  | { kind: "reset_all_active" }
+  | { kind: "clear_all_history" }
+  | { kind: "safe_cleanup" }
+  | { kind: "prepare_test_data" }
+  | { kind: "save_scenario"; name: string; description: string }
+  | { kind: "reject_payroll"; reason: string };
+
 type ScenarioType =
   | "normal"
   | "late_check_in"
@@ -197,7 +208,8 @@ export function QaTestingLabPage() {
   const [resetResult, setResetResult] = useState<any>(null);
   const [resetError, setResetError] = useState<{ title: string; message: string } | null>(null);
   const [historySubTab, setHistorySubTab] = useState<"active" | "archived">("active");
-  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
+  const [modalState, setModalState] = useState<QaModalState>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [suiteReports, setSuiteReports] = useState<any[] | null>(null);
   const [preparePreview, setPreparePreview] = useState<any>(null);
   const [prepareCustomSalary, setPrepareCustomSalary] = useState<Record<string, { basicSalary: number; hra: number; overtimeHourlyRate: number }>>({});
@@ -431,6 +443,7 @@ export function QaTestingLabPage() {
       if (!idToRun) return;
       const res = await api<{ ok: boolean; stepOutcome: any; run: any }>(`/admin/qa-lab/runs/${idToRun}/step`, {
         method: "POST",
+        timeoutMs: 120_000,
         json: { stepKey, virtualClockAt, paymentPercent: extra?.paymentPercent },
       });
       setActiveRun(res.run);
@@ -454,6 +467,7 @@ export function QaTestingLabPage() {
       if (!idToRun) return;
       const res = await api<{ ok: boolean; run: any }>(`/admin/qa-lab/runs/${idToRun}/run-complete`, {
         method: "POST",
+        timeoutMs: 120_000,
         json: { remarks: "QA verified via complete flow" },
       });
       setActiveRun(res.run);
@@ -475,6 +489,7 @@ export function QaTestingLabPage() {
     try {
       const res = await api<{ ok: boolean; batchReports: any[] }>("/admin/qa-lab/run-all-scenarios", {
         method: "POST",
+        timeoutMs: 120_000,
         json: {
           clientId: clientId || undefined,
           siteId: siteId || undefined,
@@ -493,15 +508,22 @@ export function QaTestingLabPage() {
     }
   };
 
-  const handleResetPreview = async (targetRunId?: string) => {
-    const rid = targetRunId || qaRunId;
-    if (!rid) return;
+  const closeModal = () => {
+    if (busyAction) return;
+    setModalState(null);
+    setModalError(null);
+  };
+
+  const openResetModal = async (targetRunId: string, startNew = false) => {
+    setModalError(null);
+    setResetPreview(null);
+    setModalState({ kind: "reset_run", targetRunId, startNew });
     setBusyAction("reset_preview");
     try {
-      const res = await api<{ preview: any }>(`/admin/qa-lab/runs/${rid}/reset-preview`);
+      const res = await api<{ preview: any }>(`/admin/qa-lab/runs/${targetRunId}/reset-preview`, { timeoutMs: 60_000 });
       setResetPreview(res.preview);
     } catch (e: any) {
-      toast.error("Reset Preview Failed", e?.message || "Unable to load preview");
+      setModalError(e?.message || "Unable to load reset preview");
     } finally {
       setBusyAction(null);
     }
@@ -512,6 +534,7 @@ export function QaTestingLabPage() {
     if (!rid) return;
     setBusyAction("reset");
     setResetError(null);
+    setModalError(null);
     try {
       const res = await api<{
         ok: boolean;
@@ -522,11 +545,13 @@ export function QaTestingLabPage() {
         resetSummary?: any;
       }>(`/admin/qa-lab/runs/${rid}/reset`, {
         method: "POST",
+        timeoutMs: 120_000,
       });
       if (!res?.ok || res?.verified !== true) {
         throw new Error("Reset did not return verified cleanup confirmation.");
       }
       setResetPreview(null);
+      setModalState(null);
       setResetResult({ actionLabel: `Reset Run ${rid}`, ...res.resetSummary });
       if (rid === qaRunId) {
         setQaRunId("");
@@ -542,6 +567,7 @@ export function QaTestingLabPage() {
       );
     } catch (e: any) {
       const msg = e?.message || "Unable to reset QA run cleanly";
+      setModalError(msg);
       setResetError({ title: `Reset Failed (${rid})`, message: msg });
       toast.error("Reset Failed", msg);
       await refetchHistory();
@@ -553,14 +579,17 @@ export function QaTestingLabPage() {
   const handleRemoveRun = async (targetRunId: string) => {
     setBusyAction(`remove_${targetRunId}`);
     setResetError(null);
+    setModalError(null);
     try {
       const res = await api<{ ok: boolean; verified?: boolean; resetSummary?: any }>(`/admin/qa-lab/runs/${targetRunId}`, {
         method: "DELETE",
+        timeoutMs: 120_000,
       });
       if (!res?.ok || res?.verified !== true) {
         throw new Error("Run removal aborted: cleanup verification failed.");
       }
       setResetPreview(null);
+      setModalState(null);
       setResetResult({ actionLabel: `Removed Run ${targetRunId}`, ...res.resetSummary });
       if (targetRunId === qaRunId) {
         setQaRunId("");
@@ -575,6 +604,7 @@ export function QaTestingLabPage() {
       toast.success("QA Run Removed", `${targetRunId} cleaned & removed from history.`);
     } catch (e: any) {
       const msg = e?.message || "Unable to remove QA run cleanly";
+      setModalError(msg);
       setResetError({ title: `Remove Run Failed (${targetRunId})`, message: msg });
       toast.error("Remove Run Failed", msg);
       await refetchHistory();
@@ -586,15 +616,17 @@ export function QaTestingLabPage() {
   const handleResetAllActiveRuns = async () => {
     setBusyAction("reset_all");
     setResetError(null);
+    setModalError(null);
     try {
       const res = await api<{ ok: boolean; verified?: boolean; resetRunIds?: string[]; resetSummary?: any }>(
         `/admin/qa-lab/history/reset-all`,
-        { method: "POST" },
+        { method: "POST", timeoutMs: 120_000 },
       );
       if (!res?.ok || res?.verified !== true) {
         throw new Error("Reset All did not complete verification.");
       }
       setResetPreview(null);
+      setModalState(null);
       setQaRunId("");
       setActiveRun(null);
       setSuiteReports(null);
@@ -608,6 +640,7 @@ export function QaTestingLabPage() {
       toast.success("All Active Runs Reset", `Verified reset of ${res.resetRunIds?.length ?? 0} active run(s).`);
     } catch (e: any) {
       const msg = e?.message || "Unable to reset all active QA runs";
+      setModalError(msg);
       setResetError({ title: "Reset All Active Runs Failed", message: msg });
       toast.error("Reset All Failed", msg);
       await Promise.all([refetchHistory(), refetchPreflight()]);
@@ -619,18 +652,20 @@ export function QaTestingLabPage() {
   const handleClearAllHistory = async () => {
     setBusyAction("clear_all_history");
     setResetError(null);
+    setModalError(null);
     try {
       const res = await api<{ ok: boolean; verified?: boolean; deletedHistoryCount?: number; resetSummary?: any }>(
         `/admin/qa-lab/history/clear-all`,
         {
           method: "POST",
+          timeoutMs: 120_000,
           json: { confirmClearAll: true },
         },
       );
       if (!res?.ok || res?.verified !== true) {
         throw new Error("Clear All History aborted: operational cleanup could not be verified.");
       }
-      setConfirmClearHistory(false);
+      setModalState(null);
       setResetPreview(null);
       setQaRunId("");
       setActiveRun(null);
@@ -648,6 +683,7 @@ export function QaTestingLabPage() {
       toast.success("QA History Cleared", `Safely reset active runs and removed ${res.deletedHistoryCount ?? 0} history record(s).`);
     } catch (e: any) {
       const msg = e?.message || "Unable to clear QA history";
+      setModalError(msg);
       setResetError({ title: "Clear All History Failed", message: msg });
       toast.error("Clear History Failed", msg);
       await Promise.all([refetchHistory(), refetchPreflight()]);
@@ -656,29 +692,34 @@ export function QaTestingLabPage() {
     }
   };
 
-  const handleResetAndNew = async () => {
-    if (!qaRunId) return;
+  const handleResetAndNew = async (targetId?: string) => {
+    const rid = targetId || qaRunId;
+    if (!rid) return;
     setBusyAction("reset_new");
     setResetError(null);
+    setModalError(null);
     try {
-      const res = await api<{ ok: boolean; run: any; resetRes?: any }>(`/admin/qa-lab/runs/${qaRunId}/reset-and-new`, {
+      const res = await api<{ ok: boolean; run: any; resetRes?: any }>(`/admin/qa-lab/runs/${rid}/reset-and-new`, {
         method: "POST",
+        timeoutMs: 120_000,
       });
       if (!res?.ok || res?.resetRes?.verified !== true) {
         throw new Error("Previous QA run reset verification failed.");
       }
+      setModalState(null);
       setResetPreview(null);
       setSuiteReports(null);
       setVerifyTargetId("");
       setVerifyOutcomeMsg(null);
-      setResetResult({ actionLabel: `Reset ${qaRunId} & Started New Test`, ...res.resetRes?.resetSummary });
+      setResetResult({ actionLabel: `Reset ${rid} & Started New Test`, ...res.resetRes?.resetSummary });
       setQaRunId(res.run.id);
       setActiveRun(res.run);
       await Promise.all([refetchMatrix(), refetchHistory(), refetchPreflight()]);
       toast.success("Reset & Started Fresh QA Run", `New Run ID: ${res.run.id}`);
     } catch (e: any) {
       const msg = e?.message || "Unable to reset and start new test";
-      setResetError({ title: `Reset & Start New Failed (${qaRunId})`, message: msg });
+      setModalError(msg);
+      setResetError({ title: `Reset & Start New Failed (${rid})`, message: msg });
       toast.error("Reset & Start New Failed", msg);
       await refetchHistory();
     } finally {
@@ -688,9 +729,11 @@ export function QaTestingLabPage() {
 
   const handlePreparePreview = async () => {
     setBusyAction("prepare_preview");
+    setModalError(null);
     try {
       const res = await api<any>("/admin/qa-lab/prepare-test-data", {
         method: "POST",
+        timeoutMs: 60_000,
         json: { periodMonth: fromDate.slice(0, 7), previewOnly: true },
       });
       const initCustom: Record<string, { basicSalary: number; hra: number; overtimeHourlyRate: number }> = {};
@@ -703,6 +746,7 @@ export function QaTestingLabPage() {
       }
       setPrepareCustomSalary(initCustom);
       setPreparePreview(res);
+      setModalState({ kind: "prepare_test_data" });
     } catch (e: any) {
       toast.error("Prepare Test Data Preview Failed", e?.message || "Error");
     } finally {
@@ -712,9 +756,11 @@ export function QaTestingLabPage() {
 
   const handleApplyPrepareData = async () => {
     setBusyAction("prepare_apply");
+    setModalError(null);
     try {
       const res = await api<any>("/admin/qa-lab/prepare-test-data", {
         method: "POST",
+        timeoutMs: 120_000,
         json: {
           periodMonth: fromDate.slice(0, 7),
           previewOnly: false,
@@ -723,13 +769,16 @@ export function QaTestingLabPage() {
         },
       });
       setPreparePreview(null);
+      setModalState(null);
       toast.success(
         "Test Data Baseline Prepared",
         `Created ${res.createdStructures?.length || 0} salary structure(s)${res.createdPolicyId ? " & test payroll policy" : ""}.`,
       );
       await refetchPreflight();
     } catch (e: any) {
-      toast.error("Prepare Test Data Failed", e?.message || "Error");
+      const msg = e?.message || "Error";
+      setModalError(msg);
+      toast.error("Prepare Test Data Failed", msg);
     } finally {
       setBusyAction(null);
     }
@@ -737,9 +786,13 @@ export function QaTestingLabPage() {
 
   const handleSafeCleanupPreview = async () => {
     setBusyAction("cleanup_preview");
+    setModalError(null);
     try {
-      const res = await api<{ preview: any }>(`/admin/qa-lab/cleanup-preview?periodMonth=${encodeURIComponent(fromDate.slice(0, 7))}`);
+      const res = await api<{ preview: any }>(`/admin/qa-lab/cleanup-preview?periodMonth=${encodeURIComponent(fromDate.slice(0, 7))}`, {
+        timeoutMs: 60_000,
+      });
       setCleanupPreview(res.preview);
+      setModalState({ kind: "safe_cleanup" });
     } catch (e: any) {
       toast.error("Safe Cleanup Preview Failed", e?.message || "Error");
     } finally {
@@ -749,39 +802,64 @@ export function QaTestingLabPage() {
 
   const handleConfirmSafeCleanup = async () => {
     setBusyAction("cleanup_exec");
+    setModalError(null);
     try {
       const res = await api<any>("/admin/qa-lab/cleanup-execute", {
         method: "POST",
+        timeoutMs: 120_000,
         json: { periodMonth: fromDate.slice(0, 7), confirmCleanup: true, restoreCompletedShifts: true },
       });
       setCleanupPreview(null);
+      setModalState(null);
+      setResetResult({
+        actionLabel: `Safe Cleanup (${fromDate.slice(0, 7)})`,
+        deletedAttendance: res.deleted?.attendance || 0,
+        deletedTimesheets: (res.deleted?.daily_timesheets || 0) + (res.deleted?.monthly_attendance_summaries || 0),
+        deletedPayroll: (res.deleted?.payroll_runs || 0) + (res.deleted?.payslips || 0) + (res.deleted?.salary_payments || 0),
+        restoredShifts: res.restoredShifts || 0,
+        remainingConflictingRecords: { totalCount: 0, byCategory: {} },
+      });
       toast.success(
         "Safe Cleanup Complete",
         `Deleted interfering test attendance (${res.deleted?.attendance || 0}) & restored ${res.restoredShifts || 0} shift(s). Master data & production untouched.`,
       );
       await Promise.all([refetchMatrix(), refetchHistory(), refetchPreflight()]);
     } catch (e: any) {
-      toast.error("Safe Cleanup Failed", e?.message || "Error");
+      const msg = e?.message || "Safe Cleanup failed";
+      setModalError(msg);
+      toast.error("Safe Cleanup Failed", msg);
     } finally {
       setBusyAction(null);
     }
   };
 
-  const handleRejectPayroll = async () => {
+  const handleRejectPayroll = () => {
     if (!qaRunId) return;
-    const reason = window.prompt("Enter payroll rejection reason:", "QA Verification: Variance mismatch");
-    if (!reason?.trim()) return;
+    setModalError(null);
+    setModalState({ kind: "reject_payroll", reason: "QA Verification: Variance mismatch" });
+  };
+
+  const handleConfirmRejectPayroll = async (reason: string) => {
+    if (!qaRunId || !reason.trim()) {
+      setModalError("Rejection reason is required.");
+      return;
+    }
     setBusyAction("reject_payroll");
+    setModalError(null);
     try {
       await api(`/admin/qa-lab/runs/${qaRunId}/reject-payroll`, {
         method: "POST",
+        timeoutMs: 60_000,
         json: { reason: reason.trim() },
       });
       const refreshed = await api<{ run: any }>(`/admin/qa-lab/runs/${qaRunId}`);
       setActiveRun(refreshed.run);
+      setModalState(null);
       toast.success("Payroll Rejected", reason.trim());
     } catch (e: any) {
-      toast.error("Reject Payroll Failed", e?.message || "Cannot reject payroll");
+      const msg = e?.message || "Cannot reject payroll";
+      setModalError(msg);
+      toast.error("Reject Payroll Failed", msg);
     } finally {
       setBusyAction(null);
     }
@@ -820,18 +898,37 @@ export function QaTestingLabPage() {
     }
   };
 
-  const handleSaveTemplate = async () => {
-    const name = window.prompt("Template name for this QA Matrix scenario:");
-    if (!name?.trim()) return;
-    await api("/admin/qa-lab/saved-scenarios", {
-      method: "POST",
-      json: {
-        name: name.trim(),
-        config: { clientId, siteId, contractId, fromDate, toDate, shiftType, scenarios: activeCellsList },
-      },
-    });
-    toast.success("Scenario Template Saved", name.trim());
-    refetchHistory();
+  const handleSaveTemplate = () => {
+    setModalError(null);
+    setModalState({ kind: "save_scenario", name: "", description: "" });
+  };
+
+  const handleConfirmSaveTemplate = async (name: string, description: string) => {
+    if (!name.trim()) {
+      setModalError("Template name is required.");
+      return;
+    }
+    setBusyAction("save_template");
+    setModalError(null);
+    try {
+      await api("/admin/qa-lab/saved-scenarios", {
+        method: "POST",
+        json: {
+          name: name.trim(),
+          description: description.trim() || undefined,
+          config: { clientId, siteId, contractId, fromDate, toDate, shiftType, scenarios: activeCellsList },
+        },
+      });
+      setModalState(null);
+      toast.success("Scenario Template Saved", name.trim());
+      await refetchHistory();
+    } catch (e: any) {
+      const msg = e?.message || "Failed to save scenario template";
+      setModalError(msg);
+      toast.error("Save Scenario Failed", msg);
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const handleRepeatRun = async (sourceId: string) => {
@@ -1027,36 +1124,6 @@ export function QaTestingLabPage() {
         </Card>
       )}
 
-      {/* Reset Preview Confirmation Banner */}
-      {resetPreview && (
-        <Card className="border-amber-300 bg-amber-50/70 p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-[#171717]">
-              <div className="font-bold text-amber-900">Reset Preview for {resetPreview.qaRunId}</div>
-              <div className="mt-1">
-                Will delete <strong>{resetPreview.totalRowsToDelete}</strong> QA-created rows (
-                {Object.entries(resetPreview.createdByTable || {})
-                  .map(([k, v]) => `${k}: ${v}`)
-                  .join(", ") || "none"}
-                ) and restore <strong>{resetPreview.totalRowsToRestore}</strong> modified shift rows.
-              </div>
-              <div className="mt-0.5 text-[11px] text-slate-600">
-                Preserved master fixtures: {resetPreview.preservedMasterData?.clients} clients, {resetPreview.preservedMasterData?.employees} employees,{" "}
-                {resetPreview.preservedMasterData?.shifts} shifts, {resetPreview.preservedMasterData?.salaryStructures} salary structures. QA History preserved.
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="danger" className="h-8 text-xs" isLoading={busyAction === "reset"} onClick={() => handleResetRun()}>
-                Confirm Reset
-              </Button>
-              <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => setResetPreview(null)}>
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </Card>
-      )}
-
       {/* QA Preflight Check Panel (Live Diagnostics Before Running Flow) */}
       {preflight && (
         <Card
@@ -1169,116 +1236,6 @@ export function QaTestingLabPage() {
               )}
             </div>
           )}
-        </Card>
-      )}
-
-      {/* Prepare Test Data Configurator Banner */}
-      {preparePreview && (
-        <Card className="border-indigo-300 bg-indigo-50/50 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-xs font-bold text-[#171717]">Prepare Test Salary Structures ({fromDate.slice(0, 7)})</h4>
-              <p className="text-[11px] text-slate-600">Creates only missing active salary structures using the canonical payroll service. Existing structures are never overwritten.</p>
-            </div>
-            <div className="flex gap-2">
-              <Button size="sm" className="h-8 text-xs" isLoading={busyAction === "prepare_apply"} onClick={handleApplyPrepareData}>
-                Create Missing Structures
-              </Button>
-              <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => setPreparePreview(null)}>
-                Cancel
-              </Button>
-            </div>
-          </div>
-          {(preparePreview.plannedStructures || []).length === 0 ? (
-            <div className="text-xs text-emerald-800">All scheduled test employees already have valid active salary structures.</div>
-          ) : (
-            <div className="grid gap-2 md:grid-cols-2">
-              {(preparePreview.plannedStructures || []).map((ps: any) => {
-                const cur = prepareCustomSalary[ps.designation] || {
-                  basicSalary: ps.basicSalary,
-                  hra: ps.hra,
-                  overtimeHourlyRate: ps.overtimeHourlyRate,
-                };
-                return (
-                  <div key={ps.designation} className="rounded border border-indigo-200 bg-white p-2.5 text-xs space-y-2">
-                    <div className="font-semibold text-[#171717]">
-                      {ps.designation} ({ps.targetEmployees} employee{ps.targetEmployees > 1 ? "s" : ""}) — Effective {ps.effectiveFrom}
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <label className="block text-[10px] text-slate-600">Basic (₹)</label>
-                        <Input
-                          type="number"
-                          className="h-7 text-xs"
-                          value={cur.basicSalary}
-                          onChange={(e) =>
-                            setPrepareCustomSalary((p) => ({ ...p, [ps.designation]: { ...cur, basicSalary: Number(e.target.value || 0) } }))
-                          }
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-slate-600">HRA (₹)</label>
-                        <Input
-                          type="number"
-                          className="h-7 text-xs"
-                          value={cur.hra}
-                          onChange={(e) =>
-                            setPrepareCustomSalary((p) => ({ ...p, [ps.designation]: { ...cur, hra: Number(e.target.value || 0) } }))
-                          }
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-slate-600">OT / hr (₹)</label>
-                        <Input
-                          type="number"
-                          className="h-7 text-xs"
-                          value={cur.overtimeHourlyRate}
-                          onChange={(e) =>
-                            setPrepareCustomSalary((p) => ({ ...p, [ps.designation]: { ...cur, overtimeHourlyRate: Number(e.target.value || 0) } }))
-                          }
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </Card>
-      )}
-
-      {/* Safe Cleanup Confirmation Banner */}
-      {cleanupPreview && (
-        <Card className="border-red-300 bg-red-50/50 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-[#171717]">
-              <div className="font-bold text-red-900">Safe Cleanup Preview — {cleanupPreview.periodMonth} (test scope only)</div>
-              <div className="mt-1">
-                Will delete <strong>{cleanupPreview.totalOperationalRowsToDelete}</strong> test operational records (
-                {Object.entries(cleanupPreview.toDeleteCounts || {})
-                  .filter(([, v]) => Number(v) > 0)
-                  .map(([k, v]) => `${k}: ${v}`)
-                  .join(", ") || "none"}
-                ) and restore <strong>{cleanupPreview.completedShiftsToRestore}</strong> completed/cancelled shift(s) to scheduled.
-              </div>
-              <div className="mt-1 text-[11px] text-emerald-800">
-                Strictly preserved: {cleanupPreview.preservedFixturesAndMasterData?.clients} clients,{" "}
-                {cleanupPreview.preservedFixturesAndMasterData?.employees} employees,{" "}
-                {cleanupPreview.preservedFixturesAndMasterData?.shifts} shifts,{" "}
-                {cleanupPreview.preservedFixturesAndMasterData?.deployments} deployments,{" "}
-                {cleanupPreview.preservedFixturesAndMasterData?.salaryStructures} salary structures, and{" "}
-                {cleanupPreview.preservedFixturesAndMasterData?.productionAttendanceRows} production attendance records.
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <Button size="sm" variant="danger" className="h-8 text-xs whitespace-nowrap" isLoading={busyAction === "cleanup_exec"} onClick={handleConfirmSafeCleanup}>
-                Confirm Safe Cleanup
-              </Button>
-              <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => setCleanupPreview(null)}>
-                Cancel
-              </Button>
-            </div>
-          </div>
         </Card>
       )}
 
@@ -1866,7 +1823,7 @@ export function QaTestingLabPage() {
                     className="h-8 text-[11px] whitespace-nowrap"
                     isLoading={busyAction === "reset_preview"}
                     disabled={!qaRunId}
-                    onClick={() => handleResetPreview()}
+                    onClick={() => openResetModal(qaRunId, false)}
                   >
                     <Eye className="mr-1 h-3 w-3 shrink-0" /> Reset Preview
                   </Button>
@@ -1875,7 +1832,7 @@ export function QaTestingLabPage() {
                     className="h-8 text-[11px] whitespace-nowrap"
                     isLoading={busyAction === "reset"}
                     disabled={!qaRunId}
-                    onClick={() => handleResetRun()}
+                    onClick={() => openResetModal(qaRunId, false)}
                   >
                     <RotateCcw className="mr-1 h-3 w-3 shrink-0" /> Reset Current
                   </Button>
@@ -1885,7 +1842,7 @@ export function QaTestingLabPage() {
                   className="w-full h-8 text-[11px]"
                   isLoading={busyAction === "reset_new"}
                   disabled={!qaRunId}
-                  onClick={handleResetAndNew}
+                  onClick={() => openResetModal(qaRunId, true)}
                 >
                   <RefreshCw className="mr-1 h-3 w-3" /> Reset & Start New Test
                 </Button>
@@ -2103,7 +2060,7 @@ export function QaTestingLabPage() {
                     className="text-xs"
                     isLoading={busyAction === "reset"}
                     disabled={!qaRunId}
-                    onClick={() => handleResetRun()}
+                    onClick={() => openResetModal(qaRunId, false)}
                   >
                     <RotateCcw className="mr-1 h-3.5 w-3.5" /> Reset Run
                   </Button>
@@ -2349,44 +2306,33 @@ export function QaTestingLabPage() {
                     className="h-7 text-[11px] whitespace-nowrap"
                     disabled={(historyData?.activeRuns || []).length === 0}
                     isLoading={busyAction === "reset_all"}
-                    onClick={handleResetAllActiveRuns}
+                    onClick={() => {
+                      setModalError(null);
+                      setModalState({ kind: "reset_all_active" });
+                    }}
                   >
                     <RotateCcw className="mr-1 h-3 w-3" /> Reset All Active Runs
                   </Button>
-                  {!confirmClearHistory ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 text-[11px] text-red-700 border-red-200 whitespace-nowrap"
-                      disabled={(historyData?.runs || []).length === 0}
-                      onClick={() => setConfirmClearHistory(true)}
-                    >
-                      <Trash2 className="mr-1 h-3 w-3" /> Clear All History
-                    </Button>
-                  ) : (
-                    <div className="flex items-center gap-1 rounded border border-red-300 bg-red-50 px-1.5 py-0.5">
-                      <span className="text-[10px] font-semibold text-red-800">Confirm?</span>
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        className="h-6 px-2 text-[10px]"
-                        isLoading={busyAction === "clear_all_history"}
-                        onClick={handleClearAllHistory}
-                      >
-                        Yes, Clear All
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-6 px-2 text-[10px]"
-                        onClick={() => setConfirmClearHistory(false)}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[11px] text-red-700 border-red-200 whitespace-nowrap"
+                    disabled={(historyData?.runs || []).length === 0}
+                    onClick={() => {
+                      setModalError(null);
+                      setModalState({ kind: "clear_all_history" });
+                    }}
+                  >
+                    <Trash2 className="mr-1 h-3 w-3" /> Clear All History
+                  </Button>
                 </div>
               </div>
+
+              {resetError && (
+                <div className="rounded border border-red-300 bg-red-50 px-2.5 py-2 text-[11px] text-red-900">
+                  <strong>{resetError.title}:</strong> {resetError.message}
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-2">
                 <select
@@ -2472,7 +2418,7 @@ export function QaTestingLabPage() {
                             variant="outline"
                             className="h-7 text-[11px] text-amber-800 border-amber-300"
                             isLoading={busyAction === "reset"}
-                            onClick={() => handleResetRun(r.id)}
+                            onClick={() => openResetModal(r.id, false)}
                           >
                             Reset Run
                           </Button>
@@ -2482,7 +2428,10 @@ export function QaTestingLabPage() {
                           variant="outline"
                           className="h-7 text-[11px] text-red-700 border-red-200"
                           isLoading={busyAction === `remove_${r.id}`}
-                          onClick={() => handleRemoveRun(r.id)}
+                          onClick={() => {
+                            setModalError(null);
+                            setModalState({ kind: "remove_run", targetRunId: r.id, status: r.status, title: r.title });
+                          }}
                         >
                           Remove Run
                         </Button>
@@ -2571,6 +2520,334 @@ export function QaTestingLabPage() {
               </div>
             </Card>
           )}
+        </div>
+      )}
+
+      {/* Unified Centered Confirmation & Input Modal */}
+      {modalState && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeModal();
+          }}
+        >
+          <Card className="w-full max-w-lg border-slate-200 bg-white p-5 shadow-xl space-y-4">
+            {modalState.kind === "reset_run" && (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#171717]">
+                      {modalState.startNew ? "Confirm Reset & Start New Test" : "Confirm Reset QA Run"}
+                    </h3>
+                    <p className="mt-0.5 font-mono text-[11px] text-slate-600">{modalState.targetRunId}</p>
+                  </div>
+                  <button type="button" className="text-slate-500 hover:text-[#171717]" onClick={closeModal}>×</button>
+                </div>
+                {busyAction === "reset_preview" && !resetPreview ? (
+                  <div className="rounded border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                    Inspecting generated operational artifacts & master records...
+                  </div>
+                ) : resetPreview ? (
+                  <div className="space-y-2 rounded border border-amber-200 bg-amber-50/70 p-3 text-xs text-[#171717]">
+                    <div>
+                      Will delete <strong>{resetPreview.totalRowsToDelete}</strong> QA-generated row(s) (
+                      {Object.entries(resetPreview.createdByTable || {})
+                        .map(([k, v]) => `${k}: ${v}`)
+                        .join(", ") || "none"}
+                      ) and restore <strong>{resetPreview.totalRowsToRestore}</strong> modified shift row(s).
+                    </div>
+                    <div className="text-[11px] text-emerald-800">
+                      Preserved strictly: {resetPreview.preservedMasterData?.clients} clients, {resetPreview.preservedMasterData?.employees} employees,{" "}
+                      {resetPreview.preservedMasterData?.shifts} original shifts, {resetPreview.preservedMasterData?.salaryStructures} salary structures.
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-600">
+                    Resets all generated attendance, timesheets, and payroll for this run and moves it to Archived Runs.
+                  </div>
+                )}
+                {modalError && <div className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">{modalError}</div>}
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={closeModal} disabled={busyAction === "reset" || busyAction === "reset_new"}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    isLoading={busyAction === "reset" || busyAction === "reset_new"}
+                    onClick={() => (modalState.startNew ? handleResetAndNew(modalState.targetRunId) : handleResetRun(modalState.targetRunId))}
+                  >
+                    {modalState.startNew ? "Confirm Reset & Start New Test" : "Confirm Reset Run"}
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {modalState.kind === "remove_run" && (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#171717]">Confirm Remove QA Run</h3>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      {modalState.title} (<span className="font-mono text-[11px]">{modalState.targetRunId}</span>)
+                    </p>
+                  </div>
+                  <button type="button" className="text-slate-500 hover:text-[#171717]" onClick={closeModal}>×</button>
+                </div>
+                <div className="rounded border border-red-200 bg-red-50/70 p-3 text-xs text-[#171717]">
+                  {modalState.status !== "reset"
+                    ? "This run is still Active. SentriCore will first reset & verify deletion of all attendance, timesheets, and payroll created by this run and restore original shifts before removing it from QA History."
+                    : "Removes this archived QA run entry permanently from QA History. Original clients, employees, shifts, and production data remain untouched."}
+                </div>
+                {modalError && <div className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">{modalError}</div>}
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={closeModal} disabled={busyAction === `remove_${modalState.targetRunId}`}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    isLoading={busyAction === `remove_${modalState.targetRunId}`}
+                    onClick={() => handleRemoveRun(modalState.targetRunId)}
+                  >
+                    Confirm Remove Run
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {modalState.kind === "reset_all_active" && (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#171717]">Confirm Reset All Active Runs</h3>
+                  <button type="button" className="text-slate-500 hover:text-[#171717]" onClick={closeModal}>×</button>
+                </div>
+                <div className="rounded border border-amber-200 bg-amber-50/70 p-3 text-xs text-[#171717]">
+                  Will atomically reset all <strong>{(historyData?.activeRuns || []).length}</strong> Active Run(s), delete all generated operational test records, verify shift restoration, and move them to Archived Runs.
+                </div>
+                {modalError && <div className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">{modalError}</div>}
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={closeModal} disabled={busyAction === "reset_all"}>
+                    Cancel
+                  </Button>
+                  <Button variant="danger" size="sm" isLoading={busyAction === "reset_all"} onClick={handleResetAllActiveRuns}>
+                    Confirm Reset All Active Runs
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {modalState.kind === "clear_all_history" && (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-sm font-bold text-red-900">Confirm Clear All QA History</h3>
+                  <button type="button" className="text-slate-500 hover:text-[#171717]" onClick={closeModal}>×</button>
+                </div>
+                <div className="rounded border border-red-200 bg-red-50/70 p-3 text-xs text-[#171717] space-y-1.5">
+                  <div>
+                    This will safely reset <strong>{(historyData?.activeRuns || []).length}</strong> active run(s), verify zero leftover operational records, and remove all{" "}
+                    <strong>{(historyData?.runs || []).length}</strong> QA History run(s).
+                  </div>
+                  <div className="text-[11px] text-emerald-800">
+                    Strictly preserved: Clients, Sites, Contracts, Employees, Login Accounts, Salary Structures, Deployments, Original Shifts, Saved Templates, and Production data.
+                  </div>
+                </div>
+                {modalError && <div className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">{modalError}</div>}
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={closeModal} disabled={busyAction === "clear_all_history"}>
+                    Cancel
+                  </Button>
+                  <Button variant="danger" size="sm" isLoading={busyAction === "clear_all_history"} onClick={handleClearAllHistory}>
+                    Yes, Clear All History
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {modalState.kind === "safe_cleanup" && cleanupPreview && (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-sm font-bold text-red-900">Confirm Safe Cleanup — {cleanupPreview.periodMonth}</h3>
+                  <button type="button" className="text-slate-500 hover:text-[#171717]" onClick={closeModal}>×</button>
+                </div>
+                <div className="rounded border border-red-200 bg-red-50/70 p-3 text-xs text-[#171717] space-y-1.5">
+                  <div>
+                    Will delete <strong>{cleanupPreview.totalOperationalRowsToDelete}</strong> interfering test operational records (
+                    {Object.entries(cleanupPreview.toDeleteCounts || {})
+                      .filter(([, v]) => Number(v) > 0)
+                      .map(([k, v]) => `${k}: ${v}`)
+                      .join(", ") || "none"}
+                    ) and restore <strong>{cleanupPreview.completedShiftsToRestore}</strong> completed/cancelled shift(s) to scheduled.
+                  </div>
+                  <div className="text-[11px] text-emerald-800">
+                    Strictly preserved: {cleanupPreview.preservedFixturesAndMasterData?.clients} clients,{" "}
+                    {cleanupPreview.preservedFixturesAndMasterData?.employees} employees,{" "}
+                    {cleanupPreview.preservedFixturesAndMasterData?.shifts} shifts,{" "}
+                    {cleanupPreview.preservedFixturesAndMasterData?.deployments} deployments,{" "}
+                    {cleanupPreview.preservedFixturesAndMasterData?.salaryStructures} salary structures, and{" "}
+                    {cleanupPreview.preservedFixturesAndMasterData?.productionAttendanceRows} production attendance records.
+                  </div>
+                </div>
+                {modalError && <div className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">{modalError}</div>}
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={closeModal} disabled={busyAction === "cleanup_exec"}>
+                    Cancel
+                  </Button>
+                  <Button variant="danger" size="sm" isLoading={busyAction === "cleanup_exec"} onClick={handleConfirmSafeCleanup}>
+                    Confirm Safe Cleanup
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {modalState.kind === "prepare_test_data" && preparePreview && (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#171717]">Prepare Test Salary Structures ({fromDate.slice(0, 7)})</h3>
+                    <p className="text-[11px] text-slate-600">Creates only missing active structures via the canonical payroll service.</p>
+                  </div>
+                  <button type="button" className="text-slate-500 hover:text-[#171717]" onClick={closeModal}>×</button>
+                </div>
+                {(preparePreview.plannedStructures || []).length === 0 ? (
+                  <div className="rounded border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+                    All scheduled test employees already have valid active salary structures.
+                  </div>
+                ) : (
+                  <div className="max-h-72 space-y-2 overflow-y-auto">
+                    {(preparePreview.plannedStructures || []).map((ps: any) => {
+                      const cur = prepareCustomSalary[ps.designation] || {
+                        basicSalary: ps.basicSalary,
+                        hra: ps.hra,
+                        overtimeHourlyRate: ps.overtimeHourlyRate,
+                      };
+                      return (
+                        <div key={ps.designation} className="rounded border border-indigo-200 bg-indigo-50/40 p-2.5 text-xs space-y-2">
+                          <div className="font-semibold text-[#171717]">
+                            {ps.designation} ({ps.targetEmployees} employee{ps.targetEmployees > 1 ? "s" : ""}) — Effective {ps.effectiveFrom}
+                          </div>
+                          <div className="grid grid-cols-3 gap-2">
+                            <div>
+                              <label className="block text-[10px] text-slate-600">Basic (₹)</label>
+                              <Input
+                                type="number"
+                                className="h-7 text-xs"
+                                value={cur.basicSalary}
+                                onChange={(e) =>
+                                  setPrepareCustomSalary((p) => ({ ...p, [ps.designation]: { ...cur, basicSalary: Number(e.target.value || 0) } }))
+                                }
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-slate-600">HRA (₹)</label>
+                              <Input
+                                type="number"
+                                className="h-7 text-xs"
+                                value={cur.hra}
+                                onChange={(e) =>
+                                  setPrepareCustomSalary((p) => ({ ...p, [ps.designation]: { ...cur, hra: Number(e.target.value || 0) } }))
+                                }
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-slate-600">OT / hr (₹)</label>
+                              <Input
+                                type="number"
+                                className="h-7 text-xs"
+                                value={cur.overtimeHourlyRate}
+                                onChange={(e) =>
+                                  setPrepareCustomSalary((p) => ({ ...p, [ps.designation]: { ...cur, overtimeHourlyRate: Number(e.target.value || 0) } }))
+                                }
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {modalError && <div className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">{modalError}</div>}
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={closeModal} disabled={busyAction === "prepare_apply"}>
+                    Cancel
+                  </Button>
+                  <Button size="sm" isLoading={busyAction === "prepare_apply"} onClick={handleApplyPrepareData}>
+                    Create Missing Structures
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {modalState.kind === "save_scenario" && (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#171717]">Save QA Scenario Template</h3>
+                  <button type="button" className="text-slate-500 hover:text-[#171717]" onClick={closeModal}>×</button>
+                </div>
+                <div className="space-y-2.5 text-xs">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#171717]">Template Name *</label>
+                    <Input
+                      className="h-8 text-xs"
+                      placeholder="e.g. 6-Guard Monthly Mixed Late & OT"
+                      value={modalState.name}
+                      onChange={(e) => setModalState({ ...modalState, name: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#171717]">Description (Optional)</label>
+                    <Input
+                      className="h-8 text-xs"
+                      placeholder="Notes for team / repeat runs"
+                      value={modalState.description}
+                      onChange={(e) => setModalState({ ...modalState, description: e.target.value })}
+                    />
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    Saves {activeCellsList.length} scenario cell(s) for {fromDate} → {toDate}.
+                  </div>
+                </div>
+                {modalError && <div className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">{modalError}</div>}
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={closeModal} disabled={busyAction === "save_template"}>
+                    Cancel
+                  </Button>
+                  <Button size="sm" isLoading={busyAction === "save_template"} onClick={() => handleConfirmSaveTemplate(modalState.name, modalState.description)}>
+                    Save Template
+                  </Button>
+                </div>
+              </>
+            )}
+
+            {modalState.kind === "reject_payroll" && (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-sm font-bold text-red-900">Confirm Reject Payroll Run</h3>
+                  <button type="button" className="text-slate-500 hover:text-[#171717]" onClick={closeModal}>×</button>
+                </div>
+                <div className="space-y-2 text-xs">
+                  <label className="block text-[11px] font-semibold text-[#171717]">Rejection Reason *</label>
+                  <Input
+                    className="h-8 text-xs"
+                    placeholder="Enter payroll rejection reason"
+                    value={modalState.reason}
+                    onChange={(e) => setModalState({ ...modalState, reason: e.target.value })}
+                  />
+                </div>
+                {modalError && <div className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">{modalError}</div>}
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={closeModal} disabled={busyAction === "reject_payroll"}>
+                    Cancel
+                  </Button>
+                  <Button variant="danger" size="sm" isLoading={busyAction === "reject_payroll"} onClick={() => handleConfirmRejectPayroll(modalState.reason)}>
+                    Confirm Reject Payroll
+                  </Button>
+                </div>
+              </>
+            )}
+          </Card>
         </div>
       )}
     </div>

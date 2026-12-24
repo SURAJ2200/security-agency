@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
+import { confirmAction, promptAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { openContractPdfWindow } from "@/lib/contractPdf";
 import { formatINR } from "@/lib/utils";
@@ -955,7 +956,21 @@ export function ServiceRequestsPage() {
         row.original.approval_status === "pending" && can("clients", "approve") ? (
           <div className="flex gap-1">
             <Button size="sm" onClick={() => resolveMutation.mutate({ id: row.original.id, status: "approved" })}>Approve</Button>
-            <Button size="sm" variant="outline" onClick={() => resolveMutation.mutate({ id: row.original.id, status: "rejected" })}>Reject</Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                const ok = await confirmAction({
+                  title: "Reject Service Request",
+                  description: `Reject service request ${row.original.request_code} for ${row.original.client_name}?`,
+                  confirmText: "Reject Request",
+                  variant: "danger",
+                });
+                if (ok) resolveMutation.mutate({ id: row.original.id, status: "rejected" });
+              }}
+            >
+              Reject
+            </Button>
           </div>
         ) : null,
     },
@@ -1319,8 +1334,15 @@ export function ContractsPage() {
                     variant="ghost"
                     className="h-7 px-1.5 text-rose-600 hover:bg-rose-50"
                     title="Terminate Contract"
-                    onClick={() => {
-                      const reason = window.prompt(`Reason to terminate ${c.contract_code}?`);
+                    onClick={async () => {
+                      const reason = await promptAction({
+                        title: `Terminate Contract ${c.contract_code}`,
+                        description: "Provide a clear termination reason before ending this contract.",
+                        inputLabel: "Termination Reason",
+                        placeholder: "Enter reason for termination...",
+                        variant: "danger",
+                        confirmText: "Terminate Contract",
+                      });
                       if (reason) terminateMutation.mutate({ id: c.id, reason });
                     }}
                   >
@@ -1436,11 +1458,16 @@ export function ContractsPage() {
             </div>
             <form
               className="space-y-3"
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                if (!window.confirm(
-                  "I confirm that I am authorized to sign this agreement on behalf of the company and accept its terms."
-                )) return;
+                const confirmed = await confirmAction({
+                  title: "Confirm Contract Execution",
+                  description:
+                    "I confirm that I am authorized to sign this agreement on behalf of the company and accept its terms.",
+                  confirmText: "Confirm & Sign",
+                  variant: "info",
+                });
+                if (!confirmed) return;
                 signMutation.mutate({ id: signingContract.id, body: signForm });
               }}
             >

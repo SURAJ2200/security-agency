@@ -13,6 +13,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api, getToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { calculateReadingStats, sanitizeSafeUrl } from "@/lib/blog-utils";
@@ -447,8 +448,14 @@ export function CmsSectionPage({
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => {
-                  if (window.confirm(`Archive "${item.title}"?`)) {
+                onClick={async () => {
+                  const ok = await confirmAction({
+                    title: "Archive Content",
+                    description: `Archive "${item.title}"? You can restore it later from the archived list.`,
+                    confirmText: "Archive",
+                    variant: "warning",
+                  });
+                  if (ok) {
                     actionMutation.mutate({ id: item.id, action: "archive" });
                   }
                 }}
@@ -466,8 +473,14 @@ export function CmsSectionPage({
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => {
-                  if (window.confirm(`Permanently delete "${item.title}"?`)) {
+                onClick={async () => {
+                  const ok = await confirmAction({
+                    title: "Delete Content Permanently",
+                    description: `Permanently delete "${item.title}"? This action cannot be undone.`,
+                    confirmText: "Delete Permanently",
+                    variant: "danger",
+                  });
+                  if (ok) {
                     deleteMutation.mutate(item.id);
                   }
                 }}
@@ -816,10 +829,18 @@ export function CmsSectionPage({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => {
-                  if (!dirty || window.confirm("Discard unsaved changes?")) {
+                onClick={async () => {
+                  if (!dirty) {
                     resetForm();
+                    return;
                   }
+                  const ok = await confirmAction({
+                    title: "Discard Unsaved Changes",
+                    description: "Discard unsaved edits to this CMS entry?",
+                    confirmText: "Discard Changes",
+                    variant: "warning",
+                  });
+                  if (ok) resetForm();
                 }}
               >
                 Cancel

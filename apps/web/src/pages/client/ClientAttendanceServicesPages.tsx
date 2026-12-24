@@ -11,6 +11,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { downloadTablePdf } from "@/lib/tablePdf";
 
@@ -838,7 +839,15 @@ export function ClientServiceRequestsPage() {
                           variant="ghost"
                           className="text-red-600 hover:bg-red-50 hover:text-red-700"
                           disabled={cancelMut.isPending}
-                          onClick={() => cancelMut.mutate(r.id)}
+                          onClick={async () => {
+                            const ok = await confirmAction({
+                              title: "Cancel Service Request",
+                              description: `Cancel service request ${r.request_code || ""}?`,
+                              confirmText: "Cancel Request",
+                              variant: "warning",
+                            });
+                            if (ok) cancelMut.mutate(r.id);
+                          }}
                         >
                           Cancel
                         </Button>

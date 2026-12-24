@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
+import { confirmAction, promptAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatINR } from "@/lib/utils";
@@ -174,14 +175,33 @@ export function PayrollRunsPage() {
           </Button>
           {["draft", "pending_approval"].includes(row.original.status) && can("payroll", "approve") && (
             <>
-              <Button size="sm" onClick={() => approveMutation.mutate(row.original.id)} className="gap-1">
+              <Button
+                size="sm"
+                onClick={async () => {
+                  const ok = await confirmAction({
+                    title: "Approve Payroll Run",
+                    description: `Approve payroll run for ${row.original.period_month} (${row.original.employee_count ?? 0} employees, Net ${formatINR(row.original.net_amount)}) and release payslips?`,
+                    confirmText: "Approve Payroll",
+                    variant: "default",
+                  });
+                  if (ok) approveMutation.mutate(row.original.id);
+                }}
+                className="gap-1"
+              >
                 <CheckCircle2 className="h-3.5 w-3.5" /> Approve
               </Button>
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  const reason = window.prompt("Enter rejection reason:");
+                onClick={async () => {
+                  const reason = await promptAction({
+                    title: "Reject Payroll Run",
+                    description: "Enter the rejection reason for this payroll run.",
+                    inputLabel: "Rejection Reason",
+                    placeholder: "Reason for rejecting payroll...",
+                    variant: "danger",
+                    confirmText: "Reject Payroll",
+                  });
                   if (reason?.trim()) rejectMutation.mutate({ id: row.original.id, reason: reason.trim() });
                 }}
                 className="gap-1 text-red-700"
@@ -191,7 +211,20 @@ export function PayrollRunsPage() {
             </>
           )}
           {row.original.status === "paid" && can("payroll", "finalize") && (
-            <Button size="sm" variant="outline" onClick={() => closeMutation.mutate(row.original.id)} className="gap-1">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                const ok = await confirmAction({
+                  title: "Close Paid Payroll Month",
+                  description: `Close payroll month ${row.original.period_month}? Closed cycles become immutable.`,
+                  confirmText: "Close Month",
+                  variant: "warning",
+                });
+                if (ok) closeMutation.mutate(row.original.id);
+              }}
+              className="gap-1"
+            >
               <Lock className="h-3.5 w-3.5" /> Close Month
             </Button>
           )}
@@ -288,7 +321,23 @@ export function SalaryAdjustmentsPage() {
     {
       id: "actions",
       header: "Action",
-      cell: ({ row }) => row.original.status === "pending" && can("payroll", "approve") ? <Button size="sm" onClick={() => approveMutation.mutate(row.original.id)}>Approve</Button> : null,
+      cell: ({ row }) =>
+        row.original.status === "pending" && can("payroll", "approve") ? (
+          <Button
+            size="sm"
+            onClick={async () => {
+              const ok = await confirmAction({
+                title: "Approve Salary Adjustment",
+                description: `Approve ${row.original.adjustment_type} of ${formatINR(row.original.amount)} for ${row.original.full_name} (${row.original.period_month})?`,
+                confirmText: "Approve Adjustment",
+                variant: "default",
+              });
+              if (ok) approveMutation.mutate(row.original.id);
+            }}
+          >
+            Approve
+          </Button>
+        ) : null,
     },
   ];
   return (
@@ -473,7 +522,19 @@ export function PayslipsPage() {
           {["approved", "finalized", "partially_paid"].includes(row.original.run_status) &&
             row.original.payment_status !== "paid" &&
             can("payroll", "approve") && (
-              <Button size="sm" onClick={() => payMutation.mutate(row.original.id)} className="gap-1">
+              <Button
+                size="sm"
+                onClick={async () => {
+                  const ok = await confirmAction({
+                    title: "Confirm Salary Disbursement",
+                    description: `Record payment of ${formatINR(row.original.net)} to ${row.original.full_name} (${row.original.employee_code}) for ${row.original.period_month}?`,
+                    confirmText: "Record Payment",
+                    variant: "warning",
+                  });
+                  if (ok) payMutation.mutate(row.original.id);
+                }}
+                className="gap-1"
+              >
                 <CheckCircle2 className="h-3.5 w-3.5" /> Record Payment
               </Button>
             )}
@@ -490,7 +551,19 @@ export function PayslipsPage() {
         breadcrumbs={[{ label: "Payroll", to: "/app/admin/payroll" }, { label: "Payslips" }]}
         actions={
           selectedIds.length > 0 && can("payroll", "approve") ? (
-            <Button size="sm" onClick={() => bulkPayMutation.mutate(selectedIds)} disabled={bulkPayMutation.isPending}>
+            <Button
+              size="sm"
+              onClick={async () => {
+                const ok = await confirmAction({
+                  title: "Confirm Bulk Salary Disbursement",
+                  description: `Process salary disbursement for ${selectedIds.length} selected payslip(s)?`,
+                  confirmText: `Pay ${selectedIds.length} Payslip(s)`,
+                  variant: "warning",
+                });
+                if (ok) bulkPayMutation.mutate(selectedIds);
+              }}
+              disabled={bulkPayMutation.isPending}
+            >
               Pay Selected ({selectedIds.length})
             </Button>
           ) : null

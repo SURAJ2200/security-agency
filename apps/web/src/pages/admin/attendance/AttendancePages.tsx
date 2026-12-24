@@ -13,6 +13,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDateTimeIST, todayIST } from "@/lib/utils";
@@ -1061,7 +1062,21 @@ export function AttendanceCorrectionsPage() {
         row.original.status === "pending" && can("attendance", "approve") ? (
           <div className="flex gap-1">
             <Button size="sm" onClick={() => reviewMutation.mutate({ id: row.original.id, status: "approved" })}>Approve</Button>
-            <Button size="sm" variant="outline" onClick={() => reviewMutation.mutate({ id: row.original.id, status: "rejected" })}>Reject</Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                const ok = await confirmAction({
+                  title: "Reject Attendance Correction",
+                  description: "Reject this attendance correction request?",
+                  confirmText: "Reject",
+                  variant: "danger",
+                });
+                if (ok) reviewMutation.mutate({ id: row.original.id, status: "rejected" });
+              }}
+            >
+              Reject
+            </Button>
           </div>
         ) : null,
     },
@@ -1097,7 +1112,22 @@ export function AttendanceCorrectionsPage() {
                 {can("attendance", "approve") && (
                   <div className="flex gap-1.5">
                     <Button size="sm" disabled={manualReviewMut.isPending} onClick={() => manualReviewMut.mutate({ id: mr.id, status: "approved", notes: reviewNotes || undefined })}>Approve</Button>
-                    <Button size="sm" variant="outline" disabled={manualReviewMut.isPending} onClick={() => manualReviewMut.mutate({ id: mr.id, status: "rejected", notes: reviewNotes || "Rejected by Operations" })}>Reject</Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={manualReviewMut.isPending}
+                      onClick={async () => {
+                        const ok = await confirmAction({
+                          title: "Reject Manual Attendance Request",
+                          description: `Reject manual ${mr.type} request for ${mr.full_name} (${mr.duty_date || String(mr.reported_at || "").slice(0, 10)})?`,
+                          confirmText: "Reject Request",
+                          variant: "danger",
+                        });
+                        if (ok) manualReviewMut.mutate({ id: mr.id, status: "rejected", notes: reviewNotes || "Rejected by Operations" });
+                      }}
+                    >
+                      Reject
+                    </Button>
                   </div>
                 )}
               </div>
@@ -1200,7 +1230,20 @@ export function AttendanceFinalizationPage() {
       header: "Action",
       cell: ({ row }) =>
         row.original.status === "finalized" && can("attendance", "reopen") ? (
-          <Button size="sm" variant="outline" onClick={() => reopenMutation.mutate(row.original.period_month)} className="gap-1">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={async () => {
+              const ok = await confirmAction({
+                title: "Reopen Finalized Period",
+                description: `Reopen attendance period ${row.original.period_month} (${row.original.data_scope || "production"})? This unlocks attendance edits before payroll.`,
+                confirmText: "Reopen Period",
+                variant: "warning",
+              });
+              if (ok) reopenMutation.mutate(row.original.period_month);
+            }}
+            className="gap-1"
+          >
             <Unlock className="h-3.5 w-3.5" /> Reopen
           </Button>
         ) : null,
@@ -1223,7 +1266,19 @@ export function AttendanceFinalizationPage() {
             <Button variant="outline" onClick={() => void refetchReadiness()} className="gap-1.5">
               <RefreshCw className="h-4 w-4" /> Refresh Readiness
             </Button>
-            <Button onClick={() => finalizeMutation.mutate(periodMonth)} disabled={finalizeMutation.isPending || (r && !r.isReadyForFinalization)} className="gap-1.5">
+            <Button
+              onClick={async () => {
+                const ok = await confirmAction({
+                  title: "Finalize Attendance Period",
+                  description: `Finalize and lock ${periodMonth} (${scope} scope) for canonical payroll generation?`,
+                  confirmText: "Finalize & Lock",
+                  variant: "warning",
+                });
+                if (ok) finalizeMutation.mutate(periodMonth);
+              }}
+              disabled={finalizeMutation.isPending || (r && !r.isReadyForFinalization)}
+              className="gap-1.5"
+            >
               <Lock className="h-4 w-4" /> Finalize Period
             </Button>
           </div>

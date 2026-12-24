@@ -12,6 +12,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DashboardSkeleton, FormSkeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/confirm-modal";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -655,7 +656,19 @@ export function DepartmentsPage() {
       header: "Actions",
       cell: ({ row }) =>
         can("organization", "archive") && row.original.status !== "archived" ? (
-          <Button variant="ghost" size="sm" onClick={() => archiveMutation.mutate(row.original.id)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={async () => {
+              const ok = await confirmAction({
+                title: "Archive Department",
+                description: `Archive department "${row.original.name}" (${row.original.code})?`,
+                confirmText: "Archive Department",
+                variant: "warning",
+              });
+              if (ok) archiveMutation.mutate(row.original.id);
+            }}
+          >
             Archive
           </Button>
         ) : null,
@@ -757,7 +770,19 @@ export function DesignationsPage() {
       header: "Actions",
       cell: ({ row }) =>
         can("organization", "archive") && row.original.status !== "archived" ? (
-          <Button variant="ghost" size="sm" onClick={() => archiveMutation.mutate(row.original.id)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={async () => {
+              const ok = await confirmAction({
+                title: "Archive Designation",
+                description: `Archive designation "${row.original.name}" (${row.original.code})?`,
+                confirmText: "Archive Designation",
+                variant: "warning",
+              });
+              if (ok) archiveMutation.mutate(row.original.id);
+            }}
+          >
             Archive
           </Button>
         ) : null,

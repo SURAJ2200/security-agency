@@ -2585,6 +2585,140 @@ function summarizeResetCounts(
   };
 }
 
+async function applyVerifiedArtifactCleanup(params: {
+  artifacts: Array<any>;
+}) {
+  const deletedCounts: Record<string, number> = {};
+  const restoredCounts: Record<string, number> = {};
+  const expectedShiftRestores = new Map<string, Record<string, any>>();
+
+  // Caller supplies artifacts in reverse chronological order (newest run/seq first)
+  // so overwriting toward the oldest snapshot preserves the earliest pre-run baseline.
+  for (const art of params.artifacts) {
+    if (art.action_type === "updated" && art.table_name === "shifts") {
+      const before = safeJson<Record<string, any>>(art.before_json, {});
+      const merged = { ...(expectedShiftRestores.get(art.record_id) || {}), ...before };
+      expectedShiftRestores.set(art.record_id, merged);
+    }
+  }
+
+  // Group identical shift restoration payloads into batched SQL UPDATEs
+  const shiftBatches = new Map<string, { before: Record<string, any>; ids: string[] }>();
+  for (const [shiftId, before] of expectedShiftRestores.entries()) {
+    const key = JSON.stringify({
+      employee_id: before.employee_id,
+      working_days: before.working_days,
+      break_minutes: before.break_minutes,
+      status: before.status,
+      supervisor_id: before.supervisor_id,
+    });
+    const entry = shiftBatches.get(key) || { before, ids: [] };
+    entry.ids.push(shiftId);
+    shiftBatches.set(key, entry);
+  }
+
+  const tsNow = nowIso();
+  for (const { before, ids } of shiftBatches.values()) {
+    const cols: string[] = [];
+    const vals: unknown[] = [];
+    if ("employee_id" in before) {
+      cols.push("employee_id = ?");
+      vals.push(before.employee_id);
+    }
+    if ("working_days" in before) {
+      cols.push("working_days = ?");
+      vals.push(before.working_days);
+    }
+    if ("break_minutes" in before) {
+      cols.push("break_minutes = ?");
+      vals.push(before.break_minutes);
+    }
+    if ("status" in before) {
+      cols.push("status = ?");
+      vals.push(before.status);
+    }
+    if ("supervisor_id" in before) {
+      cols.push("supervisor_id = ?");
+      vals.push(before.supervisor_id);
+    }
+    if (cols.length > 0 && ids.length > 0) {
+      cols.push("updated_at = ?");
+      vals.push(tsNow);
+      const ph = ids.map(() => "?").join(", ");
+      const upd = await db.prepare(`UPDATE shifts SET ${cols.join(", ")} WHERE id IN (${ph})`).run(...vals, ...ids);
+      restoredCounts.shifts = (restoredCounts.shifts || 0) + Number(upd.changes || 0);
+    }
+  }
+
+  const trackedIdsByTable = new Map<string, string[]>();
+  for (const table of CLEANUP_TABLE_ORDER) {
+    const ids = Array.from(
+      new Set(params.artifacts.filter((a) => a.action_type === "created" && a.table_name === table).map((a) => a.record_id)),
+    );
+    if (ids.length > 0) trackedIdsByTable.set(table, ids);
+  }
+
+  // Clear self-references and FKs pointing at tracked attendance rows before deletion
+  const trackedAttIds = trackedIdsByTable.get("attendance") || [];
+  if (trackedAttIds.length > 0) {
+    const ph = trackedAttIds.map(() => "?").join(", ");
+    await db
+      .prepare(
+        `UPDATE attendance
+         SET check_in_id = NULL, check_out_id = NULL
+         WHERE id IN (${ph}) OR check_in_id IN (${ph}) OR check_out_id IN (${ph})`,
+      )
+      .run(...trackedAttIds, ...trackedAttIds, ...trackedAttIds);
+    await db.prepare(`DELETE FROM attendance_verifications WHERE attendance_id IN (${ph})`).run(...trackedAttIds);
+    await db.prepare(`DELETE FROM client_attendance_disputes WHERE attendance_id IN (${ph})`).run(...trackedAttIds);
+    await db.prepare(`DELETE FROM employee_attendance_sync WHERE attendance_id IN (${ph})`).run(...trackedAttIds);
+  }
+
+  // Delete created records safely in strict FK dependency order
+  for (const table of CLEANUP_TABLE_ORDER) {
+    const ids = trackedIdsByTable.get(table);
+    if (!ids || ids.length === 0) continue;
+    const placeholders = ids.map(() => "?").join(", ");
+    const res = await db.prepare(`DELETE FROM ${table} WHERE id IN (${placeholders})`).run(...ids);
+    deletedCounts[table] = Number(res.changes || 0);
+  }
+
+  // CRITICAL VERIFICATION: Confirm zero generated rows remain BEFORE committing reset status
+  for (const table of CLEANUP_TABLE_ORDER) {
+    const ids = trackedIdsByTable.get(table);
+    if (!ids || ids.length === 0) continue;
+    const placeholders = ids.map(() => "?").join(", ");
+    const rem = (await db.prepare(`SELECT COUNT(*)::int AS c FROM ${table} WHERE id IN (${placeholders})`).get(...ids)) as { c: number } | undefined;
+    if (Number(rem?.c || 0) > 0) {
+      throw new Error(`Reset verification failed: ${rem?.c} generated row(s) still remain in ${table}`);
+    }
+  }
+
+  // Batched verification of every restored shift in 1 query
+  const shiftIdsToVerify = Array.from(expectedShiftRestores.keys());
+  if (shiftIdsToVerify.length > 0) {
+    const ph = shiftIdsToVerify.map(() => "?").join(", ");
+    const shRows = (await db
+      .prepare(`SELECT id, status, employee_id, break_minutes FROM shifts WHERE id IN (${ph})`)
+      .all(...shiftIdsToVerify)) as Array<any>;
+    const shById = new Map(shRows.map((r) => [r.id, r]));
+    for (const [shiftId, before] of expectedShiftRestores.entries()) {
+      const shRow = shById.get(shiftId);
+      if (!shRow) {
+        throw new Error(`Reset verification failed: original shift ${shiftId} is missing after restoration`);
+      }
+      if ("status" in before && shRow.status !== before.status) {
+        throw new Error(`Reset verification failed: shift ${shiftId} status is "${shRow.status}", expected "${before.status}"`);
+      }
+      if ("employee_id" in before && shRow.employee_id !== before.employee_id) {
+        throw new Error(`Reset verification failed: shift ${shiftId} employee was not restored`);
+      }
+    }
+  }
+
+  return { deletedCounts, restoredCounts };
+}
+
 /**
  * Resets ONLY records created by this QA run and restores pre-existing rows using snapshots in `qa_run_artifacts`.
  * Verifies post-delete DB emptiness & restored shift states inside the transaction BEFORE marking status = 'reset'.
@@ -2612,100 +2746,7 @@ export async function resetQaRun(qaRunId: string, organizationId: string, actorU
         .prepare(`SELECT * FROM qa_run_artifacts WHERE qa_run_id = ? ORDER BY seq_order DESC`)
         .all(qaRunId)) as Array<any>;
 
-      const deletedCounts: Record<string, number> = {};
-      const restoredCounts: Record<string, number> = {};
-      const expectedShiftRestores = new Map<string, Record<string, any>>();
-
-      // Track earliest pre-run snapshot per modified shift (ORDER BY seq_order DESC overwrites toward seq_order = 1)
-      for (const art of artifacts.filter((a) => a.action_type === "updated" && a.table_name === "shifts")) {
-        const before = safeJson<Record<string, any>>(art.before_json, {});
-        const merged = { ...(expectedShiftRestores.get(art.record_id) || {}), ...before };
-        expectedShiftRestores.set(art.record_id, merged);
-      }
-
-      // Restore modified pre-existing shifts cleanly to their earliest baseline snapshot
-      for (const [shiftId, before] of expectedShiftRestores.entries()) {
-        const cols: string[] = [];
-        const vals: unknown[] = [];
-        if ("employee_id" in before) {
-          cols.push("employee_id = ?");
-          vals.push(before.employee_id);
-        }
-        if ("working_days" in before) {
-          cols.push("working_days = ?");
-          vals.push(before.working_days);
-        }
-        if ("break_minutes" in before) {
-          cols.push("break_minutes = ?");
-          vals.push(before.break_minutes);
-        }
-        if ("status" in before) {
-          cols.push("status = ?");
-          vals.push(before.status);
-        }
-        if ("supervisor_id" in before) {
-          cols.push("supervisor_id = ?");
-          vals.push(before.supervisor_id);
-        }
-        if (cols.length > 0) {
-          cols.push("updated_at = ?");
-          vals.push(nowIso(), shiftId);
-          await db.prepare(`UPDATE shifts SET ${cols.join(", ")} WHERE id = ?`).run(...vals);
-          restoredCounts.shifts = (restoredCounts.shifts || 0) + 1;
-        }
-      }
-
-      const trackedIdsByTable = new Map<string, string[]>();
-      for (const table of CLEANUP_TABLE_ORDER) {
-        const ids = Array.from(
-          new Set(artifacts.filter((a) => a.action_type === "created" && a.table_name === table).map((a) => a.record_id)),
-        );
-        if (ids.length > 0) trackedIdsByTable.set(table, ids);
-      }
-
-      // Clear any self-references on attendance (check_in_id / check_out_id) and FKs before deletion
-      const trackedAttIds = trackedIdsByTable.get("attendance") || [];
-      if (trackedAttIds.length > 0) {
-        const ph = trackedAttIds.map(() => "?").join(", ");
-        await db.prepare(`UPDATE attendance SET check_in_id = NULL, check_out_id = NULL WHERE id IN (${ph}) OR check_in_id IN (${ph}) OR check_out_id IN (${ph})`).run(...trackedAttIds, ...trackedAttIds, ...trackedAttIds);
-        await db.prepare(`DELETE FROM attendance_verifications WHERE attendance_id IN (${ph})`).run(...trackedAttIds);
-        await db.prepare(`DELETE FROM client_attendance_disputes WHERE attendance_id IN (${ph})`).run(...trackedAttIds);
-        await db.prepare(`DELETE FROM employee_attendance_sync WHERE attendance_id IN (${ph})`).run(...trackedAttIds);
-      }
-
-      // Delete created records safely in FK dependency order
-      for (const table of CLEANUP_TABLE_ORDER) {
-        const ids = trackedIdsByTable.get(table);
-        if (!ids || ids.length === 0) continue;
-        const placeholders = ids.map(() => "?").join(", ");
-        const res = await db.prepare(`DELETE FROM ${table} WHERE id IN (${placeholders})`).run(...ids);
-        deletedCounts[table] = Number(res.changes || 0);
-      }
-
-      // CRITICAL VERIFICATION: Prove database cleanup & shift restoration BEFORE setting status = 'reset'
-      for (const table of CLEANUP_TABLE_ORDER) {
-        const ids = trackedIdsByTable.get(table);
-        if (!ids || ids.length === 0) continue;
-        const placeholders = ids.map(() => "?").join(", ");
-        const rem = (await db.prepare(`SELECT COUNT(*)::int AS c FROM ${table} WHERE id IN (${placeholders})`).get(...ids)) as { c: number } | undefined;
-        if (Number(rem?.c || 0) > 0) {
-          throw new Error(`Reset verification failed: ${rem?.c} generated row(s) still remain in ${table}`);
-        }
-      }
-
-      for (const [shiftId, before] of expectedShiftRestores.entries()) {
-        const shRow = (await db.prepare(`SELECT id, status, employee_id, break_minutes FROM shifts WHERE id = ?`).get(shiftId)) as any | undefined;
-        if (!shRow) {
-          throw new Error(`Reset verification failed: original shift ${shiftId} is missing after restoration`);
-        }
-        if ("status" in before && shRow.status !== before.status) {
-          throw new Error(`Reset verification failed: shift ${shiftId} status is "${shRow.status}", expected "${before.status}"`);
-        }
-        if ("employee_id" in before && shRow.employee_id !== before.employee_id) {
-          throw new Error(`Reset verification failed: shift ${shiftId} employee was not restored`);
-        }
-      }
-
+      const { deletedCounts, restoredCounts } = await applyVerifiedArtifactCleanup({ artifacts });
       const remainingConflictingRecords = await computeRemainingConflictingTestRecords(organizationId, run.period_month);
 
       // Preserve QA history, scenario configurations, and verified reset report AFTER verification passes!
@@ -2856,61 +2897,107 @@ export async function removeQaRun(qaRunId: string, organizationId: string, actor
 }
 
 /**
- * Resets ALL non-reset (Active) QA runs for the organization sequentially and returns aggregated verified results.
- * Stops cleanly without archiving remaining runs if any reset fails verification.
+ * Resets ALL non-reset (Active) QA runs in a single verified atomic transaction across all their tracked artifacts,
+ * restoring earliest pre-run shift baselines cleanly without cross-run FK deadlocks or N+1 queries.
  */
 export async function resetAllActiveQaRuns(organizationId: string, actorUserId: string) {
   const guard = await assertLocalQaLabEnvironment();
   if (!guard.ok) return { ok: false as const, statusCode: guard.statusCode, error: guard.reason };
 
   const activeRuns = (await db
-    .prepare(`SELECT id, period_month FROM qa_runs WHERE organization_id = ? AND status != 'reset' ORDER BY created_at DESC`)
-    .all(organizationId)) as Array<{ id: string; period_month: string }>;
-
-  const totalDeletedCounts: Record<string, number> = {};
-  const totalRestoredCounts: Record<string, number> = {};
-  const resetRunIds: string[] = [];
-
-  for (const r of activeRuns) {
-    const res = await resetQaRun(r.id, organizationId, actorUserId);
-    if (!res.ok) {
-      return {
-        ok: false as const,
-        statusCode: res.statusCode,
-        error: `Reset aborted at run ${r.id}: ${res.error}`,
-        failedRunId: r.id,
-        resetRunIds,
-      };
-    }
-    resetRunIds.push(r.id);
-    for (const [k, v] of Object.entries(res.deletedCounts || {})) {
-      totalDeletedCounts[k] = (totalDeletedCounts[k] || 0) + Number(v || 0);
-    }
-    for (const [k, v] of Object.entries(res.restoredCounts || {})) {
-      totalRestoredCounts[k] = (totalRestoredCounts[k] || 0) + Number(v || 0);
-    }
-  }
+    .prepare(`SELECT id, period_month, steps_json, summary_json FROM qa_runs WHERE organization_id = ? AND status != 'reset' ORDER BY created_at DESC`)
+    .all(organizationId)) as Array<any>;
 
   const latestPeriod =
     activeRuns[0]?.period_month || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
-  const remainingConflictingRecords = await computeRemainingConflictingTestRecords(organizationId, latestPeriod);
-  const resetSummary = summarizeResetCounts("all_active", totalDeletedCounts, totalRestoredCounts, remainingConflictingRecords);
 
-  return {
-    ok: true as const,
-    statusCode: 200,
-    verified: true as const,
-    resetRunIds,
-    deletedCounts: totalDeletedCounts,
-    restoredCounts: totalRestoredCounts,
-    remainingConflictingRecords,
-    resetSummary,
-  };
+  if (activeRuns.length === 0) {
+    const remainingConflictingRecords = await computeRemainingConflictingTestRecords(organizationId, latestPeriod);
+    return {
+      ok: true as const,
+      statusCode: 200,
+      verified: true as const,
+      resetRunIds: [] as string[],
+      deletedCounts: {} as Record<string, number>,
+      restoredCounts: {} as Record<string, number>,
+      remainingConflictingRecords,
+      resetSummary: summarizeResetCounts("all_active", {}, {}, remainingConflictingRecords),
+    };
+  }
+
+  const runIds = activeRuns.map((r) => r.id);
+  const phRuns = runIds.map(() => "?").join(", ");
+
+  try {
+    const result = await db.transaction(async () => {
+      // Clear locks held by any of these runs being reset so stale locks never block cleanup
+      await db.prepare(`DELETE FROM qa_execution_locks WHERE qa_run_id IN (${phRuns})`).run(...runIds);
+
+      const artifacts = (await db
+        .prepare(
+          `SELECT a.*
+           FROM qa_run_artifacts a
+           JOIN qa_runs r ON r.id = a.qa_run_id
+           WHERE a.qa_run_id IN (${phRuns})
+           ORDER BY r.created_at DESC, a.seq_order DESC`,
+        )
+        .all(...runIds)) as Array<any>;
+
+      const { deletedCounts, restoredCounts } = await applyVerifiedArtifactCleanup({ artifacts });
+      const remainingConflictingRecords = await computeRemainingConflictingTestRecords(organizationId, latestPeriod);
+
+      const ts = nowIso();
+      for (const r of activeRuns) {
+        const preservedReport = {
+          resetAt: ts,
+          verified: true,
+          batchReset: true,
+          steps: safeJson(r.steps_json, []),
+          summary: safeJson(r.summary_json, {}),
+        };
+        await db
+          .prepare(`UPDATE qa_runs SET status = 'reset', reset_at = ?, report_json = ?, updated_at = ? WHERE id = ?`)
+          .run(ts, JSON.stringify(preservedReport), ts, r.id);
+      }
+
+      await db.prepare(`DELETE FROM qa_run_artifacts WHERE qa_run_id IN (${phRuns})`).run(...runIds);
+
+      await auditExtended({
+        actorUserId,
+        organizationId,
+        action: "qa_runs_reset_all",
+        entityType: "qa_run",
+        entityId: organizationId,
+        newValue: { resetRunIds: runIds, deletedCounts, restoredCounts, remainingConflictingRecords },
+      });
+
+      const resetSummary = summarizeResetCounts("all_active", deletedCounts, restoredCounts, remainingConflictingRecords);
+      return {
+        ok: true as const,
+        statusCode: 200,
+        verified: true as const,
+        resetRunIds: runIds,
+        deletedCounts,
+        restoredCounts,
+        remainingConflictingRecords,
+        resetSummary,
+      };
+    })();
+
+    return result;
+  } catch (err) {
+    return {
+      ok: false as const,
+      statusCode: 500,
+      error: err instanceof Error ? err.message : "Failed to reset all active QA runs",
+      resetRunIds: [] as string[],
+    };
+  }
 }
 
 /**
  * Clears all QA runs history ONLY after explicit confirmation AND resetting + verifying all active runs
- * so zero orphaned operational records or lingering artifacts remain.
+ * (plus any residual artifacts on archived runs) so zero orphaned operational records remain.
  */
 export async function clearAllQaHistory(params: {
   organizationId: string;
@@ -2928,68 +3015,78 @@ export async function clearAllQaHistory(params: {
     return { ok: false as const, statusCode: resetAllRes.statusCode, error: resetAllRes.error };
   }
 
-  // Also ensure no lingering artifacts exist on any previously reset QA runs before deleting history
-  const runsWithArtifacts = (await db
-    .prepare(
-      `SELECT DISTINCT qra.qa_run_id
-       FROM qa_run_artifacts qra
-       JOIN qa_runs qr ON qr.id = qra.qa_run_id
-       WHERE qr.organization_id = ?`,
-    )
-    .all(params.organizationId)) as Array<{ qa_run_id: string }>;
+  try {
+    const leftoverArtifactsRows = (await db
+      .prepare(
+        `SELECT a.*
+         FROM qa_run_artifacts a
+         JOIN qa_runs r ON r.id = a.qa_run_id
+         WHERE r.organization_id = ?
+         ORDER BY r.created_at DESC, a.seq_order DESC`,
+      )
+      .all(params.organizationId)) as Array<any>;
 
-  for (const row of runsWithArtifacts) {
-    const extraReset = await resetQaRun(row.qa_run_id, params.organizationId, params.actorUserId);
-    if (!extraReset.ok) {
-      return { ok: false as const, statusCode: extraReset.statusCode, error: extraReset.error };
+    if (leftoverArtifactsRows.length > 0) {
+      await db.transaction(async () => {
+        await applyVerifiedArtifactCleanup({ artifacts: leftoverArtifactsRows });
+        await db
+          .prepare(`DELETE FROM qa_run_artifacts WHERE qa_run_id IN (SELECT id FROM qa_runs WHERE organization_id = ?)`)
+          .run(params.organizationId);
+      })();
     }
-  }
 
-  const leftoverArtifacts = (await db
-    .prepare(
-      `SELECT COUNT(*)::int AS c
-       FROM qa_run_artifacts qra
-       JOIN qa_runs qr ON qr.id = qra.qa_run_id
-       WHERE qr.organization_id = ?`,
-    )
-    .get(params.organizationId)) as { c: number } | undefined;
+    const leftoverCheck = (await db
+      .prepare(
+        `SELECT COUNT(*)::int AS c
+         FROM qa_run_artifacts qra
+         JOIN qa_runs qr ON qr.id = qra.qa_run_id
+         WHERE qr.organization_id = ?`,
+      )
+      .get(params.organizationId)) as { c: number } | undefined;
 
-  if (Number(leftoverArtifacts?.c || 0) > 0) {
+    if (Number(leftoverCheck?.c || 0) > 0) {
+      return {
+        ok: false as const,
+        statusCode: 409,
+        error: `Cannot clear QA history: ${leftoverCheck?.c} uncleaned operational artifact(s) remain`,
+      };
+    }
+
+    const deletedHistoryCount = await db.transaction(async () => {
+      await db
+        .prepare(`DELETE FROM qa_execution_locks WHERE qa_run_id IN (SELECT id FROM qa_runs WHERE organization_id = ?)`)
+        .run(params.organizationId);
+      const delRes = await db.prepare(`DELETE FROM qa_runs WHERE organization_id = ?`).run(params.organizationId);
+      await auditExtended({
+        actorUserId: params.actorUserId,
+        organizationId: params.organizationId,
+        action: "qa_history_cleared",
+        entityType: "qa_run",
+        entityId: params.organizationId,
+        newValue: {
+          deletedHistoryCount: Number(delRes.changes || 0),
+          resetRunIds: resetAllRes.resetRunIds,
+        },
+      });
+      return Number(delRes.changes || 0);
+    })();
+
+    return {
+      ok: true as const,
+      statusCode: 200,
+      verified: true as const,
+      deletedHistoryCount,
+      resetRunIds: resetAllRes.resetRunIds,
+      resetSummary: resetAllRes.resetSummary,
+      remainingConflictingRecords: resetAllRes.remainingConflictingRecords,
+    };
+  } catch (err) {
     return {
       ok: false as const,
-      statusCode: 409,
-      error: `Cannot clear QA history: ${leftoverArtifacts?.c} uncleaned operational artifact(s) remain`,
+      statusCode: 500,
+      error: err instanceof Error ? err.message : "Failed to clear QA history",
     };
   }
-
-  const deletedHistoryCount = await db.transaction(async () => {
-    await db
-      .prepare(`DELETE FROM qa_execution_locks WHERE qa_run_id IN (SELECT id FROM qa_runs WHERE organization_id = ?)`)
-      .run(params.organizationId);
-    const delRes = await db.prepare(`DELETE FROM qa_runs WHERE organization_id = ?`).run(params.organizationId);
-    await auditExtended({
-      actorUserId: params.actorUserId,
-      organizationId: params.organizationId,
-      action: "qa_history_cleared",
-      entityType: "qa_run",
-      entityId: params.organizationId,
-      newValue: {
-        deletedHistoryCount: Number(delRes.changes || 0),
-        resetRunIds: resetAllRes.resetRunIds,
-      },
-    });
-    return Number(delRes.changes || 0);
-  })();
-
-  return {
-    ok: true as const,
-    statusCode: 200,
-    verified: true as const,
-    deletedHistoryCount,
-    resetRunIds: resetAllRes.resetRunIds,
-    resetSummary: resetAllRes.resetSummary,
-    remainingConflictingRecords: resetAllRes.remainingConflictingRecords,
-  };
 }
 
 export async function saveQaScenarioTemplate(params: {
@@ -3901,8 +3998,35 @@ export async function executeQaSafeCleanup(params: {
     const delLv = await db.prepare(`DELETE FROM leave_requests WHERE employee_id IN (SELECT id FROM employees WHERE organization_id = ? AND data_scope = 'test') AND start_date <= ? AND end_date >= ?`).run(params.organizationId, monthEnd, monthStart);
     deleted.leave_requests = Number(delLv.changes || 0);
 
-    const delAtt = await db.prepare(`DELETE FROM attendance WHERE employee_id IN (SELECT id FROM employees WHERE organization_id = ? AND data_scope = 'test') AND COALESCE(duty_date, substr(recorded_at, 1, 10)) >= ? AND COALESCE(duty_date, substr(recorded_at, 1, 10)) <= ?`).run(params.organizationId, monthStart, monthEnd);
-    deleted.attendance = Number(delAtt.changes || 0);
+    const targetAttRows = (await db
+      .prepare(
+        `SELECT a.id FROM attendance a
+         JOIN employees e ON e.id = a.employee_id
+         WHERE e.organization_id = ? AND e.data_scope = 'test'
+           AND COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) >= ? AND COALESCE(a.duty_date, substr(a.recorded_at, 1, 10)) <= ?`,
+      )
+      .all(params.organizationId, monthStart, monthEnd)) as Array<{ id: string }>;
+
+    if (targetAttRows.length > 0) {
+      const ids = targetAttRows.map((r) => r.id);
+      const ph = ids.map(() => "?").join(", ");
+      await db
+        .prepare(
+          `UPDATE attendance
+           SET check_in_id = NULL, check_out_id = NULL
+           WHERE id IN (${ph}) OR check_in_id IN (${ph}) OR check_out_id IN (${ph})`,
+        )
+        .run(...ids, ...ids, ...ids);
+      await db.prepare(`DELETE FROM attendance_verifications WHERE attendance_id IN (${ph})`).run(...ids);
+      await db.prepare(`DELETE FROM client_attendance_disputes WHERE attendance_id IN (${ph})`).run(...ids);
+      await db.prepare(`DELETE FROM employee_attendance_sync WHERE attendance_id IN (${ph})`).run(...ids);
+      await db.prepare(`UPDATE attendance_manual_requests SET check_in_id = NULL WHERE check_in_id IN (${ph})`).run(...ids);
+      await db.prepare(`UPDATE attendance_corrections SET attendance_id = NULL WHERE attendance_id IN (${ph})`).run(...ids);
+      const delAtt = await db.prepare(`DELETE FROM attendance WHERE id IN (${ph})`).run(...ids);
+      deleted.attendance = Number(delAtt.changes || 0);
+    } else {
+      deleted.attendance = 0;
+    }
 
     let restoredShifts = 0;
     if (params.restoreCompletedShifts !== false) {
