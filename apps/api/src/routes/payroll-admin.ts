@@ -32,31 +32,31 @@ payrollAdminRoutes.get("/structures", requirePermission("payroll", "view"), asyn
   return c.json({ structures });
 });
 
-payrollAdminRoutes.post("/structures", requirePermission("payroll", "create"), async (c) => {
-  const user = c.get("user");
-  const body = (await c.req.json().catch(() => ({}))) as {
-    name: string;
-    designation: string;
-    employeeId?: string;
-    basicSalary: number;
-    hra?: number;
-    conveyance?: number;
-    specialAllowance?: number;
-    otherEarnings?: number;
-    epfRate?: number;
-    esiRate?: number;
-    overtimeHourlyRate?: number;
-    overtimeEligible?: boolean;
-    calculationMethod?: "hourly_prorated_monthly" | "hourly" | "daily_wage";
-    wageFloor?: number;
-    ptAmount?: number;
-    tdsRate?: number;
-    effectiveFrom: string;
-    effectiveTo?: string;
-  };
-  if (!body.name || !body.designation || body.basicSalary == null || !body.effectiveFrom) {
-    return c.json({ error: "name, designation, basicSalary, and effectiveFrom are required" }, 400);
-  }
+export type SalaryStructureCreateInput = {
+  name: string;
+  designation: string;
+  employeeId?: string | null;
+  basicSalary: number;
+  hra?: number;
+  conveyance?: number;
+  specialAllowance?: number;
+  otherEarnings?: number;
+  epfRate?: number;
+  esiRate?: number;
+  overtimeHourlyRate?: number;
+  overtimeEligible?: boolean;
+  calculationMethod?: "hourly_prorated_monthly" | "hourly" | "daily_wage";
+  wageFloor?: number;
+  ptAmount?: number;
+  tdsRate?: number;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+};
+
+export async function createSalaryStructureRecord(
+  organizationId: string,
+  body: SalaryStructureCreateInput,
+): Promise<{ id: string }> {
   const sId = id("sal_");
   await db
     .prepare(
@@ -69,7 +69,7 @@ payrollAdminRoutes.post("/structures", requirePermission("payroll", "create"), a
     )
     .run(
       sId,
-      user.organization_id,
+      organizationId,
       body.employeeId ?? null,
       body.name,
       body.designation,
@@ -89,7 +89,18 @@ payrollAdminRoutes.post("/structures", requirePermission("payroll", "create"), a
       body.effectiveFrom,
       body.effectiveTo ?? null,
     );
-  return c.json({ id: sId }, 201);
+  return { id: sId };
+}
+
+payrollAdminRoutes.post("/structures", requirePermission("payroll", "create"), async (c) => {
+  const user = c.get("user");
+  if (!user.organization_id) return c.json({ error: "Organization required" }, 403);
+  const body = (await c.req.json().catch(() => ({}))) as Partial<SalaryStructureCreateInput>;
+  if (!body.name || !body.designation || body.basicSalary == null || !body.effectiveFrom) {
+    return c.json({ error: "name, designation, basicSalary, and effectiveFrom are required" }, 400);
+  }
+  const created = await createSalaryStructureRecord(user.organization_id, body as SalaryStructureCreateInput);
+  return c.json(created, 201);
 });
 
 // ─── Payroll Policies & Statutory Configuration ──────────────────────────────
@@ -521,7 +532,7 @@ payrollAdminRoutes.get("/payments", requirePermission("payroll", "view"), async 
   });
 });
 
-async function processSalaryDisbursement(params: {
+export async function processSalaryDisbursement(params: {
   organizationId: string;
   actorUserId: string;
   payslipId: string;

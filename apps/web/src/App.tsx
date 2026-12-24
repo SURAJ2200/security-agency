@@ -28,7 +28,7 @@ const AuditLogsPage = lazy(() => import("@/pages/admin/foundation/Administration
 const BackupRecoveryPage = lazy(() => import("@/pages/admin/foundation/AdministrationPages").then(m => ({ default: m.BackupRecoveryPage })));
 const IntegrationsPage = lazy(() => import("@/pages/admin/foundation/AdministrationPages").then(m => ({ default: m.IntegrationsPage })));
 const SecurityPage = lazy(() => import("@/pages/admin/foundation/AdministrationPages").then(m => ({ default: m.SecurityPage })));
-const SystemSettingsPage = lazy(() => import("@/pages/admin/foundation/AdministrationPages").then(m => ({ default: m.SystemSettingsPage })));
+const QaTestingLabPage = lazy(() => import("@/pages/admin/foundation/QaTestingLabPage").then(m => ({ default: m.QaTestingLabPage })));
 const AccessManagementPage = lazy(() => import("@/pages/admin/foundation/AccessManagementPage").then(m => ({ default: m.AccessManagementPage })));
 const BranchDetailPage = lazy(() => import("@/pages/admin/foundation/OrganizationPages").then(m => ({ default: m.BranchDetailPage })));
 const BranchesPage = lazy(() => import("@/pages/admin/foundation/OrganizationPages").then(m => ({ default: m.BranchesPage })));
@@ -519,7 +519,7 @@ export default function App() {
 
           {/* System Administration */}
           <Route element={<RequireAdminModule module="administration" />}>
-            <Route path="settings" element={<SystemSettingsPage />} />
+            {/* <Route path="settings" element={<SystemSettingsPage />} /> */}
             <Route path="settings/users" element={<AdminUsersPage />} />
             <Route path="settings/roles" element={<AccessManagementPage />} />
             <Route path="settings/access-control" element={<AccessManagementPage />} />
@@ -527,6 +527,7 @@ export default function App() {
             <Route path="settings/audit-logs" element={<AuditLogsPage />} />
             <Route path="settings/security" element={<SecurityPage />} />
             <Route path="settings/backup" element={<BackupRecoveryPage />} />
+            <Route path="settings/qa-lab" element={<QaTestingLabPage />} />
           </Route>
 
           {/* Sales & CRM */}

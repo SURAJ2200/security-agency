@@ -788,6 +788,8 @@ async function computeTimesheetRowsFromSources(params: {
   const usedOvertimeIds = new Set<string>();
 
   const checkOutsByCheckInId = new Map<string, any>();
+  const orphanCheckOutsByShiftId = new Map<string, any[]>();
+  const orphanCheckOutsByEmpDateSite = new Map<string, any[]>();
   const checkInsByShiftId = new Map<string, any[]>();
   const checkInsByEmpDateSite = new Map<string, any[]>();
   const usedCheckInIds = new Set<string>();
@@ -795,6 +797,17 @@ async function computeTimesheetRowsFromSources(params: {
   for (const row of attRows) {
     if (row.type === "check_out" && row.check_in_id) {
       checkOutsByCheckInId.set(row.check_in_id, row);
+    } else if (row.type === "check_out" && !row.check_in_id) {
+      if (row.shift_id) {
+        const list = orphanCheckOutsByShiftId.get(row.shift_id) || [];
+        list.push(row);
+        orphanCheckOutsByShiftId.set(row.shift_id, list);
+      }
+      const d = String(row.duty_date || String(row.recorded_at).slice(0, 10)).slice(0, 10);
+      const key = `${row.employee_id}:${d}:${row.site_id}`;
+      const list = orphanCheckOutsByEmpDateSite.get(key) || [];
+      list.push(row);
+      orphanCheckOutsByEmpDateSite.set(key, list);
     } else if (row.type === "check_in") {
       if (row.shift_id) {
         const list = checkInsByShiftId.get(row.shift_id) || [];
@@ -823,7 +836,12 @@ async function computeTimesheetRowsFromSources(params: {
 
     const checkIn = fallbackCheckIns[0] || null;
     if (checkIn) usedCheckInIds.add(checkIn.id);
-    const checkOut = checkIn ? checkOutsByCheckInId.get(checkIn.id) || null : null;
+    const orphanCheckOut = !checkIn
+      ? (orphanCheckOutsByShiftId.get(sh.id) || [])[0] ||
+        (orphanCheckOutsByEmpDateSite.get(fallbackKey) || []).find((co) => !co.shift_id) ||
+        null
+      : null;
+    const checkOut = checkIn ? checkOutsByCheckInId.get(checkIn.id) || null : orphanCheckOut;
 
     const matchingHoliday = holidays.find(
       (h) => h.holiday_date === dutyDate && (!h.branch_id || h.branch_id === sh.branch_id),

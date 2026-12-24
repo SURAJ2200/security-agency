@@ -6,18 +6,239 @@
 table{width:100%;border-collapse:collapse;margin-top:1rem}th,td{border:1px solid #cbd5e1;padding:8px 10px;text-align:left;font-size:14px}
 th{background:#f8fafc}</style></head>
 <body><h1>SentriCore Automated QA Report</h1>
-<p>Generated: 2026-12-22T11:35:47.892Z | Total: 12 | Passed: <b>12</b> | Failed: <b>0</b> | Skipped: 0</p>
+<p>Generated: 2026-12-23T13:12:59.880Z | Total: 12 | Passed: <b>8</b> | Failed: <b>4</b> | Skipped: 0</p>
 <table><thead><tr><th>Check</th><th>Status</th><th>Duration</th><th>Details</th></tr></thead><tbody>
-<tr><td>Full Monorepo Build</td><td><span class="badge passed">PASSED</span></td><td>32114 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
-<tr><td>Workspace ESLint & Oxlint</td><td><span class="badge passed">PASSED</span></td><td>2918 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
-<tr><td>API Unit & Real PostgreSQL Test Suite</td><td><span class="badge passed">PASSED</span></td><td>127980 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
-<tr><td>Public Landing Page renders cleanly</td><td><span class="badge passed">PASSED</span></td><td>659 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
-<tr><td>Admin Duty Roster shows Compact Summary & Calendar without bulk daily rows</td><td><span class="badge passed">PASSED</span></td><td>1086 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
-<tr><td>Admin Duty Roster Selected Date Modal shows Day/Night Tabs & Actions</td><td><span class="badge passed">PASSED</span></td><td>633 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
-<tr><td>Admin Clients table shows unified manpower coverage columns</td><td><span class="badge passed">PASSED</span></td><td>612 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
-<tr><td>Admin Direct Add Shift opens single-form assignment without prerequisite blocker</td><td><span class="badge passed">PASSED</span></td><td>607 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
-<tr><td>Admin Consolidated Attendance renders All Dates & Outstanding Requests (BUG-006/007/008)</td><td><span class="badge passed">PASSED</span></td><td>834 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
-<tr><td>Supervisor My Guards shows authoritative 20:00-08:00 shift (BUG-001/004/005)</td><td><span class="badge passed">PASSED</span></td><td>687 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
-<tr><td>Employee Attendance History formats timestamps in IST (BUG-003)</td><td><span class="badge passed">PASSED</span></td><td>783 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
-<tr><td>Client Workforce shows authoritative 20:00-08:00 shift (BUG-001)</td><td><span class="badge passed">PASSED</span></td><td>739 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
+<tr><td>Full Monorepo Build</td><td><span class="badge passed">PASSED</span></td><td>28250 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
+<tr><td>Workspace ESLint & Oxlint</td><td><span class="badge passed">PASSED</span></td><td>2653 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
+<tr><td>API Unit & Real PostgreSQL Test Suite</td><td><span class="badge failed">FAILED</span></td><td>174091 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px"> | src/routes/__tests__/stabilization-bugfix-regression.test.ts > SentriCore Stabilization Suite (BUG-001..008, BUG-011, BUG-013, Section 6)
+◇ injected env (28) from ../../.env
+◇ injected env (0) from .env
+
+stderr | src/routes/__tests__/duty-roster-calendar.test.ts > SentriCore Calendar-Based Duty Roster (Real PostgreSQL)
+◇ injected env (28) from ../../.env
+◇ injected env (0) from .env
+
+stderr | src/routes/__tests__/phase2-calculation-financial.test.ts
+◇ injected env (33) from ../../.env
+◇ injected env (0) from .env
+
+stderr | src/routes/__tests__/rebrand-migration.test.ts
+◇ injected env (33) from ../../.env
+◇ injected env (0) from .env
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/routes/__tests__/operational-workflow-phase1.test.ts > SentriCore Phase 1 Simplified Operational Workflow > assigns 10 guards across 3 dynamic shift groups (4 + 4 + 2) with supervisor grouping and idempotency
+AssertionError: expected [] to deeply equal [ 'emp_sup_1', 'emp_sup_2' ]
+
+- Expected
++ Received
+
+- [
+-   "emp_sup_1",
+-   "emp_sup_2",
+- ]
++ []
+
+ ❯ src/routes/__tests__/operational-workflow-phase1.test.ts:216:37
+    214|     expect(json.shiftIds).toHaveLength(10); // 4 + 4 + 2 shifts
+    215|     expect(json.scheduledEmployeeIds).toHaveLength(10);
+    216|     expect(json.pendingEmployeeIds).toEqual(supIds); // supervisors no…
+       |                                     ^
+    217| 
+    218|     // Verify each guard was mapped to their specific supervisor (not …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+</pre></td></tr>
+<tr><td>Public Landing Page renders cleanly</td><td><span class="badge passed">PASSED</span></td><td>403 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
+<tr><td>Admin Duty Roster shows Compact Summary & Calendar without bulk daily rows</td><td><span class="badge failed">FAILED</span></td><td>10446 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">Condition false for /app/admin/rosters. Body preview: RajCommando
+
+ADMIN COMMAND
+
+Command Center
+5
+Overview
+Live Operations
+My Tasks
+Approval Center
+Activity Feed
+Organization
+4
+Company Profile
+Branches
+Departments
+Designations
+Sales & CRM
+7
+Client Management
+7
+Employee Management
+8
+Recruitment
+5
+Deployment Management
+5
+Duty & Payroll
+6
+Replacement Management
+4
+HR & Leave
+5
+Field Operations
+5
+Incidents & Support
+5
+Finance
+6
+Inventory
+5
+Compliance
+5
+Reports & Analytics
+7
+Website CMS
+16
+Communications
+4
+Administration
+8
+All Users
+Roles & Permissions
+System Settings
+Integrations
+Audit Logs
+Security
+Backup & Recovery
+QA Testing Lab
+Visit Website
+Glob</pre></td></tr>
+<tr><td>Admin Duty Roster Selected Date Modal shows Day/Night Tabs & Actions</td><td><span class="badge failed">FAILED</span></td><td>10282 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">Condition false for /app/admin/rosters?date=2026-12-23. Body preview: RajCommando
+
+ADMIN COMMAND
+
+Command Center
+5
+Overview
+Live Operations
+My Tasks
+Approval Center
+Activity Feed
+Organization
+4
+Company Profile
+Branches
+Departments
+Designations
+Sales & CRM
+7
+Client Management
+7
+Employee Management
+8
+Recruitment
+5
+Deployment Management
+5
+Duty & Payroll
+6
+Replacement Management
+4
+HR & Leave
+5
+Field Operations
+5
+Incidents & Support
+5
+Finance
+6
+Inventory
+5
+Compliance
+5
+Reports & Analytics
+7
+Website CMS
+16
+Communications
+4
+Administration
+8
+All Users
+Roles & Permissions
+System Settings
+Integrations
+Audit Logs
+Security
+Backup & Recovery
+QA Testing Lab
+Visit Website
+Glob</pre></td></tr>
+<tr><td>Admin Clients table shows unified manpower coverage columns</td><td><span class="badge passed">PASSED</span></td><td>1081 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
+<tr><td>Admin Direct Add Shift opens single-form assignment without prerequisite blocker</td><td><span class="badge failed">FAILED</span></td><td>10167 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">Condition false for /app/admin/rosters?clientId=cl_qa&siteId=site_qa&assign=1. Body preview: RajCommando
+
+ADMIN COMMAND
+
+Command Center
+5
+Overview
+Live Operations
+My Tasks
+Approval Center
+Activity Feed
+Organization
+4
+Company Profile
+Branches
+Departments
+Designations
+Sales & CRM
+7
+Client Management
+7
+Employee Management
+8
+Recruitment
+5
+Deployment Management
+5
+Duty & Payroll
+6
+Replacement Management
+4
+HR & Leave
+5
+Field Operations
+5
+Incidents & Support
+5
+Finance
+6
+Inventory
+5
+Compliance
+5
+Reports & Analytics
+7
+Website CMS
+16
+Communications
+4
+Administration
+8
+All Users
+Roles & Permissions
+System Settings
+Integrations
+Audit Logs
+Security
+Backup & Recovery
+QA Testing Lab
+Visit Website
+Glob</pre></td></tr>
+<tr><td>Admin Consolidated Attendance renders All Dates & Outstanding Requests (BUG-006/007/008)</td><td><span class="badge passed">PASSED</span></td><td>585 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
+<tr><td>Supervisor My Guards shows authoritative 20:00-08:00 shift (BUG-001/004/005)</td><td><span class="badge passed">PASSED</span></td><td>531 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
+<tr><td>Employee Attendance History formats timestamps in IST (BUG-003)</td><td><span class="badge passed">PASSED</span></td><td>750 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
+<tr><td>Client Workforce shows authoritative 20:00-08:00 shift (BUG-001)</td><td><span class="badge passed">PASSED</span></td><td>653 ms</td><td><pre style="white-space:pre-wrap;margin:0;font-size:12px">OK</pre></td></tr>
 </tbody></table></body></html>

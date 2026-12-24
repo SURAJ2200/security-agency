@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool, types, type PoolClient, type QueryResult } from "pg";
+import { getQaVirtualNow } from "../services/qa-context.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -486,7 +487,8 @@ export function id(prefix = ""): string {
 }
 
 export function nowIso(): string {
-  return new Date().toISOString();
+  const virtualNow = getQaVirtualNow();
+  return (virtualNow ?? new Date()).toISOString();
 }
 
 export type DbUser = {

@@ -1,4 +1,5 @@
 import { db, id, nowIso } from "../db/index.js";
+import { isQaExternalSideEffectsDisabled } from "./qa-context.js";
 
 export type NotifyInput = {
   userId: string;
@@ -11,6 +12,10 @@ export type NotifyInput = {
 };
 
 export async function notify(input: NotifyInput) {
+  if (isQaExternalSideEffectsDisabled()) {
+    // In QA simulation runs, suppress all external SMS/email/push side effects and prevent notifying real production users
+    return id("ntf_qa_suppressed_");
+  }
   if (input.dedupeKey) {
     const existing = await db.prepare(`SELECT id FROM notifications WHERE dedupe_key = ? LIMIT 1`).get(input.dedupeKey) as { id: string } | undefined;
     if (existing) return existing.id;
@@ -105,6 +110,9 @@ export async function notifyRole(
   payload: Omit<NotifyInput, "userId">,
   organizationId: string | null
 ) {
+  if (isQaExternalSideEffectsDisabled()) {
+    return [];
+  }
   if (!organizationId?.trim()) {
     console.error("[notifications] Missing organization scope", { role });
     return [];

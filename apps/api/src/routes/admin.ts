@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { db, id, nowIso } from "../db/index.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import { adminFoundationRoutes } from "./admin-foundation.js";
+import { qaLabRoutes } from "./qa-lab.js";
 
 export const adminRoutes = new Hono();
 
@@ -172,5 +173,7 @@ adminRoutes.get("/audit", async (c) => {
   const logs = await db.prepare(`SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 100`).all();
   return c.json({ logs });
 });
+
+adminRoutes.route("/qa-lab", qaLabRoutes);
 
 adminRoutes.route("/", adminFoundationRoutes);

@@ -20,6 +20,7 @@
     "attendance-stabilization.sql",
     "sequential-display-ids.sql",
     "performance-and-stabilization-indexes.sql",
-    "reporting-supervisor-mode.sql"
+    "reporting-supervisor-mode.sql",
+    "qa-testing-lab.sql"
   ]
 }

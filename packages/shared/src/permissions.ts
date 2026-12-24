@@ -344,6 +344,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       { label: "Audit Logs", to: "/app/admin/settings/audit-logs", module: "administration" },
       { label: "Security", to: "/app/admin/settings/security", module: "administration" },
       { label: "Backup & Recovery", to: "/app/admin/settings/backup", module: "administration" },
+      { label: "QA Testing Lab", to: "/app/admin/settings/qa-lab", module: "administration" },
     ],
   },
 ];

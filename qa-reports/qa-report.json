@@ -1,87 +1,90 @@
 {
-  "generatedAt": "2026-12-22T11:35:47.892Z",
-  "startedAt": "2026-12-22T11:32:40.290Z",
+  "generatedAt": "2026-12-23T13:12:59.880Z",
+  "startedAt": "2026-12-23T13:08:46.468Z",
   "total": 12,
-  "passed": 12,
-  "failed": 0,
+  "passed": 8,
+  "failed": 4,
   "skipped": 0,
   "steps": [
     {
       "name": "Full Monorepo Build",
       "status": "passed",
-      "durationMs": 32114,
+      "durationMs": 28250,
       "exitCode": 0,
-      "summary": "apps/web build: dist/assets/vendor-react-CsSLALm8.js                                430.92 kB │ gzip: 129.53 kB\napps/web build: dist/assets/vendor-charts-DzMBDiUa.js                               436.02 kB │ gzip: 125.16 kB\napps/web build: ✓ built in 6.24s\napps/web build: PWA v2.0.0\napps/web build: mode      generateSW\napps/web build: precache  184 entries (4198.43 KiB)\napps/web build: files generated\napps/web build:   dist/sw.js\napps/web build:   dist/workbox-701d4355.js\napps/web build: Done\napps/api build: Done\n",
+      "summary": "apps/web build: dist/assets/vendor-react-CsSLALm8.js                                430.92 kB │ gzip: 129.53 kB\napps/web build: dist/assets/vendor-charts-DzMBDiUa.js                               436.02 kB │ gzip: 125.16 kB\napps/web build: ✓ built in 3.18s\napps/web build: PWA v2.0.0\napps/web build: mode      generateSW\napps/web build: precache  186 entries (4282.46 KiB)\napps/web build: files generated\napps/web build:   dist/sw.js\napps/web build:   dist/workbox-701d4355.js\napps/web build: Done\napps/api build: Done\n",
       "error": null
     },
     {
       "name": "Workspace ESLint & Oxlint",
       "status": "passed",
-      "durationMs": 2918,
+      "durationMs": 2653,
       "exitCode": 0,
-      "summary": "apps/web lint:  312 |     if (!builderCtx?.contract) return;\napps/web lint:  313 |     if (!builderContractId) setBuilderContractId(builderCtx.contract.id);\napps/web lint:      :                             ^^^^^^^^^^|^^^^^^^^^\napps/web lint:      :                                       `-- Avoid calling setState() directly within an effect\napps/web lint:  314 |     if (!builderSiteId && builderCtx.selectedSiteId) setBuilderSiteId(builderCtx.selectedSiteId);\napps/web lint:      `----\napps/web lint:   help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.\napps/web lint:   note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect\napps/web lint: Found 88 warnings and 0 errors.\napps/web lint: Finished in 640ms on 120 files with 116 rules using 8 threads.\napps/web lint: Done\n",
+      "summary": "apps/web lint:  263 |     if (!matrixData?.rows) return;\napps/web lint:  264 |     setCellConfigs((prev) => {\napps/web lint:      :     ^^^^^^^|^^^^^^\napps/web lint:      :            `-- Avoid calling setState() directly within an effect\napps/web lint:  265 |       const next = { ...prev };\napps/web lint:      `----\napps/web lint:   help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.\napps/web lint:   note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect\napps/web lint: Found 88 warnings and 0 errors.\napps/web lint: Finished in 814ms on 121 files with 116 rules using 8 threads.\napps/web lint: Done\n",
       "error": null
     },
     {
       "name": "API Unit & Real PostgreSQL Test Suite",
-      "status": "passed",
-      "durationMs": 127980,
-      "exitCode": 0,
-      "summary": " ✓ src/routes/__tests__/careers-content.test.ts (4 tests) 12ms\n ✓ src/routes/__tests__/pwa-phase3.test.ts (7 tests) 11ms\n ✓ src/routes/__tests__/typography-readability.test.ts (4 tests) 14ms\n ✓ src/routes/__tests__/rebrand-migration.test.ts (4 tests) 8ms\n ✓ src/routes/__tests__/analytics-phase4.test.ts (5 tests) 18ms\n\n Test Files  22 passed (22)\n      Tests  121 passed (121)\n   Start at  17:03:16\n   Duration  125.96s (transform 2.62s, setup 0ms, collect 6.24s, tests 112.17s, environment 7ms, prepare 2.87s)\n\n",
-      "error": null
+      "status": "failed",
+      "durationMs": 174091,
+      "exitCode": 1,
+      "summary": " ✓ src/routes/__tests__/pwa-phase3.test.ts (7 tests) 9ms\n ✓ src/routes/__tests__/rebrand-migration.test.ts (4 tests) 6ms\n\n Test Files  1 failed | 22 passed (23)\n      Tests  1 failed | 130 passed (131)\n   Start at  18:39:19\n   Duration  172.08s (transform 3.22s, setup 0ms, collect 9.00s, tests 155.52s, environment 6ms, prepare 2.97s)\n\n/home/w3villa/Desktop/security/apps/api:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @sentricore/api@1.0.0 test: `vitest run --no-file-parallelism`\nExit status 1\n",
+      "error": " | src/routes/__tests__/stabilization-bugfix-regression.test.ts > SentriCore Stabilization Suite (BUG-001..008, BUG-011, BUG-013, Section 6)\n◇ injected env (28) from ../../.env\n◇ injected env (0) from .env\n\nstderr | src/routes/__tests__/duty-roster-calendar.test.ts > SentriCore Calendar-Based Duty Roster (Real PostgreSQL)\n◇ injected env (28) from ../../.env\n◇ injected env (0) from .env\n\nstderr | src/routes/__tests__/phase2-calculation-financial.test.ts\n◇ injected env (33) from ../../.env\n◇ injected env (0) from .env\n\nstderr | src/routes/__tests__/rebrand-migration.test.ts\n◇ injected env (33) from ../../.env\n◇ injected env (0) from .env\n\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  src/routes/__tests__/operational-workflow-phase1.test.ts > SentriCore Phase 1 Simplified Operational Workflow > assigns 10 guards across 3 dynamic shift groups (4 + 4 + 2) with supervisor grouping and idempotency\nAssertionError: expected [] to deeply equal [ 'emp_sup_1', 'emp_sup_2' ]\n\n- Expected\n+ Received\n\n- [\n-   \"emp_sup_1\",\n-   \"emp_sup_2\",\n- ]\n+ []\n\n ❯ src/routes/__tests__/operational-workflow-phase1.test.ts:216:37\n    214|     expect(json.shiftIds).toHaveLength(10); // 4 + 4 + 2 shifts\n    215|     expect(json.scheduledEmployeeIds).toHaveLength(10);\n    216|     expect(json.pendingEmployeeIds).toEqual(supIds); // supervisors no…\n       |                                     ^\n    217| \n    218|     // Verify each guard was mapped to their specific supervisor (not …\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n"
     },
     {
       "name": "Public Landing Page renders cleanly",
       "status": "passed",
-      "durationMs": 659,
+      "durationMs": 403,
       "error": null
     },
     {
       "name": "Admin Duty Roster shows Compact Summary & Calendar without bulk daily rows",
-      "status": "passed",
-      "durationMs": 1086,
-      "error": null
+      "status": "failed",
+      "durationMs": 10446,
+      "screenshot": "/home/w3villa/Desktop/security/qa-reports/screenshots/admin-rosters.png",
+      "error": "Condition false for /app/admin/rosters. Body preview: RajCommando\n\nADMIN COMMAND\n\nCommand Center\n5\nOverview\nLive Operations\nMy Tasks\nApproval Center\nActivity Feed\nOrganization\n4\nCompany Profile\nBranches\nDepartments\nDesignations\nSales & CRM\n7\nClient Management\n7\nEmployee Management\n8\nRecruitment\n5\nDeployment Management\n5\nDuty & Payroll\n6\nReplacement Management\n4\nHR & Leave\n5\nField Operations\n5\nIncidents & Support\n5\nFinance\n6\nInventory\n5\nCompliance\n5\nReports & Analytics\n7\nWebsite CMS\n16\nCommunications\n4\nAdministration\n8\nAll Users\nRoles & Permissions\nSystem Settings\nIntegrations\nAudit Logs\nSecurity\nBackup & Recovery\nQA Testing Lab\nVisit Website\nGlob"
     },
     {
       "name": "Admin Duty Roster Selected Date Modal shows Day/Night Tabs & Actions",
-      "status": "passed",
-      "durationMs": 633,
-      "error": null
+      "status": "failed",
+      "durationMs": 10282,
+      "screenshot": "/home/w3villa/Desktop/security/qa-reports/screenshots/admin-roster-date-modal.png",
+      "error": "Condition false for /app/admin/rosters?date=2026-12-23. Body preview: RajCommando\n\nADMIN COMMAND\n\nCommand Center\n5\nOverview\nLive Operations\nMy Tasks\nApproval Center\nActivity Feed\nOrganization\n4\nCompany Profile\nBranches\nDepartments\nDesignations\nSales & CRM\n7\nClient Management\n7\nEmployee Management\n8\nRecruitment\n5\nDeployment Management\n5\nDuty & Payroll\n6\nReplacement Management\n4\nHR & Leave\n5\nField Operations\n5\nIncidents & Support\n5\nFinance\n6\nInventory\n5\nCompliance\n5\nReports & Analytics\n7\nWebsite CMS\n16\nCommunications\n4\nAdministration\n8\nAll Users\nRoles & Permissions\nSystem Settings\nIntegrations\nAudit Logs\nSecurity\nBackup & Recovery\nQA Testing Lab\nVisit Website\nGlob"
     },
     {
       "name": "Admin Clients table shows unified manpower coverage columns",
       "status": "passed",
-      "durationMs": 612,
+      "durationMs": 1081,
       "error": null
     },
     {
       "name": "Admin Direct Add Shift opens single-form assignment without prerequisite blocker",
-      "status": "passed",
-      "durationMs": 607,
-      "error": null
+      "status": "failed",
+      "durationMs": 10167,
+      "screenshot": "/home/w3villa/Desktop/security/qa-reports/screenshots/admin-direct-add-shift.png",
+      "error": "Condition false for /app/admin/rosters?clientId=cl_qa&siteId=site_qa&assign=1. Body preview: RajCommando\n\nADMIN COMMAND\n\nCommand Center\n5\nOverview\nLive Operations\nMy Tasks\nApproval Center\nActivity Feed\nOrganization\n4\nCompany Profile\nBranches\nDepartments\nDesignations\nSales & CRM\n7\nClient Management\n7\nEmployee Management\n8\nRecruitment\n5\nDeployment Management\n5\nDuty & Payroll\n6\nReplacement Management\n4\nHR & Leave\n5\nField Operations\n5\nIncidents & Support\n5\nFinance\n6\nInventory\n5\nCompliance\n5\nReports & Analytics\n7\nWebsite CMS\n16\nCommunications\n4\nAdministration\n8\nAll Users\nRoles & Permissions\nSystem Settings\nIntegrations\nAudit Logs\nSecurity\nBackup & Recovery\nQA Testing Lab\nVisit Website\nGlob"
     },
     {
       "name": "Admin Consolidated Attendance renders All Dates & Outstanding Requests (BUG-006/007/008)",
       "status": "passed",
-      "durationMs": 834,
+      "durationMs": 585,
       "error": null
     },
     {
       "name": "Supervisor My Guards shows authoritative 20:00-08:00 shift (BUG-001/004/005)",
       "status": "passed",
-      "durationMs": 687,
+      "durationMs": 531,
       "error": null
     },
     {
       "name": "Employee Attendance History formats timestamps in IST (BUG-003)",
       "status": "passed",
-      "durationMs": 783,
+      "durationMs": 750,
       "error": null
     },
     {
       "name": "Client Workforce shows authoritative 20:00-08:00 shift (BUG-001)",
       "status": "passed",
-      "durationMs": 739,
+      "durationMs": 653,
       "error": null
     }
   ]

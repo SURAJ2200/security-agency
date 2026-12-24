@@ -169,6 +169,15 @@ export function AdminLayout() {
   });
   const newEnquiriesCount = newEnquiryData?.leads?.length ?? 0;
 
+  const { data: qaLabStatus } = useQuery({
+    queryKey: ["qa-lab-status", user?.id, user?.role],
+    queryFn: () =>
+      api<{ enabled: boolean; roleAllowed: boolean; databaseName?: string }>("/admin/qa-lab/status"),
+    enabled: user?.role === "super_admin",
+    staleTime: 60_000,
+    retry: false,
+  });
+
   const { data: searchData } = useQuery({
     queryKey: ["admin-global-search", user?.id, debouncedGlobalQuery],
     queryFn: () =>
@@ -191,7 +200,12 @@ export function AdminLayout() {
   const visibleGroups: AdminNavGroup[] = useMemo(() => {
     const q = navSearch.trim().toLowerCase();
     return ADMIN_NAV_GROUPS.map((g) => {
-      const permittedPages = g.pages.filter((p) => can(p.module, p.action || "view"));
+      const permittedPages = g.pages.filter((p) => {
+        if (p.to === "/app/admin/settings/qa-lab") {
+          return user?.role === "super_admin" && Boolean(qaLabStatus?.enabled);
+        }
+        return can(p.module, p.action || "view");
+      });
       const filteredPages = q
         ? permittedPages.filter(
             (p) => p.label.toLowerCase().includes(q) || g.label.toLowerCase().includes(q),
@@ -199,7 +213,7 @@ export function AdminLayout() {
         : permittedPages;
       return { ...g, pages: filteredPages };
     }).filter((g) => g.pages.length > 0);
-  }, [can, navSearch]);
+  }, [can, navSearch, qaLabStatus?.enabled, user?.role]);
 
   const quickCreateItems = useMemo(
     () =>
