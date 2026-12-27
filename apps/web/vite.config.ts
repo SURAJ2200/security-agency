@@ -204,6 +204,7 @@ export default defineConfig({
     }),
   ],
   build: {
+    manifest: true,
     rolldownOptions: {
       output: {
         codeSplitting: {
@@ -215,8 +216,13 @@ export default defineConfig({
             },
             {
               name: "vendor-query",
-              test: /node_modules[\\/]@tanstack[\\/]/,
+              test: /node_modules[\\/]@tanstack[\\/](react-query|query-core)[\\/]/,
               priority: 25,
+            },
+            {
+              name: "vendor-table",
+              test: /node_modules[\\/]@tanstack[\\/](react-table|table-core)[\\/]/,
+              priority: 24,
             },
             {
               name: "vendor-charts",

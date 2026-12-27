@@ -145,6 +145,7 @@ clientBillingDocumentRoutes.post("/billing/disputes", requireClientPerm("client.
 
 clientBillingDocumentRoutes.get("/documents", requireClientPerm("client.documents.download"), async (c) => {
   const ctx = c.get("clientCtx");
+  const actor = c.get("user");
 
   const contracts = await db
     .prepare(
@@ -181,10 +182,11 @@ clientBillingDocumentRoutes.get("/documents", requireClientPerm("client.document
     .prepare(
       `SELECT id, category as code, title, 'valid' as status, expires_at as date, created_at
        FROM compliance_records
+       WHERE organization_id = ?
        ORDER BY created_at DESC
        LIMIT 20`,
     )
-    .all() as any[];
+    .all(actor.organization_id) as any[];
 
   const documents = [
     ...contracts.map((d) => ({ ...d, category: "Contract" })),

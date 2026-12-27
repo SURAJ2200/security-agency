@@ -61,13 +61,20 @@ rosterRoutes.use("*", requireAuth, requireAdmin);
 deploymentRoutes.get("/plans", requirePermission("deployments", "view"), async (c) => {
   const plans = await db
     .prepare(
-      `SELECT dp.*, cl.name as client_name, s.name as site_name, ctr.contract_code,
-         sup.full_name as supervisor_name,
-         (SELECT COUNT(*) FROM deployments d WHERE d.contract_id = dp.contract_id AND d.site_id = dp.site_id AND d.status = 'active') as assigned_count
+      `WITH deployment_counts AS (
+         SELECT contract_id, site_id, COUNT(*) AS active_count
+         FROM deployments
+         WHERE status = 'active'
+         GROUP BY contract_id, site_id
+       )
+       SELECT dp.*, cl.name as client_name, s.name as site_name, ctr.contract_code,
+              sup.full_name as supervisor_name,
+              COALESCE(dc.active_count, 0) as assigned_count
        FROM deployment_plans dp
        JOIN clients cl ON cl.id = dp.client_id
        JOIN client_sites s ON s.id = dp.site_id
        JOIN contracts ctr ON ctr.id = dp.contract_id
+       LEFT JOIN deployment_counts dc ON dc.contract_id = dp.contract_id AND dc.site_id = dp.site_id
        LEFT JOIN employees sup ON sup.id = dp.supervisor_id
        ORDER BY dp.created_at DESC`,
     )

@@ -125,11 +125,16 @@ function ConfirmModalHost() {
   useEffect(() => {
     if (!req) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") handleCancel();
+      if (e.key === "Escape" && !submitting) {
+        const active = req;
+        setCurrentRequest(null);
+        if (active.mode === "confirm") active.resolve(false);
+        else active.resolve(null);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, [req, submitting]);
 
   if (!req) return null;
 

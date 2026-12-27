@@ -92,48 +92,71 @@ clientAdminRoutes.get("/", requirePermission("clients", "view"), async (c) => {
     return c.json({ error: "Invalid page" }, 400);
   }
 
-  const rows = await db
-    .prepare(
-      `SELECT c.*,
-         b.name as branch_name,
-         (SELECT COUNT(*) FROM client_sites s WHERE s.client_id = c.id) as active_sites,
-         (SELECT COUNT(*) FROM deployments d WHERE d.client_id = c.id AND d.status = 'active') as deployed_workforce,
-         (SELECT COUNT(*) FROM contracts ctr WHERE ctr.client_id = c.id AND ctr.status IN ('approved','active')) as active_contracts,
-         (SELECT ctr.status FROM contracts ctr WHERE ctr.client_id = c.id ORDER BY CASE WHEN ctr.status IN ('active','approved') THEN 0 ELSE 1 END, ctr.created_at DESC LIMIT 1) as active_contract_status,
-         (SELECT COALESCE(SUM(COALESCE(NULLIF(ctr.guards_count, 0), dr.guards_required, 0)), 0)
-          FROM contracts ctr
-          LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
-          WHERE ctr.client_id = c.id AND ctr.status IN ('approved','active')) as required_guards,
-         (SELECT COUNT(*)
-          FROM deployments d
-          JOIN employees e ON e.id = d.employee_id
-          WHERE d.client_id = c.id AND d.status = 'active'
-            AND UPPER(COALESCE(e.designation, d.designation, '')) NOT LIKE '%SUPERVISOR%') as assigned_guards,
-         (SELECT COALESCE(SUM(COALESCE(NULLIF(ctr.supervisors_count, 0), dr.supervisors_required, 0)), 0)
-          FROM contracts ctr
-          LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
-          WHERE ctr.client_id = c.id AND ctr.status IN ('approved','active')) as required_supervisors,
-         (SELECT COUNT(*)
-          FROM deployments d
-          JOIN employees e ON e.id = d.employee_id
-          WHERE d.client_id = c.id AND d.status = 'active'
-            AND UPPER(COALESCE(e.designation, d.designation, '')) LIKE '%SUPERVISOR%') as assigned_supervisors,
-         (SELECT COALESCE(SUM(inv.amount + inv.gst_amount), 0) FROM invoices inv WHERE inv.client_id = c.id AND inv.status != 'paid') as outstanding_balance
-       FROM clients c
-       LEFT JOIN branches b ON b.id = c.branch_id
-       WHERE c.organization_id = ?
-       ${orgWide ? "" : "AND c.branch_id = ?"}
-       ${extraWhereSql}
-       ${search ? `AND (
-         STRPOS(LOWER(COALESCE(c.name, '')), LOWER(?)) > 0
-         OR STRPOS(LOWER(COALESCE(c.client_code, '')), LOWER(?)) > 0
-         OR STRPOS(LOWER(COALESCE(c.industry, '')), LOWER(?)) > 0
-       )` : ""}
-       ORDER BY c.created_at DESC, c.id DESC
-       ${page === null ? "" : "LIMIT ? OFFSET ?"}`,
+  // ① Aggregated stats CTE — replaces N+9 correlated subqueries per client row
+  const aggregates = await db.prepare(`
+    WITH client_contracts AS (
+      SELECT ctr.client_id,
+             COUNT(DISTINCT ct.id)          AS total_contracts,
+             COUNT(DISTINCT CASE WHEN ct.status IN ('approved','active') THEN ct.id END) AS active_contracts,
+             MAX(ct.id) KEEP (DENSE_RANK FIRST ORDER BY CASE WHEN ct.status IN ('active','approved') THEN 0 ELSE 1 END, ct.created_at DESC) AS latest_contract_id,
+             COALESCE(SUM(COALESCE(ctr.guards_count, 0)), 0) AS total_guards,
+             COALESCE(SUM(ctr.supervisors_count), 0) AS total_supervisors
+      FROM contracts ct
+      LEFT JOIN contracts ctr ON ctr.client_id = ct.client_id AND ctr.status IN ('approved','active')
+      LEFT JOIN deployment_requests dr ON dr.id = ctr.deployment_request_id
+      GROUP BY ctr.client_id
+    ),
+    client_deployments AS (
+      SELECT d.client_id,
+             COUNT(DISTINCT d.id) FILTER (WHERE d.status = 'active') AS deployed_workforce,
+             COUNT(DISTINCT CASE WHEN d.status = 'active' AND UPPER(COALESCE(e.designation, d.designation, '')) NOT LIKE '%SUPERVISOR%' THEN d.id END) AS assigned_guards,
+             COUNT(DISTINCT CASE WHEN d.status = 'active' AND UPPER(COALESCE(e.designation, d.designation, '')) LIKE '%SUPERVISOR%' THEN d.id END) AS assigned_supervisors
+      FROM deployments d
+      JOIN employees e ON e.id = d.employee_id
+      GROUP BY d.client_id
+    ),
+    client_sites AS (
+      SELECT client_id, COUNT(DISTINCT id) AS active_sites
+      FROM client_sites
+      GROUP BY client_id
+    ),
+    client_invoices AS (
+      SELECT client_id, COALESCE(SUM(amount + gst_amount), 0) AS outstanding_balance
+      FROM invoices
+      WHERE status != 'paid'
+      GROUP BY client_id
     )
-    .all(...filterParams, ...searchParams, ...(page === null
-      ? [] : [pageSize + 1, (page - 1) * pageSize])) as Array<Record<string, any>>;
+    SELECT
+      c.id,
+      COALESCE(sa.active_sites, 0)           AS active_sites,
+      COALESCE(sd.deployed_workforce, 0)    AS deployed_workforce,
+      COALESCE(cc.active_contracts, 0)      AS active_contracts,
+      (SELECT status FROM contracts WHERE id = cc.latest_contract_id ORDER BY CASE WHEN status IN ('active','approved') THEN 0 ELSE 1 END, created_at DESC LIMIT 1) AS active_contract_status,
+      COALESCE(cc.total_guards, 0)          AS required_guards,
+      COALESCE(sd.assigned_guards, 0)       AS assigned_guards,
+      COALESCE(sd.assigned_supervisors, 0)  AS assigned_supervisors,
+      COALESCE(cc.total_supervisors, 0)     AS required_supervisors,
+      COALESCE(ci.outstanding_balance, 0)   AS outstanding_balance
+    FROM clients c
+    LEFT JOIN client_sites sa       ON sa.client_id = c.id
+    LEFT JOIN client_deployments sd ON sd.client_id = c.id
+    LEFT JOIN client_contracts  cc  ON cc.client_id = c.id
+    LEFT JOIN client_invoices     ci  ON ci.client_id = c.id
+    WHERE c.organization_id = ?
+      AND (c.branch_id = ? OR ?)
+      ${extraWhereSql}
+      ${search ? `AND (
+        STRPOS(LOWER(COALESCE(c.name, '')), LOWER(?)) > 0
+        OR STRPOS(LOWER(COALESCE(c.client_code, '')), LOWER(?)) > 0
+        OR STRPOS(LOWER(COALESCE(c.industry, '')), LOWER(?)) > 0
+      )` : ""}
+    ORDER BY c.created_at DESC, c.id DESC
+    ${page === null ? "" : "LIMIT ? OFFSET ?"}
+  `).all(...scopeParams, ...scopeParams, ...scopeParams,
+    ...searchParams, ...searchParams, ...searchParams,
+    ...(page === null ? [] : [pageSize + 1, (page - 1) * pageSize])) as Array<Record<string, any>>;
+
+  const rows = aggregates;
 
   const enriched = (page === null ? rows : rows.slice(0, pageSize)).map((r) => {
     const reqG = Number(r.required_guards || 0);

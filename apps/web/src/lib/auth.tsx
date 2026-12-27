@@ -59,6 +59,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const lastRefreshAtRef = useRef(0);
+  const refreshInFlightRef = useRef<{
+    token: string;
+    promise: Promise<void>;
+  } | null>(null);
 
   const refresh = useCallback(async () => {
     const sessionToken = getToken();
@@ -70,26 +74,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
+    const pending = refreshInFlightRef.current;
+    if (pending?.token === sessionToken) {
+      return pending.promise;
+    }
+
+    const request = (async () => {
+      try {
+        const data = await api<{ user: AuthUser | null }>("/auth/session");
+        if (getToken() !== sessionToken) return;
+        setUser(data.user);
+        if (!data.user) {
+          setToken(null);
+          void queryClient.cancelQueries();
+          queryClient.clear();
+        }
+      } catch (error) {
+        if (getToken() !== sessionToken) return;
+        if (error instanceof ApiError &&
+            [401, 403].includes(error.status)) {
+          setToken(null);
+          setUser(null);
+          void queryClient.cancelQueries();
+          queryClient.clear();
+        }
+      } finally {
+        if (getToken() === sessionToken || !getToken()) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    refreshInFlightRef.current = {
+      token: sessionToken,
+      promise: request,
+    };
+
     try {
-      const data = await api<{ user: AuthUser | null }>("/auth/session");
-      if (getToken() !== sessionToken) return;
-      setUser(data.user);
-      if (!data.user) {
-        setToken(null);
-        void queryClient.cancelQueries();
-        queryClient.clear();
-      }
-    } catch (error) {
-      if (getToken() !== sessionToken) return;
-      if (error instanceof ApiError &&
-          [401, 403].includes(error.status)) {
-        setToken(null);
-        setUser(null);
-        void queryClient.cancelQueries();
-        queryClient.clear();
-      }
+      await request;
     } finally {
-      setLoading(false);
+      if (refreshInFlightRef.current?.promise === request) {
+        refreshInFlightRef.current = null;
+      }
     }
   }, [queryClient]);
 

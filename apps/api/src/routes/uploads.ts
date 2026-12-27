@@ -8,8 +8,8 @@ export const uploadRoutes = new Hono();
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 
-function getSigningSecret(): string {
-  return process.env.UPLOAD_SIGNING_SECRET || process.env.JWT_SECRET || "demo-upload-secret";
+function getSigningSecret(): string | null {
+  return process.env.UPLOAD_SIGNING_SECRET || process.env.JWT_SECRET || null;
 }
 
 function getSupabaseStorageClient() {
@@ -20,7 +20,9 @@ function getSupabaseStorageClient() {
 }
 
 function sign(objectKey: string, expiresAt: number) {
-  return createHmac("sha256", getSigningSecret()).update(`${objectKey}:${expiresAt}`).digest("hex");
+  const secret = getSigningSecret();
+  if (!secret) return null;
+  return createHmac("sha256", secret).update(`${objectKey}:${expiresAt}`).digest("hex");
 }
 
 function safeEqual(a: string, b: string) {
@@ -32,7 +34,10 @@ function safeEqual(a: string, b: string) {
 
 uploadRoutes.post("/signed-url", requireAuth, async (c) => {
   const user = c.get("user");
-  const body = await c.req.json();
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return c.json({ error: "Invalid upload request" }, 400);
+  }
   const contentType = String(body.contentType || "");
   const filename = String(body.filename || "upload.bin").replace(/[^a-zA-Z0-9._-]/g, "_");
 
@@ -63,6 +68,9 @@ uploadRoutes.post("/signed-url", requireAuth, async (c) => {
   }
 
   const signature = sign(objectKey, expiresAt);
+  if (!signature) {
+    return c.json({ error: "Upload storage is not configured" }, 503);
+  }
   await audit(user.id, "signed_url", "upload", objectKey, { contentType, expiresAt, provider: "local_hmac" });
 
   return c.json({
@@ -93,6 +101,9 @@ uploadRoutes.get("/download-url", requireAuth, async (c) => {
 
   const expiresAt = Date.now() + 10 * 60 * 1000;
   const sig = sign(key, expiresAt);
+  if (!sig) {
+    return c.json({ error: "Upload storage is not configured" }, 503);
+  }
   return c.json({
     downloadUrl: `/api/uploads/demo-put?key=${encodeURIComponent(key)}&exp=${expiresAt}&sig=${sig}`,
     objectKey: key,
@@ -112,7 +123,8 @@ uploadRoutes.put("/demo-put", async (c) => {
   if (Date.now() > exp) {
     return c.json({ error: "Unauthorized", message: "Signed URL expired" }, 401);
   }
-  if (!safeEqual(sign(key, exp), sig)) {
+  const expectedSignature = sign(key, exp);
+  if (!expectedSignature || !safeEqual(expectedSignature, sig)) {
     return c.json({ error: "Unauthorized", message: "Invalid upload signature" }, 401);
   }
 

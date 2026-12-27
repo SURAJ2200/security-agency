@@ -46,13 +46,13 @@ reportRoutes.get(
       )
       .all();
 
-    const coverage = await db
-      .prepare(
-        `SELECT
-           (SELECT COUNT(*) FROM shifts WHERE shift_date = date('now') AND uncovered = 0) as covered,
-           (SELECT COUNT(*) FROM shifts WHERE shift_date = date('now')) as total`,
-      )
-      .get();
+    const coverage = await db.prepare(`
+      SELECT
+        COUNT(*) FILTER (WHERE uncovered = 0) as covered,
+        COUNT(*) as total
+      FROM shifts
+      WHERE shift_date = date('now')`,
+    ).get();
 
     return c.json({
       definitions: {

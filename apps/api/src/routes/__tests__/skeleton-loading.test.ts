@@ -102,7 +102,9 @@ describe("Global skeleton loading system & API lifecycle regression", () => {
   });
 
   it("preserves instant static catalog rendering on public SEO pages and prevents double submits", () => {
-    const staticPages = readFileSync(resolve(webRoot, "pages/public/StaticPages.tsx"), "utf-8");
+    const staticPages = ["StaticPages.tsx", "CareersPage.tsx"]
+      .map(file => readFileSync(resolve(webRoot, "pages/public", file), "utf-8"))
+      .join("\n");
     expect(staticPages).not.toContain(">Loading services...<");
     expect(staticPages).not.toContain(">Loading open positions...</p>");
     expect(staticPages).not.toContain(">Loading service details...<");

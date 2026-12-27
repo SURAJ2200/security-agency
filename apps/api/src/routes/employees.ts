@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { db } from "../db/index.js";
 import { requireAuth } from "../middleware/auth.js";
+import { parsePagination } from "../lib/timezone-and-pagination.js";
 import { employeeAdminRoutes } from "./employees-admin.js";
 
 export const employeeRoutes = new Hono();
@@ -58,13 +59,56 @@ employeeRoutes.get("/", requireAuth, async (c) => {
   ) {
     return c.json({ error: "Forbidden" }, 403);
   }
-  const employees = await db
-    .prepare(
-      `SELECT id, employee_code, full_name, designation, status, training_status, verification_status, phone, branch_id
-       FROM employees ORDER BY full_name`,
-    )
-    .all();
-  return c.json({ employees });
+  const status = c.req.query("status");
+  const roleFilter = c.req.query("role") as string;
+  const search = (c.req.query("search") || "").trim().slice(0, 150);
+
+  let sql = `SELECT e.id, e.employee_code, e.full_name, e.designation, e.status, e.training_status, e.verification_status, e.phone, e.branch_id
+             FROM employees e
+             WHERE e.organization_id = ?`;
+  const params: unknown[] = [user.organization_id];
+  if (!["super_admin", "hr_manager"].includes(user.role) && user.branch_id) {
+    sql += ` AND e.branch_id = ?`;
+    params.push(user.branch_id);
+  }
+  if (status && status !== "all") {
+    sql += ` AND e.status = ?`;
+    params.push(status);
+  }
+  if (roleFilter) {
+    sql += ` AND UPPER(COALESCE(e.designation, '')) LIKE ?`;
+    params.push(`%${roleFilter}%`);
+  }
+  if (search) {
+    sql += ` AND (
+      STRPOS(LOWER(COALESCE(e.full_name, '')), LOWER(?)) > 0
+      OR STRPOS(LOWER(COALESCE(e.employee_code, '')), LOWER(?)) > 0
+      OR STRPOS(LOWER(COALESCE(e.designation, '')), LOWER(?)) > 0
+    )`;
+    params.push(search, search, search);
+  }
+  sql += ` ORDER BY e.full_name`;
+
+  const rawPage = c.req.query("page");
+  if (rawPage === undefined) {
+    return c.json({ employees: await db.prepare(sql).all(...params) });
+  }
+
+  const page = Number(rawPage);
+  if (!Number.isSafeInteger(page) || page < 1 || page > 100000) {
+    return c.json({ error: "Invalid page" }, 400);
+  }
+
+  const pagination = parsePagination(c.req.query(), { defaultPageSize: 25, maxPageSize: 100 });
+  const pageSize = c.req.query("pageSize") !== undefined ? pagination.pageSize : 50;
+  const rows = await db.prepare(sql + " LIMIT ? OFFSET ?").all(...params, pageSize + 1, (page - 1) * pageSize);
+
+  return c.json({
+    employees: rows.slice(0, pageSize),
+    page,
+    pageSize,
+    hasMore: rows.length > pageSize,
+  });
 });
 
 employeeRoutes.get("/:id/payslips", async (c) => {

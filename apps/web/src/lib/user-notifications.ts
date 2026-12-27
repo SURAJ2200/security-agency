@@ -46,6 +46,8 @@ export function useUserNotifications() {
   // older engines). Selecting "mark all" or reading one item in any tab
   // immediately refreshes every other tab without a server poll.
   useEffect(() => {
+    if (!user?.id) return;
+
     let channel: BroadcastChannel | null = null;
     try {
       channel = new BroadcastChannel("rajcommando:notifications");
@@ -71,7 +73,7 @@ export function useUserNotifications() {
       window.removeEventListener("storage", onStorage);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [queryClient]);
+  }, [queryClient, user?.id]);
 
   const notifications = query.data?.notifications ?? [];
   // Prefer the backend's true unread total; fall back to counting the page
@@ -89,7 +91,12 @@ export function useUserNotifications() {
 /** Notify other tabs that notification state changed. */
 export function broadcastNotificationsChanged() {
   try {
-    new BroadcastChannel("rajcommando:notifications").postMessage("changed");
+    const channel = new BroadcastChannel("rajcommando:notifications");
+    try {
+      channel.postMessage("changed");
+    } finally {
+      channel.close();
+    }
   } catch {
     // BroadcastChannel unavailable in this browser — storage event still fires.
   }
