@@ -241,6 +241,8 @@ export function EmailManagementPage() {
   }, [overview]);
 
   const canManageProvider = user?.role === "super_admin" || can("administration", "manage_permissions");
+  const provider = overview?.provider;
+  const selectedProviderIsSaved = provider?.provider === providerForm.provider;
 
   const saveProviderMutation = useMutation({
     mutationFn: () => api("/email/admin/provider", { method: "PUT", json: providerForm }),
@@ -319,13 +321,11 @@ export function EmailManagementPage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
-  const provider = overview?.provider;
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Email Management"
-        description="Centralized Resend delivery provider status, reusable email templates, and delivery audit logs."
+        description="Provider status, reusable email templates, and delivery audit logs."
         breadcrumbs={[{ label: "Administration", to: "/app/admin/settings/users" }, { label: "Email Management" }]}
       />
 
@@ -745,10 +745,10 @@ export function EmailManagementPage() {
                     <RefreshCw className="h-3.5 w-3.5" /> Verify Sender Domain
                   </Button>}
                   {providerForm.provider === "gmail-smtp" && <Button type="button" variant="outline" size="sm"
-                    onClick={() => verifyConnectionMutation.mutate()} disabled={verifyConnectionMutation.isPending}>Verify SMTP Connection</Button>}
+                    onClick={() => verifyConnectionMutation.mutate()} disabled={!selectedProviderIsSaved || verifyConnectionMutation.isPending}>Verify SMTP Connection</Button>}
                   <Input type="email" value={testRecipient} onChange={(e) => setTestRecipient(e.target.value)} placeholder="Test recipient email" className="w-52" />
                   <Button type="button" variant="outline" size="sm" onClick={() => testEmailMutation.mutate()}
-                    disabled={!testRecipient || testEmailMutation.isPending}>Send Test Email</Button>
+                    disabled={!selectedProviderIsSaved || !testRecipient || testEmailMutation.isPending}>Send Test Email</Button>
                   <Button
                     type="button"
                     size="sm"
@@ -765,6 +765,7 @@ export function EmailManagementPage() {
                   >
                     <Save className="h-3.5 w-3.5" /> Save Settings
                   </Button>
+                  {!selectedProviderIsSaved && <span className="w-full text-xs text-amber-700">Save provider selection before testing delivery.</span>}
                 </div>
               ) : (
                 <p className="flex items-center gap-1.5 text-xs text-slategray">

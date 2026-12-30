@@ -3,7 +3,7 @@ import { createHash, createHmac } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmailProviderAdapter, SendEmailRequest, SendEmailResponse } from "../../services/email/providers/email-provider.js";
 
 const windows = process.platform === "win32";
@@ -27,6 +27,7 @@ let app: typeof import("../../app.js").app;
 let pool: typeof import("../../db/index.js").pool;
 let emailService: typeof import("../../services/email/email-service.js").emailService;
 let ResendProvider: typeof import("../../services/email/providers/resend-provider.js").ResendProvider;
+let GmailSmtpProvider: typeof import("../../services/email/providers/gmail-smtp-provider.js").GmailSmtpProvider;
 let verifyResendWebhookSignature: typeof import("../../services/email/providers/resend-provider.js").verifyResendWebhookSignature;
 let hashPasswordFn: typeof import("../../db/index.js").hashPassword;
 
@@ -133,6 +134,7 @@ describe.skipIf(!HAS_LOCAL_PG_BIN)("Centralized Email Management & Site Updates 
     emailService = (await import("../../services/email/email-service.js")).emailService;
     const rp = await import("../../services/email/providers/resend-provider.js");
     ResendProvider = rp.ResendProvider;
+    GmailSmtpProvider = (await import("../../services/email/providers/gmail-smtp-provider.js")).GmailSmtpProvider;
     verifyResendWebhookSignature = rp.verifyResendWebhookSignature;
 
     const pw = hashPasswordFn("Initial@123");
@@ -405,6 +407,41 @@ describe.skipIf(!HAS_LOCAL_PG_BIN)("Centralized Email Management & Site Updates 
 
     const revokedAccept = await app.request(`/api/auth/invitation?token=${updatedToken}`);
     expect(revokedAccept.status).toBe(400);
+  });
+
+  it("routes employee invitations through selected Gmail SMTP and never calls Resend", async () => {
+    const previousUser = process.env.GMAIL_SMTP_USER;
+    const previousPassword = process.env.GMAIL_SMTP_APP_PASSWORD;
+    process.env.GMAIL_SMTP_USER = "sentricore-test@gmail.com";
+    process.env.GMAIL_SMTP_APP_PASSWORD = "mock-app-password";
+    await emailService.updateProviderSettings("org_1", { provider: "gmail-smtp", fromEmail: "stale-sender@gmail.com" }, "usr_sa");
+    emailService.setProvider(null);
+    const gmailSend = vi.spyOn(GmailSmtpProvider.prototype, "send").mockResolvedValue({
+      ok: true, status: "sent", provider: "gmail-smtp", providerMessageId: "mock-gmail-message",
+    });
+    const resendSend = vi.spyOn(ResendProvider.prototype, "send").mockResolvedValue({
+      ok: false, status: "failed", provider: "resend", error: "Resend must not be called", retryable: false,
+    });
+    try {
+      const response = await app.request("/api/admin/users/invite", {
+        method: "POST", headers: auth(HR_TOKEN),
+        body: JSON.stringify({ email: "mock.smtp.invitee@org1.local", full_name: "Mock SMTP Invitee", role: "field_supervisor" }),
+      });
+      expect(response.status).toBe(201);
+      expect((await response.json()).emailDelivery.ok).toBe(true);
+      expect(gmailSend).toHaveBeenCalledOnce();
+      expect(gmailSend.mock.calls[0][0].from).toContain("sentricore-test@gmail.com");
+      expect(resendSend).not.toHaveBeenCalled();
+      expect(capturedEmails).toHaveLength(0);
+      const outbox = await pool.query("SELECT provider FROM email_outbox WHERE recipient_email = $1 ORDER BY created_at DESC LIMIT 1", ["mock.smtp.invitee@org1.local"]);
+      expect(outbox.rows[0]?.provider).toBe("gmail-smtp");
+    } finally {
+      gmailSend.mockRestore();
+      resendSend.mockRestore();
+      if (previousUser === undefined) delete process.env.GMAIL_SMTP_USER; else process.env.GMAIL_SMTP_USER = previousUser;
+      if (previousPassword === undefined) delete process.env.GMAIL_SMTP_APP_PASSWORD; else process.env.GMAIL_SMTP_APP_PASSWORD = previousPassword;
+      emailService.setProvider(new MockEmailProvider());
+    }
   });
 
   it("enforces OTP security (cooldown, attempt lock, purpose isolation, single-use) and hides raw OTPs/tokens from logs", async () => {

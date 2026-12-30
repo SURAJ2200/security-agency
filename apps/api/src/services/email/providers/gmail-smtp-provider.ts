@@ -21,18 +21,19 @@ export class GmailSmtpProvider implements EmailProviderAdapter {
 
   private user() { return (process.env.GMAIL_SMTP_USER ?? "").trim(); }
   private password() { return (process.env.GMAIL_SMTP_APP_PASSWORD ?? "").trim(); }
-  private sender(override?: string | null) { return (override ?? this.options.fromEmail ?? this.user()).trim(); }
+  // Gmail SMTP must send as the authenticated mailbox. Organization sender overrides
+  // remain available to Resend, but cannot change Gmail's authenticated From address.
+  private sender() { return this.user(); }
   private transport(): SmtpTransport {
     const factory = this.options.transportFactory ?? ((opts) => nodemailer.createTransport(opts));
     return factory({ host: "smtp.gmail.com", port: 587, secure: false, requireTLS: true, auth: { user: this.user(), pass: this.password() } });
   }
   isConfigured() { return Boolean(this.user() && this.password() && this.sender()); }
   getConfigurationStatus(overrides?: { fromEmail?: string | null; fromName?: string | null; replyToEmail?: string | null; appBaseUrl?: string | null; enabled?: boolean; domainVerificationStatus?: string | null }): ProviderConfigurationStatus {
-    const fromEmail = this.sender(overrides?.fromEmail) || null;
+    const fromEmail = this.sender() || null;
     const missing: string[] = [];
     if (!this.user()) missing.push("GMAIL_SMTP_USER");
     if (!this.password()) missing.push("GMAIL_SMTP_APP_PASSWORD");
-    if (!fromEmail) missing.push("EMAIL_FROM (or GMAIL_SMTP_USER)");
     const enabled = overrides?.enabled ?? true;
     const configured = missing.length === 0;
     return { provider: this.name, configured, enabled, status: !enabled ? "disabled" : configured ? "ready" : "unconfigured", missing,
@@ -54,7 +55,7 @@ export class GmailSmtpProvider implements EmailProviderAdapter {
       error: `Gmail SMTP is not configured. Set ${this.getConfigurationStatus().missing.join(" and ")}.`, retryable: false };
     const transport = this.transport();
     try {
-      const info = await transport.sendMail({ from: request.from || this.sender(), to: request.to, replyTo: request.replyTo || undefined,
+      const info = await transport.sendMail({ from: this.sender(), to: request.to, replyTo: request.replyTo || undefined,
         subject: request.subject, html: request.html, text: request.text });
       return { ok: true, status: "sent", provider: this.name, providerMessageId: info.messageId };
     } catch (error) { return { ok: false, status: "failed", provider: this.name, error: this.safeError(error), retryable: true }; }

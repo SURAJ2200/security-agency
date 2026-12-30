@@ -40,10 +40,11 @@ describe("GmailSmtpProvider", () => {
     });
     process.env.GMAIL_SMTP_USER = "admin@example.com";
     process.env.GMAIL_SMTP_APP_PASSWORD = "secret-app-pass";
-    const provider = new GmailSmtpProvider({ fromEmail: "admin@example.com", transportFactory: factory });
-    const result = await provider.send({ from: "SentriCore <admin@example.com>", to: "test@example.net", subject: "Test", html: "<p>Test</p>", text: "Test" });
+    const provider = new GmailSmtpProvider({ fromEmail: "someone-else@example.com", transportFactory: factory });
+    const result = await provider.send({ from: "SentriCore <spoofed@example.com>", to: "test@example.net", subject: "Test", html: "<p>Test</p>", text: "Test" });
     expect(result).toMatchObject({ ok: true, status: "sent", provider: "gmail-smtp", providerMessageId: "smtp-message-1" });
     expect(sendMail).toHaveBeenCalledOnce();
+    expect(sendMail.mock.calls[0][0].from).toBe("admin@example.com");
     expect(JSON.stringify(result)).not.toContain("secret-app-pass");
   });
 });
