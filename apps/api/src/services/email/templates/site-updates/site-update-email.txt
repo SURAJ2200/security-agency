@@ -1,0 +1,11 @@
+[{{updateCategory}} | {{updatePriority}}] {{updateTitle}}
+
+Hello {{recipientName}},
+
+{{updateSummary}}
+
+{{updateBody}}
+
+Published: {{publishedAt}}
+Open Portal: {{portalUrl}}
+Support: {{supportEmail}}

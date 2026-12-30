@@ -1,4 +1,4 @@
-import { ADMIN_ROLES, ROLE_LABELS, type Role } from "@sentricore/shared";
+import { ROLE_LABELS, ROLES, type Role } from "@sentricore/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { KeyRound, Plus, ShieldAlert, UserCheck, UserX } from "lucide-react";
@@ -51,11 +51,47 @@ export function AdminUsersPage() {
 
   const inviteMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
-      api<{ devInviteToken?: string }>("/admin/users/invite", { method: "POST", json: body }),
+      api<{
+        devInviteToken?: string;
+        emailDelivery?: { ok: boolean; status: string; configured: boolean; message: string };
+      }>("/admin/users/invite", { method: "POST", json: body }),
     onSuccess: (res) => {
-      toast.success("Invitation created");
+      if (res.emailDelivery && !res.emailDelivery.configured) {
+        toast.success("Invitation created (email not sent — Resend provider not configured)");
+      } else if (res.emailDelivery && !res.emailDelivery.ok) {
+        toast.error(`Invitation created, but email failed: ${res.emailDelivery.message}`);
+      } else {
+        toast.success("Invitation created and email queued");
+      }
       setInviteOpen(false);
       if (res.devInviteToken) setDevToken(res.devInviteToken);
+      void qc.invalidateQueries({ queryKey: ["admin-users"] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const resendInviteMutation = useMutation({
+    mutationFn: (invId: string) =>
+      api<{
+        devInviteToken?: string;
+        emailDelivery?: { ok: boolean; status: string; configured: boolean; message: string };
+      }>(`/admin/invitations/${invId}/resend`, { method: "POST" }),
+    onSuccess: (res) => {
+      if (res.emailDelivery && !res.emailDelivery.configured) {
+        toast.success("Invitation refreshed (provider unconfigured)");
+      } else {
+        toast.success("Invitation resent");
+      }
+      if (res.devInviteToken) setDevToken(res.devInviteToken);
+      void qc.invalidateQueries({ queryKey: ["admin-users"] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const revokeInviteMutation = useMutation({
+    mutationFn: (invId: string) => api(`/admin/invitations/${invId}/revoke`, { method: "POST" }),
+    onSuccess: () => {
+      toast.success("Invitation revoked");
       void qc.invalidateQueries({ queryKey: ["admin-users"] });
     },
     onError: (err: Error) => toast.error(err.message),
@@ -213,7 +249,7 @@ export function AdminUsersPage() {
 
       {inviteOpen && (
         <Card>
-          <CardTitle className="mb-3">Invite Administrative User</CardTitle>
+          <CardTitle className="mb-3">Invite User</CardTitle>
           <form
             className="grid gap-3 md:grid-cols-3"
             onSubmit={(e) => {
@@ -224,6 +260,7 @@ export function AdminUsersPage() {
                 email: fd.get("email"),
                 phone: fd.get("phone") || null,
                 role: fd.get("role"),
+                designation: fd.get("designation") || null,
                 branch_id: fd.get("branch_id") || null,
               });
             }}
@@ -232,12 +269,13 @@ export function AdminUsersPage() {
             <Input name="email" type="email" placeholder="Email Address *" required />
             <Input name="phone" placeholder="Phone (+91...)" />
             <select name="role" className="h-10 rounded-lg border border-navy/15 px-3 text-sm" required>
-              {ADMIN_ROLES.map((r) => (
+              {ROLES.filter((r) => r !== "job_applicant").map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABELS[r]}
                 </option>
               ))}
             </select>
+            <Input name="designation" placeholder="Designation (optional)" />
             <select name="branch_id" className="h-10 rounded-lg border border-navy/15 px-3 text-sm">
               <option value="">Organization-wide / Default</option>
               {(branchesData?.branches ?? []).map((b) => (
@@ -266,12 +304,43 @@ export function AdminUsersPage() {
           <CardTitle className="mb-3">Recent Invitations</CardTitle>
           <div className="space-y-2 text-sm">
             {data?.invitations.map((inv) => (
-              <div key={inv.id} className="flex items-center justify-between border-b border-navy/10 py-2 last:border-0">
+              <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-navy/10 py-2 last:border-0">
                 <div>
                   <p className="font-medium">{inv.full_name} ({inv.email})</p>
                   <p className="text-xs text-slategray">{ROLE_LABELS[inv.role as Role] || inv.role} · Expires {new Date(inv.expires_at).toLocaleDateString()}</p>
                 </div>
-                <StatusBadge status={inv.status} />
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={inv.status} />
+                  {inv.status === "pending" && can("administration", "edit") && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={resendInviteMutation.isPending}
+                        onClick={() => resendInviteMutation.mutate(inv.id)}
+                      >
+                        Resend
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-rose-600"
+                        disabled={revokeInviteMutation.isPending}
+                        onClick={async () => {
+                          const ok = await confirmAction({
+                            title: "Revoke Invitation?",
+                            description: `Invalidate the invitation sent to ${inv.email}?`,
+                            confirmText: "Revoke",
+                            variant: "warning",
+                          });
+                          if (ok) revokeInviteMutation.mutate(inv.id);
+                        }}
+                      >
+                        Revoke
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
             ))}
           </div>

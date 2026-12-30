@@ -21,6 +21,7 @@
     "sequential-display-ids.sql",
     "performance-and-stabilization-indexes.sql",
     "reporting-supervisor-mode.sql",
-    "qa-testing-lab.sql"
+    "qa-testing-lab.sql",
+    "email-management.sql"
   ]
 }

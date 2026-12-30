@@ -1,0 +1,18 @@
+You have been invited to {{companyName}}
+
+Hello {{recipientName}},
+
+{{inviterName}} has invited you to join {{organizationName}} on {{companyName}}.
+
+Organization: {{organizationName}}
+Assigned Role: {{roleName}}
+Designation: {{designation}}
+Account Email: {{recipientEmail}}
+
+Accept your invitation here:
+{{acceptUrl}}
+
+This invitation expires in {{expiresInHours}} hours ({{expiresAtLabel}}) and can only be used once.
+
+Security Notice: {{securityNotice}}
+Support: {{supportEmail}}

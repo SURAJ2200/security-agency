@@ -1,0 +1,14 @@
+Verify your email address — {{companyName}}
+
+Hello {{recipientName}},
+
+Welcome to {{companyName}}. Please verify your email address ({{recipientEmail}}) by opening the link below:
+
+{{verificationUrl}}
+
+This verification link expires in {{expiresInMinutes}} minutes.
+
+Need a new verification link? Visit: {{resendUrl}}
+
+Security Notice: {{securityNotice}}
+Support: {{supportEmail}}

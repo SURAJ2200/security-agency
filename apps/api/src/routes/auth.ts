@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { z } from "zod";
 import {
   acceptInvitationSchema,
   bootstrapAdminSchema,
@@ -13,6 +14,14 @@ import { db, hashPassword, hashToken, id, nowIso, verifyPassword, type DbUser } 
 import { getBearer, getRoleRecord, loadUserByToken, requireAuth } from "../middleware/auth.js";
 import { audit, auditExtended, recordSecurityEvent } from "../services/audit.js";
 import { allocateEmployeeDisplayCode } from "../services/display-id.js";
+import { emailService } from "../services/email/email-service.js";
+import {
+  acceptInvitationForExistingAccount,
+  acceptInvitationForNewAccount,
+  inspectInvitationToken,
+  resolveServerPortalDestination,
+} from "../services/email/invitation-service.js";
+import { issueEmailOtp, OTP_PURPOSES, verifyEmailOtp } from "../services/email/otp-service.js";
 import { computeEffectiveAccess, ensureDefaultRbacRoles } from "../services/rbac.js";
 
 export const authRoutes = new Hono();
@@ -641,18 +650,63 @@ authRoutes.post("/change-password", requireAuth, async (c) => {
 });
 
 authRoutes.post("/password-reset-request", async (c) => {
-  const payload = (await c.req.json().catch(() => ({}))) as { email?: string };
+  const payload = (await c.req.json().catch(() => ({}))) as { email?: string; mode?: "link" | "otp" };
   const email = typeof payload.email === "string" ? payload.email.toLowerCase().trim() : "";
   if (email) {
     const user = (await db
-      .prepare(`SELECT id, organization_id FROM users WHERE email = ? AND is_active = 1`)
-      .get(email)) as { id: string; organization_id: string | null } | undefined;
+      .prepare(`SELECT id, full_name, organization_id, is_demo FROM users WHERE LOWER(email) = ? AND is_active = 1`)
+      .get(email)) as
+      | { id: string; full_name: string; organization_id: string | null; is_demo: number }
+      | undefined;
+
     if (user) {
-      const rawToken = randomBytes(24).toString("hex");
-      const expiresAt = new Date(Date.now() + 1000 * 60 * 60).toISOString();
-      await db.prepare(
-        `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`,
-      ).run(id("prt_"), user.id, hashToken(rawToken), expiresAt);
+      if (payload.mode === "otp") {
+        const ip =
+          c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ||
+          c.req.header("x-real-ip") ||
+          null;
+        await issueEmailOtp({
+          email,
+          purpose: "password_reset",
+          userId: user.id,
+          organizationId: user.organization_id,
+          recipientName: user.full_name,
+          ipAddress: ip,
+          dataScope: user.is_demo === 1 ? "test" : "production",
+        });
+      } else {
+        const rawToken = randomBytes(24).toString("hex");
+        const tokenId = id("prt_");
+        const expiresMinutes = 30;
+        const expiresAt = new Date(Date.now() + 1000 * 60 * expiresMinutes).toISOString();
+        await db.prepare(
+          `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`,
+        ).run(tokenId, user.id, hashToken(rawToken), expiresAt);
+
+        const appBaseUrl = await emailService.getAppBaseUrl(user.organization_id);
+        const resetUrl = `${appBaseUrl}/reset-password?token=${rawToken}`;
+        await emailService.sendTemplatedEmail({
+          organizationId: user.organization_id,
+          userId: user.id,
+          category: "password_reset",
+          templateKey: "password_reset",
+          to: email,
+          recipientName: user.full_name,
+          idempotencyKey: `prt:${tokenId}`,
+          dataScope: user.is_demo === 1 ? "test" : "production",
+          metadata: { resetTokenId: tokenId },
+          variables: {
+            recipientName: user.full_name,
+            recipientEmail: email,
+            resetUrl,
+            expiresInMinutes: String(expiresMinutes),
+            otpCode: "",
+            securityNotice:
+              "If you did not request a password reset, no changes have been made and you can safely ignore this message.",
+          },
+        });
+      }
+
       await recordSecurityEvent({
         organizationId: user.organization_id,
         userId: user.id,
@@ -664,7 +718,7 @@ authRoutes.post("/password-reset-request", async (c) => {
   await audit(null, "password_reset_requested", "user", email || "unknown", { at: nowIso() });
   return c.json({
     ok: true,
-    message: "If an account exists, a reset link would be emailed via the configured provider.",
+    message: "If an account exists for that email address, reset instructions have been sent.",
   });
 });
 
@@ -672,25 +726,31 @@ authRoutes.post("/password-reset-confirm", async (c) => {
   const body = passwordResetConfirmSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  const tokenRow = (await db
-    .prepare(
-      `SELECT * FROM password_reset_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > datetime('now')`,
-    )
-    .get(hashToken(body.data.token))) as { id: string; user_id: string } | undefined;
+  const now = nowIso();
+  const tokenRow = (await db.transaction(async () => {
+    const row = (await db
+      .prepare(
+        `UPDATE password_reset_tokens
+         SET used_at = ?
+         WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
+         RETURNING id, user_id`,
+      )
+      .get(now, hashToken(body.data.token), now)) as { id: string; user_id: string } | undefined;
+
+    if (!row) return null;
+
+    await db.prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`).run(
+      hashPassword(body.data.newPassword),
+      now,
+      row.user_id,
+    );
+    await db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(row.user_id);
+    return row;
+  })());
 
   if (!tokenRow) {
     return c.json({ error: "Invalid or expired reset token" }, 400);
   }
-
-  await db.transaction(async () => {
-    await db.prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`).run(
-      hashPassword(body.data.newPassword),
-      nowIso(),
-      tokenRow.user_id,
-    );
-    await db.prepare(`UPDATE password_reset_tokens SET used_at = ? WHERE id = ?`).run(nowIso(), tokenRow.id);
-    await db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(tokenRow.user_id);
-  })();
 
   await recordSecurityEvent({
     userId: tokenRow.user_id,
@@ -700,78 +760,335 @@ authRoutes.post("/password-reset-confirm", async (c) => {
   return c.json({ ok: true });
 });
 
+authRoutes.post("/password-reset-otp-confirm", async (c) => {
+  const schema = z.object({
+    email: z.string().email(),
+    code: z.string().regex(/^\d{6}$/),
+    newPassword: z.string().min(8).max(128),
+  });
+  const body = schema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: body.error.flatten() }, 400);
+
+  const email = body.data.email.trim().toLowerCase();
+  const verification = await verifyEmailOtp({
+    email,
+    purpose: "password_reset",
+    code: body.data.code,
+  });
+
+  if (!verification.verified) {
+    return c.json(
+      {
+        error: verification.reason || "Invalid verification code",
+        remainingAttempts: verification.remainingAttempts,
+      },
+      400,
+    );
+  }
+
+  const user = (await db
+    .prepare(`SELECT id, organization_id FROM users WHERE LOWER(email) = ? AND is_active = 1 LIMIT 1`)
+    .get(email)) as { id: string; organization_id: string | null } | undefined;
+
+  if (!user) {
+    return c.json({ error: "Account not found" }, 404);
+  }
+
+  const now = nowIso();
+  await db.transaction(async () => {
+    await db
+      .prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`)
+      .run(hashPassword(body.data.newPassword), now, user.id);
+    await db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(user.id);
+  })();
+
+  await recordSecurityEvent({
+    organizationId: user.organization_id,
+    userId: user.id,
+    eventType: "password_reset_completed_via_otp",
+    severity: "info",
+  });
+
+  return c.json({ ok: true });
+});
+
+authRoutes.post("/email-verification/request", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { email?: string };
+  const bearer = getBearer(c);
+  const sessionUser = bearer ? await loadUserByToken(bearer) : null;
+  const email = (body.email || sessionUser?.email || "").trim().toLowerCase();
+
+  if (email) {
+    const user = (await db
+      .prepare(`SELECT id, full_name, email, organization_id, email_verified, is_demo FROM users WHERE LOWER(email) = ? AND is_active = 1 LIMIT 1`)
+      .get(email)) as
+      | {
+          id: string;
+          full_name: string;
+          email: string;
+          organization_id: string | null;
+          email_verified: number;
+          is_demo: number;
+        }
+      | undefined;
+
+    if (user && Number(user.email_verified) !== 1) {
+      const now = nowIso();
+      const rawToken = randomBytes(24).toString("hex");
+      const evId = id("ever_");
+      const expiresMinutes = 60;
+      const expiresAt = new Date(Date.now() + 1000 * 60 * expiresMinutes).toISOString();
+
+      await db.transaction(async () => {
+        await db
+          .prepare(`UPDATE email_verifications SET status = 'revoked' WHERE user_id = ? AND status = 'pending'`)
+          .run(user.id);
+        await db
+          .prepare(
+            `INSERT INTO email_verifications (id, organization_id, user_id, email, token_hash, status, expires_at, created_at)
+             VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
+          )
+          .run(evId, user.organization_id, user.id, user.email.toLowerCase(), hashToken(rawToken), expiresAt, now);
+      })();
+
+      const appBaseUrl = await emailService.getAppBaseUrl(user.organization_id);
+      const verificationUrl = `${appBaseUrl}/verify-email?token=${rawToken}`;
+      const resendUrl = `${appBaseUrl}/verify-email`;
+
+      await emailService.sendTemplatedEmail({
+        organizationId: user.organization_id,
+        userId: user.id,
+        category: "email_verification",
+        templateKey: "email_verification",
+        to: user.email,
+        recipientName: user.full_name,
+        idempotencyKey: `verify_email:${evId}`,
+        dataScope: user.is_demo === 1 ? "test" : "production",
+        metadata: { emailVerificationId: evId },
+        variables: {
+          recipientName: user.full_name,
+          recipientEmail: user.email,
+          verificationUrl,
+          resendUrl,
+          expiresInMinutes: String(expiresMinutes),
+          securityNotice:
+            "If you did not sign up or request verification on SentriCore, ignore this message.",
+        },
+      });
+
+      await recordSecurityEvent({
+        organizationId: user.organization_id,
+        userId: user.id,
+        eventType: "email_verification_sent",
+        severity: "info",
+      });
+    }
+  }
+
+  return c.json({
+    ok: true,
+    message: "If an unverified account exists for that email address, a verification email has been dispatched.",
+  });
+});
+
+authRoutes.post("/email-verification/confirm", async (c) => {
+  const schema = z.object({ token: z.string().min(10) });
+  const parsed = schema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+
+  const now = nowIso();
+  const row = (await db.transaction(async () => {
+    const ev = (await db
+      .prepare(
+        `UPDATE email_verifications
+         SET status = 'verified', verified_at = ?
+         WHERE token_hash = ? AND status = 'pending' AND expires_at > ?
+         RETURNING id, user_id, organization_id`,
+      )
+      .get(now, hashToken(parsed.data.token), now)) as
+      | { id: string; user_id: string; organization_id: string | null }
+      | undefined;
+    if (!ev) return null;
+
+    await db
+      .prepare(
+        `UPDATE users SET email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?), updated_at = ? WHERE id = ?`,
+      )
+      .run(now, now, ev.user_id);
+    return ev;
+  })());
+
+  if (!row) {
+    return c.json({ error: "Invalid, expired, or already used verification link" }, 400);
+  }
+
+  await recordSecurityEvent({
+    organizationId: row.organization_id,
+    userId: row.user_id,
+    eventType: "email_verified",
+    severity: "info",
+  });
+
+  return c.json({ ok: true, message: "Email address verified successfully." });
+});
+
+authRoutes.post("/otp/request", async (c) => {
+  const schema = z.object({
+    email: z.string().email(),
+    purpose: z.enum(OTP_PURPOSES),
+  });
+  const parsed = schema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+
+  const email = parsed.data.email.trim().toLowerCase();
+  const ip =
+    c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ||
+    c.req.header("x-real-ip") ||
+    null;
+
+  const user = (await db
+    .prepare(`SELECT id, full_name, organization_id, is_demo FROM users WHERE LOWER(email) = ? AND is_active = 1 LIMIT 1`)
+    .get(email)) as
+    | { id: string; full_name: string; organization_id: string | null; is_demo: number }
+    | undefined;
+
+  if (!user) {
+    // Anti-enumeration generic success response
+    return c.json({
+      ok: true,
+      message: "If the account is eligible, a one-time verification code has been sent.",
+    });
+  }
+
+  const res = await issueEmailOtp({
+    email,
+    purpose: parsed.data.purpose,
+    userId: user.id,
+    organizationId: user.organization_id,
+    recipientName: user.full_name,
+    ipAddress: ip,
+    dataScope: user.is_demo === 1 ? "test" : "production",
+  });
+
+  if (res.cooldownRemainingSeconds) {
+    return c.json(
+      {
+        error: `Please wait ${res.cooldownRemainingSeconds}s before requesting another code`,
+        cooldownRemainingSeconds: res.cooldownRemainingSeconds,
+      },
+      429,
+    );
+  }
+  if (res.rateLimited) {
+    return c.json({ error: "Too many OTP requests. Please try again later." }, 429);
+  }
+
+  return c.json({
+    ok: true,
+    message: "If the account is eligible, a one-time verification code has been sent.",
+  });
+});
+
+authRoutes.post("/otp/verify", async (c) => {
+  const schema = z.object({
+    email: z.string().email(),
+    purpose: z.enum(OTP_PURPOSES),
+    code: z.string().regex(/^\d{6}$/),
+  });
+  const parsed = schema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+
+  const email = parsed.data.email.trim().toLowerCase();
+  const res = await verifyEmailOtp({
+    email,
+    purpose: parsed.data.purpose,
+    code: parsed.data.code,
+  });
+
+  if (!res.verified) {
+    return c.json(
+      {
+        error: res.reason || "Invalid verification code",
+        remainingAttempts: res.remainingAttempts,
+      },
+      400,
+    );
+  }
+
+  if (parsed.data.purpose === "email_verification" && res.userId) {
+    const now = nowIso();
+    await db
+      .prepare(
+        `UPDATE users SET email_verified = 1, email_verified_at = COALESCE(email_verified_at, ?), updated_at = ? WHERE id = ?`,
+      )
+      .run(now, now, res.userId);
+  }
+
+  return c.json({ ok: true, verified: true, purpose: parsed.data.purpose });
+});
+
+authRoutes.get("/invitation", async (c) => {
+  const token = c.req.query("token") || "";
+  const info = await inspectInvitationToken(token);
+  if (!info.valid) {
+    return c.json(info, info.status === "expired" ? 410 : 400);
+  }
+  return c.json(info);
+});
+
 authRoutes.post("/accept-invitation", async (c) => {
   const body = acceptInvitationSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  const inv = (await db
-    .prepare(
-      `SELECT * FROM user_invitations WHERE token_hash = ? AND status = 'pending' AND expires_at > datetime('now')`,
-    )
-    .get(hashToken(body.data.token))) as
-    | {
-        id: string;
-        organization_id: string;
-        branch_id: string | null;
-        email: string;
-        full_name: string;
-        phone: string | null;
-        role: string;
-      }
-    | undefined;
-
-  if (!inv) {
-    return c.json({ error: "Invalid or expired invitation" }, 400);
+  try {
+    const accepted = await acceptInvitationForNewAccount({
+      token: body.data.token,
+      password: body.data.password,
+      fullName: body.data.full_name,
+    });
+    const { password_hash: _, ...safe } = accepted.user;
+    return c.json(
+      {
+        token: accepted.token,
+        expiresAt: accepted.expiresAt,
+        redirectTo: accepted.redirectTo,
+        user: await attachPermissions(safe),
+      },
+      201,
+    );
+  } catch (err) {
+    const status = ((err as Error & { statusCode?: number }).statusCode ?? 400) as 400 | 409;
+    return c.json({ error: err instanceof Error ? err.message : "Unable to accept invitation" }, status);
   }
+});
 
-  const existing = await db.prepare(`SELECT id FROM users WHERE email = ?`).get(inv.email.toLowerCase());
-  if (existing) {
-    return c.json({ error: "User already exists for this email" }, 409);
-  }
-
-  const userId = id("usr_");
-  const fullName = body.data.full_name?.trim() || inv.full_name;
-  const sessionToken = randomBytes(32).toString("hex");
-  const expires = new Date(Date.now() + 1000 * 60 * 60 * 12).toISOString();
-  const now = nowIso();
-
-  await db.transaction(async () => {
-    await db.prepare(
-      `INSERT INTO users (id, email, password_hash, full_name, phone, role, organization_id, branch_id, locale, is_active, email_verified, email_verified_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'en', 1, 1, ?)`,
-    ).run(
-      userId,
-      inv.email.toLowerCase(),
-      hashPassword(body.data.password),
-      fullName,
-      inv.phone,
-      inv.role,
-      inv.organization_id,
-      inv.branch_id,
-      now,
-    );
-    await db.prepare(`UPDATE user_invitations SET status = 'accepted', accepted_at = ? WHERE id = ?`).run(
-      now,
-      inv.id,
-    );
-    await db.prepare(`INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`).run(
-      id("ses_"),
-      userId,
-      hashToken(sessionToken),
-      expires,
-    );
-  })();
-
-  await auditExtended({
-    actorUserId: userId,
-    action: "invitation_accepted",
-    entityType: "user",
-    entityId: userId,
-    organizationId: inv.organization_id,
-    branchId: inv.branch_id,
+authRoutes.post("/accept-invitation-existing", async (c) => {
+  const schema = z.object({
+    token: z.string().min(10),
+    password: z.string().min(1).max(128).optional(),
   });
+  const body = schema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
-  const user = (await db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId)) as DbUser;
-  const { password_hash: _, ...safe } = user;
-  return c.json({ token: sessionToken, expiresAt: expires, user: await attachPermissions(safe) }, 201);
+  const bearer = getBearer(c);
+  const authenticatedUser = bearer ? await loadUserByToken(bearer) : null;
+
+  try {
+    const accepted = await acceptInvitationForExistingAccount({
+      token: body.data.token,
+      password: body.data.password,
+      authenticatedUser,
+    });
+    const { password_hash: _, ...safe } = accepted.user;
+    const redirectTo = resolveServerPortalDestination(accepted.user.role, accepted.user.portal_access);
+    return c.json({
+      token: accepted.token,
+      expiresAt: accepted.expiresAt,
+      redirectTo: accepted.redirectTo || redirectTo,
+      user: await attachPermissions(safe),
+    });
+  } catch (err) {
+    const status = ((err as Error & { statusCode?: number }).statusCode ?? 400) as 400 | 401 | 403 | 404;
+    return c.json({ error: err instanceof Error ? err.message : "Unable to accept invitation" }, status);
+  }
 });

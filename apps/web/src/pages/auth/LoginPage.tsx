@@ -172,9 +172,14 @@ export function LoginPage() {
 
           <div className="space-y-1">
             <div className="flex justify-end">
-              <Link to="/reset-password" className="text-xs font-medium text-royal hover:underline">
-                Reset password?
-              </Link>
+              <div className="flex items-center gap-3">
+                <Link to="/verify-email" className="text-xs font-medium text-slategray hover:text-navy hover:underline">
+                  Verify email?
+                </Link>
+                <Link to="/reset-password" className="text-xs font-medium text-royal hover:underline">
+                  Reset password?
+                </Link>
+              </div>
             </div>
             <div className="relative">
               <Lock className="pointer-events-none absolute left-3 top-[28px] z-10 h-4 w-4 -translate-y-1/2 text-slategray" />

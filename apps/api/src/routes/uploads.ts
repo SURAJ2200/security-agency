@@ -7,9 +7,29 @@ import { audit } from "../services/audit.js";
 export const uploadRoutes = new Hono();
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+const INSECURE_SIGNING_SECRETS = new Set([
+  "Secret123",
+  "change-me-in-production",
+  "set-strong-one-time-setup-secret",
+]);
 
-function getSigningSecret(): string | null {
-  return process.env.UPLOAD_SIGNING_SECRET || process.env.JWT_SECRET || null;
+function isProductionEnvironment(): boolean {
+  return process.env.NODE_ENV === "production" || process.env.VERCEL === "1";
+}
+
+export function getSigningSecret(): string | null {
+  const dedicatedSecret = process.env.UPLOAD_SIGNING_SECRET?.trim();
+  if (!dedicatedSecret) return null;
+  if (INSECURE_SIGNING_SECRETS.has(dedicatedSecret)) return null;
+
+  if (isProductionEnvironment()) {
+    return dedicatedSecret;
+  }
+
+  // Local HMAC signing may be disabled explicitly or use a dedicated secret.
+  // Development fallback to JWT_SECRET is intentionally prohibited too so
+  // upload signing is always isolated from authentication signing.
+  return dedicatedSecret;
 }
 
 function getSupabaseStorageClient() {
@@ -34,6 +54,9 @@ function safeEqual(a: string, b: string) {
 
 uploadRoutes.post("/signed-url", requireAuth, async (c) => {
   const user = c.get("user");
+  if (typeof user.organization_id !== "string" || !user.organization_id.trim()) {
+    return c.json({ error: "Forbidden: organization context is required" }, 403);
+  }
   const body = await c.req.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return c.json({ error: "Invalid upload request" }, 400);
@@ -48,7 +71,8 @@ uploadRoutes.post("/signed-url", requireAuth, async (c) => {
     return c.json({ error: "Executable uploads are blocked" }, 400);
   }
 
-  const objectKey = `private/${user.organization_id || "org"}/${user.id}/${Date.now()}-${randomBytes(4).toString("hex")}-${filename}`;
+  const organizationId = user.organization_id.trim();
+  const objectKey = `private/${organizationId}/${user.id}/${Date.now()}-${randomBytes(4).toString("hex")}-${filename}`;
   const expiresAt = Date.now() + 10 * 60 * 1000;
 
   const supabase = getSupabaseStorageClient();
@@ -85,7 +109,13 @@ uploadRoutes.post("/signed-url", requireAuth, async (c) => {
 uploadRoutes.get("/download-url", requireAuth, async (c) => {
   const user = c.get("user");
   const key = c.req.query("key") || "";
-  if (!key || key.includes("..") || !key.startsWith(`private/${user.organization_id || "org"}/`)) {
+  if (typeof user.organization_id !== "string" || !user.organization_id.trim()) {
+    return c.json({ error: "Forbidden or invalid object key" }, 403);
+  }
+
+  const organizationId = user.organization_id.trim();
+  const organizationPrefix = `private/${organizationId}/`;
+  if (!key || key.includes("..") || !key.startsWith(organizationPrefix)) {
     return c.json({ error: "Forbidden or invalid object key" }, 403);
   }
 

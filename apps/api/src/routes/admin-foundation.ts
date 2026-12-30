@@ -16,9 +16,13 @@ import { db, hashToken, id, nowIso } from "../db/index.js";
 import {
   assertBranchAccess,
   isOrgWideUser,
+  requireAuth,
   requirePermission,
 } from "../middleware/auth.js";
+import { hasModulePermission } from "@sentricore/shared";
 import { auditExtended, recordSecurityEvent } from "../services/audit.js";
+import { computeEffectiveAccess } from "../services/rbac.js";
+import { createAndSendInvitation, resendInvitation } from "../services/email/invitation-service.js";
 import {
   envMaintenanceOverride,
   getMaintenanceSettings,
@@ -78,71 +82,93 @@ adminFoundationRoutes.get("/users", requirePermission("administration", "view"),
   return c.json({ users, invitations });
 });
 
-adminFoundationRoutes.post("/users/invite", requirePermission("administration", "create"), async (c) => {
+async function resolveInvitePermissions(actor: Parameters<typeof computeEffectiveAccess>[1] & { id: string }, accessFromCtx: Awaited<ReturnType<typeof computeEffectiveAccess>> | undefined) {
+  const access = accessFromCtx ?? (await computeEffectiveAccess(actor.id, actor));
+  const perms = access?.adminPermissions;
+  return {
+    canAdminInvite: Boolean(access?.isSuperAdmin) || hasModulePermission(perms, "administration", "create"),
+    canHrInvite:
+      hasModulePermission(perms, "employees", "create") ||
+      hasModulePermission(perms, "hr", "create"),
+    canEditInvite:
+      Boolean(access?.isSuperAdmin) ||
+      hasModulePermission(perms, "administration", "edit") ||
+      hasModulePermission(perms, "employees", "edit") ||
+      hasModulePermission(perms, "hr", "edit"),
+  };
+}
+
+adminFoundationRoutes.post("/users/invite", requireAuth, async (c) => {
   const actor = c.get("user");
+  const { canAdminInvite, canHrInvite } = await resolveInvitePermissions(actor, c.get("access"));
+  if (!canAdminInvite && !canHrInvite) {
+    return c.json({ error: "Forbidden", message: "Missing invitation permission" }, 403);
+  }
+
   const body = adminUserInviteSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: body.error.flatten() }, 400);
 
   const d = body.data;
-  if (d.role === "super_admin" && actor.role !== "super_admin") {
-    return c.json({ error: "Forbidden", message: "Privilege escalation prevented" }, 403);
+  if (
+    !canAdminInvite &&
+    ["super_admin", "branch_admin", "operations_manager", "hr_manager", "finance_manager", "sales_manager"].includes(
+      d.role,
+    )
+  ) {
+    return c.json({ error: "Forbidden", message: "HR role cannot invite administrative accounts" }, 403);
   }
-  if (d.branch_id && !await assertBranchAccess(actor, d.branch_id)) {
-    return c.json({ error: "Forbidden", message: "Cross-branch invitation denied" }, 403);
+
+  try {
+    const result = await createAndSendInvitation({
+      actor,
+      email: d.email,
+      fullName: d.full_name,
+      phone: d.phone,
+      role: d.role,
+      designation: d.designation,
+      branchId: d.branch_id,
+      clientId: d.client_id,
+      employeeId: d.employee_id,
+      allowExistingUser: d.allow_existing_user ?? true,
+    });
+    return c.json(result, 201);
+  } catch (err) {
+    const status = ((err as Error & { statusCode?: number }).statusCode ?? 400) as 400 | 403 | 409;
+    return c.json({ error: err instanceof Error ? err.message : "Failed to invite user" }, status);
   }
-
-  const email = d.email.toLowerCase();
-  const existingUser = await db.prepare(`SELECT id FROM users WHERE email = ?`).get(email);
-  if (existingUser) return c.json({ error: "A user with this email already exists" }, 409);
-
-  const rawToken = randomBytes(24).toString("hex");
-  const invId = id("inv_");
-  const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 72).toISOString();
-
-  await db.prepare(
-    `INSERT INTO user_invitations (id, organization_id, branch_id, email, full_name, phone, role, token_hash, status, invited_by, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-  ).run(
-    invId,
-    actor.organization_id,
-    d.branch_id ?? actor.branch_id ?? null,
-    email,
-    d.full_name,
-    d.phone ?? null,
-    d.role,
-    hashToken(rawToken),
-    actor.id,
-    expiresAt,
-  );
-
-  await auditExtended({
-    actorUserId: actor.id,
-    action: "user_invited",
-    entityType: "user_invitation",
-    entityId: invId,
-    organizationId: actor.organization_id,
-    branchId: d.branch_id ?? null,
-    newValue: { email, role: d.role, branch_id: d.branch_id ?? null },
-  });
-
-  return c.json(
-    {
-      invitation: { id: invId, email, full_name: d.full_name, role: d.role, status: "pending", expires_at: expiresAt },
-      // Returned in dev/demo mode so admin can copy/test invitation acceptance link
-      devInviteToken: process.env.NODE_ENV === "production" ? undefined : rawToken,
-    },
-    201,
-  );
 });
 
-adminFoundationRoutes.post("/invitations/:id/revoke", requirePermission("administration", "edit"), async (c) => {
+adminFoundationRoutes.post("/invitations/:id/resend", requireAuth, async (c) => {
   const actor = c.get("user");
+  const { canEditInvite } = await resolveInvitePermissions(actor, c.get("access"));
+  if (!canEditInvite) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+  const invId = c.req.param("id") ?? "";
+  try {
+    const res = await resendInvitation({ invitationId: invId, actor });
+    return c.json(res);
+  } catch (err) {
+    const status = ((err as Error & { statusCode?: number }).statusCode ?? 400) as 400 | 404;
+    return c.json({ error: err instanceof Error ? err.message : "Failed to resend invitation" }, status);
+  }
+});
+
+adminFoundationRoutes.post("/invitations/:id/revoke", requireAuth, async (c) => {
+  const actor = c.get("user");
+  const { canEditInvite } = await resolveInvitePermissions(actor, c.get("access"));
+  if (!canEditInvite) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
   const invId = c.req.param("id");
   const inv = await db
     .prepare(`SELECT * FROM user_invitations WHERE id = ? AND organization_id = ?`)
     .get(invId, actor.organization_id);
   if (!inv) return c.json({ error: "Invitation not found" }, 404);
-  await db.prepare(`UPDATE user_invitations SET status = 'revoked' WHERE id = ?`).run(invId);
+  const now = nowIso();
+  await db
+    .prepare(`UPDATE user_invitations SET status = 'revoked', revoked_at = ?, revoked_by = ?, updated_at = ? WHERE id = ?`)
+    .run(now, actor.id, now, invId);
   await auditExtended({
     actorUserId: actor.id,
     action: "invitation_revoked",

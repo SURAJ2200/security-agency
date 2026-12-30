@@ -19,11 +19,13 @@ const LoginPage = lazy(() => import("@/pages/auth/LoginPage").then(m => ({ defau
 const SetupAdminPage = lazy(() => import("@/pages/auth/SetupAdminPage").then(m => ({ default: m.SetupAdminPage })));
 const SignupPage = lazy(() => import("@/pages/auth/SignupPage").then(m => ({ default: m.SignupPage })));
 const AcceptInvitationPage = lazy(() => import("@/pages/admin/foundation/AccountPages").then(m => ({ default: m.AcceptInvitationPage })));
+const VerifyEmailPage = lazy(() => import("@/pages/admin/foundation/AccountPages").then(m => ({ default: m.VerifyEmailPage })));
 const AdminNotFoundPage = lazy(() => import("@/pages/admin/foundation/AccountPages").then(m => ({ default: m.AdminNotFoundPage })));
 const AdminProfilePage = lazy(() => import("@/pages/admin/foundation/AccountPages").then(m => ({ default: m.AdminProfilePage })));
 const AdminUnauthorizedPage = lazy(() => import("@/pages/admin/foundation/AccountPages").then(m => ({ default: m.AdminUnauthorizedPage })));
 const ResetPasswordPage = lazy(() => import("@/pages/admin/foundation/AccountPages").then(m => ({ default: m.ResetPasswordPage })));
 const AdminUsersPage = lazy(() => import("@/pages/admin/foundation/AdministrationPages").then(m => ({ default: m.AdminUsersPage })));
+const EmailManagementPage = lazy(() => import("@/pages/admin/foundation/EmailManagementPage").then(m => ({ default: m.EmailManagementPage })));
 const AuditLogsPage = lazy(() => import("@/pages/admin/foundation/AdministrationPages").then(m => ({ default: m.AuditLogsPage })));
 const BackupRecoveryPage = lazy(() => import("@/pages/admin/foundation/AdministrationPages").then(m => ({ default: m.BackupRecoveryPage })));
 const IntegrationsPage = lazy(() => import("@/pages/admin/foundation/AdministrationPages").then(m => ({ default: m.IntegrationsPage })));
@@ -130,6 +132,7 @@ const InsurancePage = lazy(() => import("@/pages/admin/compliance/CompliancePage
 const PsaraRecordsPage = lazy(() => import("@/pages/admin/compliance/CompliancePages").then(m => ({ default: m.PsaraRecordsPage })));
 const CmsSectionPage = lazy(() => import("@/pages/admin/cms/CmsPages").then(m => ({ default: m.CmsSectionPage })));
 const AnnouncementsPage = lazy(() => import("@/pages/admin/communications/CommunicationsPages").then(m => ({ default: m.AnnouncementsPage })));
+const SiteUpdatesPage = lazy(() => import("@/pages/admin/communications/SiteUpdatesPage").then(m => ({ default: m.SiteUpdatesPage })));
 const DeliveryLogsPage = lazy(() => import("@/pages/admin/communications/CommunicationsPages").then(m => ({ default: m.DeliveryLogsPage })));
 const MessageTemplatesPage = lazy(() => import("@/pages/admin/communications/CommunicationsPages").then(m => ({ default: m.MessageTemplatesPage })));
 const NotificationsPage = lazy(() => import("@/pages/admin/communications/CommunicationsPages").then(m => ({ default: m.NotificationsPage })));
@@ -379,6 +382,7 @@ export default function App() {
         <Route path="login/admin" element={<LoginPage />} />
         <Route path="accept-invitation" element={<AcceptInvitationPage />} />
         <Route path="reset-password" element={<ResetPasswordPage />} />
+        <Route path="verify-email" element={<VerifyEmailPage />} />
       </Route>
 
       {/* Deployment requests require login */}
@@ -521,6 +525,7 @@ export default function App() {
           <Route element={<RequireAdminModule module="administration" />}>
             {/* <Route path="settings" element={<SystemSettingsPage />} /> */}
             <Route path="settings/users" element={<AdminUsersPage />} />
+            <Route path="settings/email" element={<EmailManagementPage />} />
             <Route path="settings/roles" element={<AccessManagementPage />} />
             <Route path="settings/access-control" element={<AccessManagementPage />} />
             <Route path="settings/integrations" element={<IntegrationsPage />} />
@@ -703,6 +708,7 @@ export default function App() {
 
           <Route element={<RequireAdminModule module="communications" />}>
             <Route path="communications" element={<NotificationsPage />} />
+            <Route path="communications/site-updates" element={<SiteUpdatesPage />} />
             <Route path="communications/announcements" element={<AnnouncementsPage />} />
             <Route path="communications/templates" element={<MessageTemplatesPage />} />
             <Route path="communications/delivery-logs" element={<DeliveryLogsPage />} />

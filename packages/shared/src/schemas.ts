@@ -300,7 +300,11 @@ export const adminUserInviteSchema = z.object({
   full_name: z.string().min(2).max(160),
   phone: z.string().max(30).optional().nullable(),
   role: roleSchema,
+  designation: z.string().max(120).optional().nullable(),
   branch_id: z.string().optional().nullable(),
+  client_id: z.string().optional().nullable(),
+  employee_id: z.string().optional().nullable(),
+  allow_existing_user: z.boolean().optional(),
 });
 
 export const adminUserUpdateSchema = z.object({

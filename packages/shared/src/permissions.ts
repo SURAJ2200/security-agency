@@ -327,6 +327,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     icon: "Bell",
     pages: [
       { label: "Notifications", to: "/app/admin/communications", module: "communications" },
+      { label: "Site Updates", to: "/app/admin/communications/site-updates", module: "communications" },
       { label: "Announcements", to: "/app/admin/communications/announcements", module: "communications" },
       { label: "Message Templates", to: "/app/admin/communications/templates", module: "communications" },
       { label: "Delivery Logs", to: "/app/admin/communications/delivery-logs", module: "communications" },
@@ -339,6 +340,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     pages: [
       { label: "All Users", to: "/app/admin/settings/users", module: "administration" },
       { label: "Roles & Permissions", to: "/app/admin/settings/roles", module: "administration" },
+      { label: "Email Management", to: "/app/admin/settings/email", module: "administration" },
       { label: "System Settings", to: "/app/admin/settings", module: "administration" },
       { label: "Integrations", to: "/app/admin/settings/integrations", module: "administration" },
       { label: "Audit Logs", to: "/app/admin/settings/audit-logs", module: "administration" },
