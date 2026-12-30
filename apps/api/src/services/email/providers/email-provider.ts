@@ -1,4 +1,4 @@
-export type EmailProviderName = "resend";
+export type EmailProviderName = "resend" | "gmail-smtp";
 
 export interface SendEmailRequest {
   from: string;
@@ -48,4 +48,5 @@ export interface EmailProviderAdapter {
   }): ProviderConfigurationStatus;
   send(request: SendEmailRequest): Promise<SendEmailResponse>;
   verifyDomain?(fromEmail?: string | null): Promise<{ status: string; details?: string }>;
+  verifyConnection?(): Promise<{ ok: boolean; details: string }>;
 }

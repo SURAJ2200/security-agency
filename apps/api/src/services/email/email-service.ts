@@ -12,6 +12,7 @@ import { renderEmailFromTemplate } from "./email-template-renderer.js";
 import { isValidEmailAddress, type EmailTemplateKey } from "./email-validation.js";
 import type { EmailProviderAdapter, ProviderConfigurationStatus } from "./providers/email-provider.js";
 import { ResendProvider } from "./providers/resend-provider.js";
+import { GmailSmtpProvider } from "./providers/gmail-smtp-provider.js";
 
 export interface SendTemplatedEmailInput {
   organizationId?: string | null;
@@ -65,6 +66,11 @@ export class EmailService {
     return new ResendProvider();
   }
 
+  private providerForName(name?: string | null): EmailProviderAdapter {
+    if (this.providerOverride) return this.providerOverride;
+    return name === "gmail-smtp" ? new GmailSmtpProvider() : new ResendProvider();
+  }
+
   async getProviderSettingsRow(organizationId?: string | null): Promise<ProviderSettingsRow | null> {
     if (!organizationId) return null;
     const row = (await db
@@ -81,7 +87,7 @@ export class EmailService {
     }
   > {
     const row = await this.getProviderSettingsRow(organizationId);
-    const provider = this.getProvider();
+    const provider = this.providerForName(row?.provider);
     const status = provider.getConfigurationStatus({
       fromEmail: row?.from_email ?? null,
       fromName: row?.from_name ?? null,
@@ -107,6 +113,7 @@ export class EmailService {
       replyToEmail?: string | null;
       appBaseUrl?: string | null;
       isEnabled?: boolean;
+      provider?: "resend" | "gmail-smtp";
     },
     actorUserId: string,
   ) {
@@ -138,8 +145,9 @@ export class EmailService {
       .prepare(
         `INSERT INTO email_provider_settings
          (id, organization_id, provider, from_email, from_name, reply_to_email, app_base_url, is_enabled, updated_by, created_at, updated_at)
-         VALUES (?, ?, 'resend', ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (organization_id) DO UPDATE SET
+           provider = EXCLUDED.provider,
            from_email = EXCLUDED.from_email,
            from_name = EXCLUDED.from_name,
            reply_to_email = EXCLUDED.reply_to_email,
@@ -151,6 +159,7 @@ export class EmailService {
       .run(
         id("eps_"),
         organizationId,
+        input.provider ?? existing?.provider ?? "resend",
         fromEmail,
         fromName,
         replyToEmail,
@@ -165,7 +174,8 @@ export class EmailService {
   }
 
   async verifyDomainStatus(organizationId: string) {
-    const provider = this.getProvider();
+    const settings = await this.getProviderSettingsRow(organizationId);
+    const provider = this.providerForName(settings?.provider);
     const cfg = await this.getConfigurationStatus(organizationId);
     if (!provider.verifyDomain) {
       return { status: cfg.domainVerificationStatus, details: "Domain check not supported by provider" };
@@ -185,6 +195,27 @@ export class EmailService {
     return result;
   }
 
+  async verifyProviderConnection(organizationId: string) {
+    const row = await this.getProviderSettingsRow(organizationId);
+    const provider = this.providerForName(row?.provider);
+    if (!provider.verifyConnection) return { ok: false, details: "Connection verification is not supported by this provider." };
+    return provider.verifyConnection();
+  }
+
+  async sendTestEmail(organizationId: string, to: string) {
+    if (!isValidEmailAddress(to)) throw new Error("Enter a valid test recipient email address");
+    const cfg = await this.getConfigurationStatus(organizationId);
+    const row = await this.getProviderSettingsRow(organizationId);
+    const provider = this.providerForName(row?.provider);
+    if (!cfg.enabled) return { ok: false, message: "Email sending is disabled by administrator" };
+    if (!cfg.configured || !cfg.fromEmail) return { ok: false, message: `Email provider is not configured (missing: ${cfg.missing.join(", ")})` };
+    const from = cfg.fromName ? `${cfg.fromName} <${cfg.fromEmail}>` : cfg.fromEmail;
+    const result = await provider.send({ from, to, replyTo: cfg.replyToEmail, subject: "SentriCore email delivery test",
+      text: "This is a test email from SentriCore Admin Email Provider Configuration.",
+      html: "<p>This is a test email from SentriCore Admin Email Provider Configuration.</p>" });
+    return { ok: result.ok, message: result.ok ? "Test email accepted by provider." : (result.error || "Test email delivery failed.") };
+  }
+
   async getAppBaseUrl(organizationId?: string | null): Promise<string> {
     const cfg = await this.getConfigurationStatus(organizationId);
     return cfg.appBaseUrl || "http://localhost:5173";
@@ -202,7 +233,8 @@ export class EmailService {
     });
 
     const config = await this.getConfigurationStatus(input.organizationId);
-    const provider = this.getProvider();
+    const row = await this.getProviderSettingsRow(input.organizationId);
+    const provider = this.providerForName(row?.provider);
 
     const { outbox, deduplicated } = await createOrGetOutboxEntry({
       organizationId: input.organizationId,
@@ -383,7 +415,8 @@ export class EmailService {
 
     const parsedPayload = JSON.parse(row.retry_payload_json) as { variables?: Record<string, unknown> };
     const config = await this.getConfigurationStatus(organizationId);
-    const provider = this.getProvider();
+    const settings = await this.getProviderSettingsRow(organizationId);
+    const provider = this.providerForName(settings?.provider);
 
     if (!config.enabled || !config.configured || !config.fromEmail) {
       throw new Error(`Email provider is not configured (missing: ${config.missing.join(", ")})`);

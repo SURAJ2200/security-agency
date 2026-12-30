@@ -30,12 +30,14 @@ import {
 export const emailAdminRoutes = new Hono();
 
 const updateProviderSchema = z.object({
+  provider: z.enum(["resend", "gmail-smtp"]).optional(),
   fromEmail: z.string().email().optional().nullable().or(z.literal("")),
   fromName: z.string().max(120).optional().nullable(),
   replyToEmail: z.string().email().optional().nullable().or(z.literal("")),
   appBaseUrl: z.string().url().optional().nullable().or(z.literal("")),
   isEnabled: z.boolean().optional(),
 });
+const testEmailSchema = z.object({ to: z.string().email() });
 
 const updateBrandingSchema = z.object({
   companyName: z.string().min(2).max(160).optional(),
@@ -128,6 +130,7 @@ emailAdminRoutes.put(
         orgId,
         {
           fromEmail: parsed.data.fromEmail === "" ? null : parsed.data.fromEmail,
+          provider: parsed.data.provider,
           fromName: parsed.data.fromName,
           replyToEmail: parsed.data.replyToEmail === "" ? null : parsed.data.replyToEmail,
           appBaseUrl: parsed.data.appBaseUrl === "" ? null : parsed.data.appBaseUrl,
@@ -156,6 +159,20 @@ emailAdminRoutes.put(
     }
   },
 );
+
+emailAdminRoutes.post("/admin/provider/verify-connection", requirePermission("administration", "manage_permissions"), async (c) => {
+  const actor = c.get("user");
+  const result = await emailService.verifyProviderConnection(getOrgId(actor));
+  return c.json({ verification: result });
+});
+
+emailAdminRoutes.post("/admin/provider/test-email", requirePermission("administration", "manage_permissions"), async (c) => {
+  const actor = c.get("user");
+  const parsed = testEmailSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
+  const result = await emailService.sendTestEmail(getOrgId(actor), parsed.data.to);
+  return c.json({ delivery: result }, result.ok ? 200 : 400);
+});
 
 emailAdminRoutes.post(
   "/admin/provider/verify-domain",

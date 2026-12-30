@@ -198,12 +198,14 @@ export function EmailManagementPage() {
 
   // Provider & branding state
   const [providerForm, setProviderForm] = useState({
+    provider: "resend",
     fromEmail: "",
     fromName: "",
     replyToEmail: "",
     appBaseUrl: "",
     isEnabled: true,
   });
+  const [testRecipient, setTestRecipient] = useState("");
   const [brandingForm, setBrandingForm] = useState({
     companyName: "",
     logoUrl: "",
@@ -217,6 +219,7 @@ export function EmailManagementPage() {
   useEffect(() => {
     if (overview?.provider) {
       setProviderForm({
+        provider: overview.provider.provider,
         fromEmail: overview.provider.fromEmail || "",
         fromName: overview.provider.fromName || "",
         replyToEmail: overview.provider.replyToEmail || "",
@@ -257,6 +260,15 @@ export function EmailManagementPage() {
       toast.success(`Domain status: ${res.verification.status}`);
       void qc.invalidateQueries({ queryKey: ["email-admin-overview"] });
     },
+    onError: (err: Error) => toast.error(err.message),
+  });
+  const verifyConnectionMutation = useMutation({
+    mutationFn: () => api<{ verification: { ok: boolean; details: string } }>("/email/admin/provider/verify-connection", { method: "POST" }),
+    onSuccess: (res) => toast[res.verification.ok ? "success" : "error"](res.verification.details),
+  });
+  const testEmailMutation = useMutation({
+    mutationFn: () => api<{ delivery: { ok: boolean; message: string } }>("/email/admin/provider/test-email", { method: "POST", json: { to: testRecipient } }),
+    onSuccess: (res) => toast[res.delivery.ok ? "success" : "error"](res.delivery.message),
     onError: (err: Error) => toast.error(err.message),
   });
 
@@ -626,7 +638,7 @@ export function EmailManagementPage() {
         <div className="grid gap-6 lg:grid-cols-2">
           <Card>
             <div className="mb-4 flex items-center justify-between">
-              <CardTitle>Resend Provider Configuration</CardTitle>
+              <CardTitle>Email Provider Configuration</CardTitle>
               <StatusBadge status={provider?.status || "unconfigured"} />
             </div>
 
@@ -636,17 +648,17 @@ export function EmailManagementPage() {
                 <span className="font-semibold uppercase">{provider?.provider || "resend"}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slategray">RESEND_API_KEY (Env)</span>
+                <span className="text-slategray">Server Credentials</span>
                 <span className="font-semibold">
-                  {provider?.missing.includes("RESEND_API_KEY") ? "Missing" : "Configured (Hidden)"}
+                  {provider?.missing.length ? `Missing: ${provider.missing.join(", ")}` : "Configured (Hidden)"}
                 </span>
               </div>
-              <div className="flex justify-between">
+              {provider?.provider === "resend" && <div className="flex justify-between">
                 <span className="text-slategray">EMAIL_WEBHOOK_SECRET (Env)</span>
                 <span className="font-semibold">
                   {provider?.webhookConfigured ? "Configured (Hidden)" : "Not Set"}
                 </span>
-              </div>
+              </div>}
               <div className="flex justify-between">
                 <span className="text-slategray">Domain Verification</span>
                 <span className="font-semibold capitalize">{provider?.domainVerificationStatus || "unknown"}</span>
@@ -667,6 +679,13 @@ export function EmailManagementPage() {
             </div>
 
             <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium">Provider</label>
+                <select className="h-10 w-full rounded-md border border-navy/20 bg-white px-3 text-sm" value={providerForm.provider}
+                  disabled={!canManageProvider} onChange={(e) => setProviderForm((p) => ({ ...p, provider: e.target.value }))}>
+                  <option value="resend">Resend</option><option value="gmail-smtp">Gmail SMTP</option>
+                </select>
+              </div>
               <div>
                 <label className="mb-1 block text-xs font-medium">Sender Email (Override / Display)</label>
                 <Input
@@ -715,7 +734,7 @@ export function EmailManagementPage() {
 
               {canManageProvider ? (
                 <div className="flex flex-wrap gap-2 pt-2">
-                  <Button
+                  {providerForm.provider === "resend" && <Button
                     type="button"
                     variant="outline"
                     size="sm"
@@ -724,7 +743,12 @@ export function EmailManagementPage() {
                     className="gap-1.5"
                   >
                     <RefreshCw className="h-3.5 w-3.5" /> Verify Sender Domain
-                  </Button>
+                  </Button>}
+                  {providerForm.provider === "gmail-smtp" && <Button type="button" variant="outline" size="sm"
+                    onClick={() => verifyConnectionMutation.mutate()} disabled={verifyConnectionMutation.isPending}>Verify SMTP Connection</Button>}
+                  <Input type="email" value={testRecipient} onChange={(e) => setTestRecipient(e.target.value)} placeholder="Test recipient email" className="w-52" />
+                  <Button type="button" variant="outline" size="sm" onClick={() => testEmailMutation.mutate()}
+                    disabled={!testRecipient || testEmailMutation.isPending}>Send Test Email</Button>
                   <Button
                     type="button"
                     size="sm"
