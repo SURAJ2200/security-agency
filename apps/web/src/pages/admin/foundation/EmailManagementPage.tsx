@@ -645,7 +645,9 @@ export function EmailManagementPage() {
             <div className="mb-4 space-y-2 rounded-lg border border-navy/10 bg-slate-50 p-3 text-xs">
               <div className="flex justify-between">
                 <span className="text-slategray">Active Adapter</span>
-                <span className="font-semibold uppercase">{provider?.provider || "resend"}</span>
+                <span className="font-semibold">
+                  {provider?.provider === "gmail-smtp" ? "Gmail SMTP" : provider?.provider === "resend" ? "Resend" : "Loading"}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slategray">Server Credentials</span>
@@ -687,13 +689,14 @@ export function EmailManagementPage() {
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium">Sender Email (Override / Display)</label>
+                <label className="mb-1 block text-xs font-medium">{providerForm.provider === "gmail-smtp" ? "Sender Email (Gmail account)" : "Sender Email (Override / Display)"}</label>
                 <Input
                   value={providerForm.fromEmail}
                   onChange={(e) => setProviderForm((p) => ({ ...p, fromEmail: e.target.value }))}
                   placeholder="noreply@yourdomain.com"
                   disabled={!canManageProvider}
                 />
+                {providerForm.provider === "gmail-smtp" && <p className="mt-1 text-xs text-slategray">Gmail SMTP always sends from GMAIL_SMTP_USER. The saved sender override is used by Resend.</p>}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium">Sender Display Name</label>

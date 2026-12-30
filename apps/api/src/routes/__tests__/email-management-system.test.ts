@@ -414,8 +414,15 @@ describe.skipIf(!HAS_LOCAL_PG_BIN)("Centralized Email Management & Site Updates 
     const previousPassword = process.env.GMAIL_SMTP_APP_PASSWORD;
     process.env.GMAIL_SMTP_USER = "sentricore-test@gmail.com";
     process.env.GMAIL_SMTP_APP_PASSWORD = "mock-app-password";
-    await emailService.updateProviderSettings("org_1", { provider: "gmail-smtp", fromEmail: "stale-sender@gmail.com" }, "usr_sa");
     emailService.setProvider(null);
+    const savedProvider = await app.request("/api/email/admin/provider", {
+      method: "PUT", headers: auth(SA_TOKEN),
+      body: JSON.stringify({ provider: "gmail-smtp", fromEmail: "stale-sender@gmail.com", isEnabled: true }),
+    });
+    expect(savedProvider.status).toBe(200);
+    expect((await savedProvider.json()).provider).toMatchObject({ provider: "gmail-smtp", status: "ready", configured: true });
+    const loadedProvider = await app.request("/api/email/admin/provider", { headers: auth(SA_TOKEN) });
+    expect((await loadedProvider.json()).provider.provider).toBe("gmail-smtp");
     const gmailSend = vi.spyOn(GmailSmtpProvider.prototype, "send").mockResolvedValue({
       ok: true, status: "sent", provider: "gmail-smtp", providerMessageId: "mock-gmail-message",
     });
